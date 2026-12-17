@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a universal "Smart Sign.app" next to this folder. Needs only the Xcode command line tools.
+# Builds a universal "Smart Sign.app" next to this folder. Needs the Xcode command line tools and Node.js.
 #
 #   VERSION=1.2.0          version shown in About and compared by the updater (default 0.0.0)
 #   BUILD=42               build number (default 0)
@@ -15,7 +15,13 @@ trap 'rm -rf "$tmp"' EXIT
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
+# The interface is a React app in web/; it builds into one page.
+web="$here/../web"
+[ -d "$web/node_modules" ] || npm --prefix "$web" ci --no-audit --no-fund
+npm --prefix "$web" run build
 python3 "$here/build.py" "$app/Contents/Resources/Sign.html"
+# Inter is embedded in Sign.html; its licence travels with it.
+cp "$here/fonts/OFL-Inter.txt" "$app/Contents/Resources/OFL-Inter.txt"
 
 plist="$app/Contents/Info.plist"
 cp "$here/Info.plist" "$plist"
@@ -30,7 +36,7 @@ fi
 flags=(-O -swift-version 5 -Xlinker -weak_framework -Xlinker FoundationModels)
 [ "${RELEASE:-}" = 1 ] || flags+=(-D SIGN_DEV)
 for arch in arm64 x86_64; do
-  xcrun swiftc "${flags[@]}" -target "$arch-apple-macos12.3" -o "$tmp/SmartSign-$arch" "$here/main.swift"
+  xcrun swiftc "${flags[@]}" -target "$arch-apple-macos12.3" -o "$tmp/SmartSign-$arch" "$here/main.swift" "$here/pdftools.swift"
 done
 lipo -create -output "$app/Contents/MacOS/SmartSign" "$tmp/SmartSign-arm64" "$tmp/SmartSign-x86_64"
 

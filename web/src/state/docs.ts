@@ -1,0 +1,653 @@
+import { toast } from "sonner"
+import { findMatches, placeMatches } from "@/lib/autofill"
+import { clamp, formatDate, LINE_HEIGHT, newId } from "@/lib/constants"
+import { b64ToBytes, callNative, isNative, reveal, saveFile, type NativeFile } from "@/lib/native"
+import {
+  annoHeight,
+  annoWidth,
+  asPdfBytes,
+  buildPdf,
+  extractPages,
+  isImageName,
+  isPdfName,
+  openPdf,
+  PdfError,
+  rebuildPdf,
+  turnBox,
+  type PagePlanItem,
+} from "@/lib/pdf"
+import { baseName, defaultImageSize, outputName } from "@/lib/signature"
+import type { Anno, Mode, NewAnno, Snap, Tab } from "@/lib/types"
+import { activeSet, activeTab, ask, getState, setState, updateTab } from "./store"
+
+let nextAnnoId = 1
+const hist = new Map<string, { key: string | null; time: number }>()
+
+// ---------- The viewer, for fitting pages to its width ----------
+let viewerEl: HTMLElement | null = null
+export const registerViewer = (el: HTMLElement | null) => {
+  viewerEl = el
+}
+/** Scroll position (share of the height) to keep across a zoom. */
+export let pendingScrollRatio: number | null = null
+export const takeScrollRatio = () => {
+  const r = pendingScrollRatio
+  pendingScrollRatio = null
+  return r
+}
+
+/** A page to bring into view the next time the document is shown. */
+let pendingPage: number | null = null
+export const showPageLater = (i: number) => {
+  pendingPage = i
+}
+export const takePendingPage = () => {
+  const p = pendingPage
+  pendingPage = null
+  return p
+}
+
+export function fitScale(t: Tab) {
+  const avail = (viewerEl?.clientWidth || 900) - 64
+  const maxW = Math.max(...t.pages.map((p) => p.w))
+  return clamp(avail / maxW, 0.4, 1.75)
+}
+
+export function setScale(s: number, fit = false) {
+  const t = activeTab()
+  if (!t) return
+  const scale = clamp(s, 0.4, 3)
+  if (scale === t.scale && fit === t.fit) return
+  if (viewerEl) pendingScrollRatio = viewerEl.scrollTop / Math.max(1, viewerEl.scrollHeight)
+  updateTab(t.id, { scale, fit })
+}
+export const zoomIn = () => {
+  const t = activeTab()
+  if (t) setScale(t.scale * 1.2)
+}
+export const zoomOut = () => {
+  const t = activeTab()
+  if (t) setScale(t.scale / 1.2)
+}
+export const zoomFit = () => {
+  const t = activeTab()
+  if (t) setScale(fitScale(t), true)
+}
+
+// ---------- Editing text in place ----------
+export function commitEditing() {
+  const a = document.activeElement as HTMLElement | null
+  if (a && a.classList && a.classList.contains("anno-text")) a.blur()
+}
+
+// ---------- Undo and redo ----------
+/** Call before a change. Changes with the same key in quick succession share one undo step. */
+export function checkpoint(tabId: string, key?: string, snap?: Snap) {
+  const now = Date.now()
+  const h = hist.get(tabId) || { key: null, time: 0 }
+  if (key && key === h.key && now - h.time < 1200) {
+    h.time = now
+    hist.set(tabId, h)
+    return
+  }
+  hist.set(tabId, { key: key || null, time: now })
+  updateTab(tabId, (t) => ({ undo: [...t.undo.slice(-199), snap || { annos: t.annos }], redo: [] }))
+}
+
+async function restore(t: Tab, snap: Snap) {
+  if (snap.bytes && snap.bytes !== t.bytes) {
+    const { doc, pages } = await openPdf(snap.bytes)
+    const old = t.doc
+    updateTab(t.id, (x) => ({ bytes: snap.bytes!, doc, pages, annos: snap.annos, version: x.version + 1, dirty: true }))
+    old.destroy()
+  } else {
+    updateTab(t.id, { annos: snap.annos, dirty: true })
+  }
+  setState({ selected: null, pageSel: [] })
+}
+
+export async function undo() {
+  commitEditing()
+  const t = activeTab()
+  if (!t || !t.undo.length || getState().pageBusy) return
+  const snap = t.undo[t.undo.length - 1]
+  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined }
+  hist.set(t.id, { key: null, time: 0 })
+  updateTab(t.id, (x) => ({ undo: x.undo.slice(0, -1), redo: [...x.redo, current] }))
+  await restore(t, snap)
+}
+
+export async function redo() {
+  commitEditing()
+  const t = activeTab()
+  if (!t || !t.redo.length || getState().pageBusy) return
+  const snap = t.redo[t.redo.length - 1]
+  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined }
+  hist.set(t.id, { key: null, time: 0 })
+  updateTab(t.id, (x) => ({ redo: x.redo.slice(0, -1), undo: [...x.undo, current] }))
+  await restore(t, snap)
+}
+
+// ---------- Items on the page ----------
+export function selectedAnno() {
+  const s = getState()
+  const t = activeTab(s)
+  return t && s.selected != null ? t.annos.find((a) => a.id === s.selected) || null : null
+}
+
+export function select(id: number | null) {
+  if (getState().selected === id) return
+  setState({ selected: id })
+}
+
+export function addAnnos(list: NewAnno[], opts: { select?: boolean; checkpoint?: boolean } = {}) {
+  const t = activeTab()
+  if (!t || !list.length) return []
+  if (opts.checkpoint !== false) checkpoint(t.id)
+  const made = list.map((p) => ({ ...p, id: nextAnnoId++ }) as Anno)
+  updateTab(t.id, (x) => ({ annos: [...x.annos, ...made], dirty: true }))
+  if (opts.select !== false && made.length === 1) setState({ selected: made[0].id })
+  return made.map((a) => a.id)
+}
+
+export function updateAnno(id: number, patch: Partial<Anno>, key?: string) {
+  const t = activeTab()
+  if (!t) return
+  if (key !== "none") checkpoint(t.id, key)
+  updateTab(t.id, (x) => ({ annos: x.annos.map((a) => (a.id === id ? ({ ...a, ...patch } as Anno) : a)), dirty: true }))
+}
+
+export function removeAnno(id: number, silent = false) {
+  const t = activeTab()
+  if (!t || !t.annos.some((a) => a.id === id)) return
+  if (!silent) checkpoint(t.id)
+  updateTab(t.id, (x) => ({ annos: x.annos.filter((a) => a.id !== id), dirty: silent ? x.dirty : true }))
+  if (getState().selected === id) setState({ selected: null })
+}
+
+/** An empty new text box leaves no trace in the undo history. */
+export function dropEmptyText(id: number, undoDepth: number) {
+  const t = activeTab()
+  if (!t) return
+  updateTab(t.id, (x) => ({
+    annos: x.annos.filter((a) => a.id !== id),
+    undo: x.undo.length === undoDepth ? x.undo.slice(0, -1) : x.undo,
+  }))
+  if (getState().selected === id) setState({ selected: null })
+}
+
+const copyOf = (a: Anno, over: Partial<Anno>): NewAnno => {
+  const { id: _id, ...rest } = a
+  void _id
+  return { ...rest, ...over, ...(a.type === "text" ? { fresh: false } : {}) } as NewAnno
+}
+
+export function duplicateAnno(id: number) {
+  commitEditing()
+  const t = activeTab()
+  const a = t?.annos.find((x) => x.id === id)
+  if (!t || !a) return
+  const pg = t.pages[a.page]
+  const w = annoWidth(a)
+  const h = annoHeight(a)
+  addAnnos([copyOf(a, { x: clamp(a.x + 14, 0, Math.max(0, pg.w - w)), y: clamp(a.y + 14, 0, Math.max(0, pg.h - h)) })])
+}
+
+export function copyToAllPages(id: number) {
+  commitEditing()
+  const t = activeTab()
+  const a = t?.annos.find((x) => x.id === id)
+  if (!t || !a) return
+  if (t.pages.length < 2) {
+    toast("This document has one page.")
+    return
+  }
+  const w = annoWidth(a)
+  const h = annoHeight(a)
+  const list = t.pages
+    .map((p, i) => (i === a.page ? null : copyOf(a, { page: i, x: clamp(a.x, 0, Math.max(0, p.w - w)), y: clamp(a.y, 0, Math.max(0, p.h - h)) })))
+    .filter(Boolean) as NewAnno[]
+  addAnnos(list, { select: false })
+  toast(`Added a copy to ${list.length} more ${list.length === 1 ? "page" : "pages"}.`)
+}
+
+export function nudge(id: number, dx: number, dy: number) {
+  const t = activeTab()
+  const a = t?.annos.find((x) => x.id === id)
+  if (!t || !a) return
+  updateAnno(id, { x: a.x + dx / t.scale, y: a.y + dy / t.scale }, "nudge:" + id)
+}
+
+// ---------- Placing ----------
+export function setMode(m: Mode | null) {
+  setState({ mode: m })
+}
+export function toggleMode(m: Mode) {
+  const cur = getState().mode
+  setMode(cur && cur.id === m.id ? null : m)
+}
+
+export const markSize = () => Math.max(10, Math.round(activeSet().style.size * 1.15))
+
+/** Places what the current mode holds, centred where the person clicked (PDF points). */
+export function placeAt(page: number, x: number, y: number) {
+  const s = getState()
+  const t = activeTab(s)
+  const m = s.mode
+  if (!t || !m) return
+  const pg = t.pages[page]
+  const set = activeSet(s)
+  if (m.type !== "mark") setMode(null)
+  if (m.type === "sig") {
+    const sig = set[m.slot]
+    if (!sig) return
+    const { w, h } = defaultImageSize(sig, m.slot)
+    addAnnos([{ type: "sig", slot: m.slot, page, src: sig.src, w, h, x: clamp(x - w / 2, 0, pg.w - w), y: clamp(y - h / 2, 0, pg.h - h) }])
+  } else if (m.type === "mark") {
+    const size = markSize()
+    addAnnos([
+      { type: "mark", kind: m.kind, page, w: size, h: size, color: set.style.color, x: clamp(x - size / 2, 0, pg.w - size), y: clamp(y - size / 2, 0, pg.h - size) },
+    ])
+  } else {
+    addText(page, x, y, m.text || "")
+  }
+}
+
+export function addText(page: number, x: number, y: number, text: string) {
+  const t = activeTab()
+  if (!t) return
+  const st = activeSet().style
+  const pg = t.pages[page]
+  const lh = st.size * LINE_HEIGHT
+  addAnnos([{ type: "text", page, text, fresh: !text, ...st, x: clamp(x, 0, pg.w - 10), y: clamp(y - lh / 2, 0, pg.h - lh) }])
+  if (!text) setState({ editingText: getState().selected })
+}
+
+export function placeSlot(slot: "signature" | "initials") {
+  const set = activeSet()
+  if (!set[slot]) {
+    setState({ draw: { slot, into: "active" } })
+    return
+  }
+  if (!activeTab()) {
+    toast("Open a PDF first.")
+    return
+  }
+  toggleMode({ id: "sig:" + slot, type: "sig", slot })
+}
+
+export function placeDetail(key: string, value: string, modeId: string) {
+  if (!activeTab()) {
+    toast("Open a PDF first.")
+    return
+  }
+  toggleMode({ id: modeId, type: "text", text: value, label: key.toLowerCase() })
+}
+export const placeDate = () => placeDetail("Date", formatDate(activeSet().dateFormat), "detail:date")
+
+// ---------- Tabs ----------
+type Incoming = { bytes: Uint8Array; name: string; path: string }
+
+function makeTab(bytes: Uint8Array, name: string, path: string, kind: Tab["kind"], doc: Tab["doc"], pages: Tab["pages"]): Tab {
+  const lastDir = activeTab()?.dir || ""
+  return {
+    id: newId("t"),
+    name,
+    path,
+    dir: path ? path.replace(/\/[^/]*$/, "") : lastDir,
+    kind,
+    bytes,
+    doc,
+    pages,
+    annos: [],
+    undo: [],
+    redo: [],
+    outName: null,
+    scale: 0,
+    fit: true,
+    scrollTop: 0,
+    dirty: kind === "new",
+    pagesChanged: false,
+    view: "sign",
+    version: 1,
+  }
+}
+
+/** Opens files in new tabs. A file that's already open comes to the front instead. */
+export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file", view: Tab["view"] = "sign") {
+  let last: string | null = null
+  for (const f of files) {
+    const open = f.path && getState().tabs.find((t) => t.path === f.path)
+    if (open) {
+      last = open.id
+      continue
+    }
+    if (!isPdfName(f.name) && !isImageName(f.name)) {
+      toast.error(`${f.name} isn’t a PDF, PNG or JPG.`)
+      continue
+    }
+    try {
+      const conv = await asPdfBytes(f.bytes, f.name)
+      const { doc, pages } = await openPdf(conv.bytes)
+      const tab = makeTab(conv.bytes, conv.name, conv.name === f.name ? f.path : "", kind, doc, pages)
+      tab.view = view
+      setState((s) => ({ tabs: [...s.tabs, tab] }))
+      last = tab.id
+    } catch (err) {
+      console.error(err)
+      toast.error(err instanceof PdfError ? err.message : `Could not open ${f.name}.`)
+    }
+  }
+  if (last) activateTab(last)
+}
+
+export function activateTab(id: string) {
+  if (getState().activeTabId === id) return
+  commitEditing()
+  setState({ activeTabId: id, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
+}
+
+export function stepTab(dir: 1 | -1) {
+  const s = getState()
+  if (s.tabs.length < 2) return
+  const i = s.tabs.findIndex((t) => t.id === s.activeTabId)
+  activateTab(s.tabs[(i + dir + s.tabs.length) % s.tabs.length].id)
+}
+
+export async function closeTab(id?: string) {
+  const s = getState()
+  const t = s.tabs.find((x) => x.id === (id || s.activeTabId))
+  if (!t) {
+    if (isNative) callNative("closeWindow").catch(() => {})
+    return
+  }
+  if (t.dirty) {
+    const ok = await ask({
+      title: "Close without saving?",
+      body: `Your changes to ${baseName(t.name)} haven’t been saved.`,
+      action: "Close",
+      destructive: true,
+    })
+    if (!ok) return
+  }
+  const tabs = getState().tabs
+  const i = tabs.findIndex((x) => x.id === t.id)
+  const rest = tabs.filter((x) => x.id !== t.id)
+  const next = getState().activeTabId === t.id ? rest[Math.min(i, rest.length - 1)]?.id || null : getState().activeTabId
+  setState({ tabs: rest, activeTabId: next, selected: null, mode: null, pageSel: [] })
+  hist.delete(t.id)
+  setTimeout(() => t.doc.destroy(), 300)
+}
+
+/** Opens the system file dialog (or a browser file picker) and returns the chosen files. */
+export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "image")[] } = {}): Promise<Incoming[]> {
+  const kinds = opts.kinds || ["pdf", "image"]
+  if (isNative) {
+    const r = await callNative<{ files: NativeFile[] } | null>("open", { multiple: opts.multiple !== false, kinds })
+    return (r?.files || []).map((f) => ({ bytes: b64ToBytes(f.data), name: f.name, path: f.path }))
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.multiple = opts.multiple !== false
+    input.accept = [kinds.includes("pdf") ? "application/pdf,.pdf" : "", kinds.includes("image") ? "image/png,image/jpeg" : ""].filter(Boolean).join(",")
+    input.onchange = async () => {
+      const list = Array.from(input.files || [])
+      resolve(await Promise.all(list.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, path: "" }))))
+    }
+    input.addEventListener("cancel", () => resolve([]))
+    input.click()
+  })
+}
+
+export async function openDialog() {
+  try {
+    const files = await pickFiles()
+    if (files.length) await openIncoming(files)
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not open this file.")
+  }
+}
+
+export function setView(view: Tab["view"]) {
+  const t = activeTab()
+  if (!t || t.view === view) return
+  commitEditing()
+  updateTab(t.id, { view })
+  setState({ mode: null, selected: null, pageSel: [] })
+}
+
+// ---------- Smart Fill ----------
+export async function smartFill() {
+  const s = getState()
+  const t = activeTab(s)
+  if (!t) {
+    toast("Open a PDF first.")
+    return
+  }
+  if (s.filling) return
+  commitEditing()
+  if (t.view !== "sign") updateTab(t.id, { view: "sign" })
+  const set = activeSet(s)
+  setState({ mode: null, filling: true, selected: null })
+  try {
+    const { matches, lines } = await findMatches(t.pages, set, s.aiState === "available")
+    const current = activeTab()?.annos || []
+    const props = placeMatches(matches, lines, t.pages, set, current)
+    if (!props.length) {
+      const hasAny = set.signature || set.details.some((d) => d.key.trim() && d.value.trim())
+      toast(hasAny ? "Found no empty fields for your details." : "Add your details first.")
+      return
+    }
+    const ids = addAnnos(props, { select: false })
+    setState({ flash: ids })
+    toast(`Filled ${ids.length} ${ids.length === 1 ? "place" : "places"}. Check them before saving.`)
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not read the text in this PDF.")
+  } finally {
+    setState({ filling: false })
+  }
+}
+
+// ---------- Saving ----------
+export async function signedBytes(t: Tab) {
+  return buildPdf(t.bytes, t.pages, t.annos)
+}
+
+export async function saveActive() {
+  const s = getState()
+  const t = activeTab(s)
+  if (!t || s.saving) return
+  commitEditing()
+  const tab = activeTab()!
+  if (!tab.annos.length && !tab.pagesChanged && tab.kind !== "new") {
+    toast("Nothing added yet. Place a signature or some text first.")
+    return
+  }
+  setState({ saving: true })
+  try {
+    const { bytes, flattened } = await signedBytes(tab)
+    const r = await saveFile(bytes, outputName(tab), tab.dir)
+    if (!r) return
+    updateTab(tab.id, { dirty: false, dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
+    const note = flattened ? " The original is protected, so its pages were saved as images." : ""
+    toast(`Saved ${r.name}.${note}`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not save the PDF. " + ((err as Error)?.message || ""))
+  } finally {
+    setState({ saving: false })
+  }
+}
+
+// ---------- Pages ----------
+/** The last page plan, so page thumbnails can carry their drawings over and animate to new places. */
+export let lastPlan: { tabId: string; version: number; plan: PagePlanItem[] } | null = null
+
+/** Rebuilds the active document from a page plan. Items follow their pages; undo brings the old pages back. */
+export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = [], newSel: number[] = []) {
+  const t = activeTab()
+  if (!t || getState().pageBusy) return false
+  setState({ pageBusy: true })
+  try {
+    const { bytes, flattened } = await rebuildPdf(t.bytes, plan, inserts, t.pages)
+    const { doc, pages } = await openPdf(bytes)
+    const seen = new Set<number>()
+    const annos: Anno[] = []
+    plan.forEach((item, newIndex) => {
+      if (item.src !== "self") return
+      const first = !seen.has(item.index)
+      seen.add(item.index)
+      for (const a of t.annos) {
+        if (a.page !== item.index) continue
+        let pos = { x: a.x, y: a.y }
+        if (item.rotate) pos = turnBox(a, annoWidth(a), annoHeight(a), t.pages[item.index], item.rotate)
+        annos.push({ ...a, ...pos, page: newIndex, id: first ? a.id : nextAnnoId++ } as Anno)
+      }
+    })
+    checkpoint(t.id, undefined, { annos: t.annos, bytes: t.bytes })
+    lastPlan = { tabId: t.id, version: t.version + 1, plan }
+    const old = t.doc
+    updateTab(t.id, (x) => ({ bytes, doc, pages, annos, version: x.version + 1, dirty: true, pagesChanged: true }))
+    setState({ pageSel: newSel.filter((i) => i < pages.length), selected: null })
+    setTimeout(() => old.destroy(), 300)
+    if (flattened) toast("This PDF is protected, so its pages are now images.")
+    return true
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not change the pages. " + ((err as Error)?.message || ""))
+    return false
+  } finally {
+    setState({ pageBusy: false })
+  }
+}
+
+const selfPlan = (count: number): PagePlanItem[] => Array.from({ length: count }, (_, i) => ({ src: "self", index: i, rotate: 0 }))
+
+export function rotatePages(indices: number[], turn: number) {
+  const t = activeTab()
+  if (!t || !indices.length) return
+  const plan = selfPlan(t.pages.length).map((p) => (indices.includes(p.index) ? { ...p, rotate: turn } : p))
+  return applyPlan(plan, [], indices)
+}
+
+export async function deletePages(indices: number[]) {
+  const t = activeTab()
+  if (!t || !indices.length) return
+  if (indices.length >= t.pages.length) {
+    toast("A PDF needs at least one page.")
+    return
+  }
+  const plan = selfPlan(t.pages.length).filter((p) => !indices.includes(p.index))
+  const ok = await applyPlan(plan)
+  if (ok) toast(`Deleted ${indices.length} ${indices.length === 1 ? "page" : "pages"}.`, { action: { label: "Undo", onClick: () => undo() } })
+}
+
+export function duplicatePages(indices: number[]) {
+  const t = activeTab()
+  if (!t || !indices.length) return
+  const plan: PagePlanItem[] = []
+  const sel: number[] = []
+  selfPlan(t.pages.length).forEach((p) => {
+    plan.push(p)
+    if (indices.includes(p.index)) {
+      plan.push({ ...p })
+      sel.push(plan.length - 1)
+    }
+  })
+  return applyPlan(plan, [], sel)
+}
+
+/** Moves the given pages so they start at `to` (an index in the current order). */
+export function movePages(indices: number[], to: number) {
+  const t = activeTab()
+  if (!t || !indices.length) return
+  const sorted = [...indices].sort((a, b) => a - b)
+  const all = selfPlan(t.pages.length)
+  const moving = all.filter((p) => sorted.includes(p.index))
+  const rest = all.filter((p) => !sorted.includes(p.index))
+  const before = all.slice(0, to).filter((p) => !sorted.includes(p.index)).length
+  const plan = [...rest.slice(0, before), ...moving, ...rest.slice(before)]
+  if (plan.every((p, i) => p.index === i)) return
+  return applyPlan(plan, [], moving.map((_, k) => before + k))
+}
+
+export async function insertFiles(at: number) {
+  const t = activeTab()
+  if (!t) return
+  let files: Incoming[]
+  try {
+    files = await pickFiles()
+  } catch {
+    return
+  }
+  if (!files.length) return
+  const inserts: Uint8Array[] = []
+  const plan = selfPlan(t.pages.length)
+  const added: PagePlanItem[] = []
+  for (const f of files) {
+    try {
+      const conv = await asPdfBytes(f.bytes, f.name)
+      const { doc } = await openPdf(conv.bytes)
+      const src = inserts.length
+      inserts.push(conv.bytes)
+      for (let i = 0; i < doc.numPages; i++) added.push({ src, index: i, rotate: 0 })
+      doc.destroy()
+    } catch (err) {
+      toast.error(err instanceof PdfError ? err.message : `Could not read ${f.name}.`)
+    }
+  }
+  if (!added.length) return
+  plan.splice(at, 0, ...added)
+  const ok = await applyPlan(plan, inserts, added.map((_, k) => at + k))
+  if (ok) toast(`Added ${added.length} ${added.length === 1 ? "page" : "pages"}.`)
+}
+
+/** Opens the chosen pages, with what's placed on them, as a new document in a new tab. */
+export async function extractToTab(indices: number[]) {
+  const t = activeTab()
+  if (!t || !indices.length) return
+  const sorted = [...indices].sort((a, b) => a - b)
+  try {
+    setState({ pageBusy: true })
+    const signed = t.annos.some((a) => sorted.includes(a.page)) ? (await signedBytes(t)).bytes : t.bytes
+    const bytes = await extractPages(signed, sorted)
+    const { doc, pages } = await openPdf(bytes)
+    const label = sorted.length === 1 ? `page ${sorted[0] + 1}` : `pages ${rangeLabel(sorted)}`
+    const tab = makeTab(bytes, `${baseName(t.name)} (${label}).pdf`, "", "new", doc, pages)
+    tab.dir = t.dir
+    setState((s) => ({ tabs: [...s.tabs, tab] }))
+    activateTab(tab.id)
+    toast(`Opened ${label} in a new tab.`)
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not copy those pages.")
+  } finally {
+    setState({ pageBusy: false })
+  }
+}
+
+export function rangeLabel(sorted: number[]) {
+  const parts: string[] = []
+  let a = sorted[0]
+  let b = a
+  for (let i = 1; i <= sorted.length; i++) {
+    if (sorted[i] === b + 1) {
+      b = sorted[i]
+      continue
+    }
+    parts.push(a === b ? `${a + 1}` : `${a + 1}-${b + 1}`)
+    a = b = sorted[i]
+  }
+  return parts.join(", ")
+}
+
+/** Opens new documents made here (combined, converted) in tabs. */
+export async function openMade(files: { bytes: Uint8Array; name: string }[]) {
+  await openIncoming(
+    files.map((f) => ({ ...f, path: "" })),
+    "new"
+  )
+}

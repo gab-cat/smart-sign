@@ -1,6 +1,14 @@
 # Smart Sign
 
-A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then save a signed copy. Fill in this document finds the blanks that ask for your details, using Apple Intelligence on the Mac when it's available.
+A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then save a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
+
+- **Signature sets.** A set holds everything one signer uses: signature, initials, details such as name, email or employee number, the date format, and the text style (font, size, colour, bold, italic, underline). Keep one for Personal and one for Work, and pick it from the list under Signatures. Choose New set… to add one, or the pencil to change or delete it.
+- **Tabs.** Open several PDFs at once, each in its own tab. ⌘T opens another, ⌘W closes one, and ⌃Tab moves between them. Smart Sign asks before closing a tab with changes you haven't saved.
+- **PDF tools.** Under the wrench, and under the arrow beside Save: combine PDFs, convert images and Word, RTF or text files to PDF, compress, split into several files, and save pages as images or text. Pages view lets you reorder, turn, duplicate, delete and add pages by dragging thumbnails.
+- **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number.
+- **File name.** Click the document's name to choose what the signed copy is called. If you leave it, the copy is saved as `name-signed.pdf`.
+- **Light and dark.** Smart Sign follows the system appearance. Choose Light or Dark at the bottom of the sidebar or in View → Appearance.
+- **Shortcuts.** Press `?` or choose Help → Keyboard Shortcuts to see them all. Each button's tooltip shows its shortcut.
 
 Documents, your signature and your details stay on your Mac. The only network request Smart Sign makes is its update check against this repo's releases.
 
@@ -19,8 +27,8 @@ Smart Sign checks for a new release when it opens and every 6 hours. It download
 ## Release a version
 
 ```sh
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The Release workflow builds a universal app (Apple silicon and Intel) and signs the update with the `SIGN_UPDATE_PRIVATE_KEY` secret. It then publishes `SmartSign.zip`, `SmartSign.dmg`, `install.sh` and `latest.json` as a GitHub release. A tag with a hyphen, such as `v1.1.0-beta.1`, becomes a pre-release, and the updater skips it.
@@ -33,8 +41,14 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 ./source/build.sh
 ```
 
-This needs the Xcode command line tools and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
+This needs the Xcode command line tools and Node.js, and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
+
+The interface is a React app in `web/`. To work on it in a browser, run `npm install` and `npm run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents.
 
 ## Credits
 
-The page uses [pdf.js](https://github.com/mozilla/pdf.js) 3.11 (Apache 2.0) to show PDFs and [pdf-lib](https://github.com/Hopding/pdf-lib) 1.17 (MIT) to write them. Both are bundled in `source/vendor`.
+The page uses [pdf.js](https://github.com/mozilla/pdf.js) 3.11 (Apache 2.0) to show PDFs and [pdf-lib](https://github.com/Hopding/pdf-lib) 1.17 (MIT) to write them. Both are bundled in `source/vendor`. The interface is built with [React](https://react.dev) (MIT), [Base UI](https://base-ui.com) (MIT) through [shadcn/ui](https://ui.shadcn.com) (MIT), [Tailwind CSS](https://tailwindcss.com) (MIT), [Lucide](https://lucide.dev) icons (ISC) and [Sonner](https://sonner.emilkowal.ski) (MIT).
+
+The interface is set in [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1). The font and its licence are in `source/fonts`, and the build copies the licence into the app.
+
+`source/icon.swift` draws the app icon, a fountain-pen nib on dark blue. Run it with `--sheet out.png` to compare the four variations, and change `shipped` to switch the one the app uses.

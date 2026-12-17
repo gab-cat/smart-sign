@@ -27,7 +27,9 @@ enum FieldFinder {
     You find the places in a document where the person signing it must fill in their own details. \
     You get the document's short lines, each with an id. A line of underscores is a blank to write on. \
     Return one field for each label that asks the signer for one of the listed kinds. \
-    Use the kind signatureOverName for captions such as "Signature over printed name". \
+    Use the kind signatureOverName only for captions that mention a name, such as "Signature over printed name". \
+    A label that just says "Signature" or "Signed" is the kind signature. \
+    Labels may be short forms, such as "Emp. No." or "Employee #" for an employee number, or "Dept." for department. \
     Use blank "above" when the label is a caption under a blank line, and "right" when the blank follows the label. \
     Skip labels meant for someone else, such as a witness, a notary or the other party. \
     Only use line ids that appear in the document. If nothing matches, return an empty list.
@@ -320,6 +322,15 @@ final class Updater {
 
 final class DropWebView: WKWebView {
     var onDrop: (([URL]) -> Void)?
+    /// The click that started a window drag from the page (there is no title bar to drag).
+    var lastMouseDown: NSEvent?
+
+    override func mouseDown(with event: NSEvent) {
+        lastMouseDown = event
+        super.mouseDown(with: event)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = sender.draggingPasteboard.readObjects(
@@ -397,19 +408,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             for url in urls { self?.droppedPaths[url.lastPathComponent] = url.path }
         }
 
+        applyTheme(store["theme"] as? String ?? "system")
+        // No title bar: the page runs to the top edge and keeps the window buttons.
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1240, height: 840),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
         window.title = appName
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0.043, green: 0.051, blue: 0.071, alpha: 1) // #0b0d12
+                : NSColor(srgbRed: 0.953, green: 0.957, blue: 0.965, alpha: 1) // #f3f4f6
+        }
+        webView.setValue(false, forKey: "drawsBackground")
         window.minSize = NSSize(width: 860, height: 560)
         window.contentView = webView
         window.delegate = self
         window.tabbingMode = .disallowed
         if !window.setFrameUsingName("SignMain") { window.center() }
         window.setFrameAutosaveName("SignMain")
-        window.makeKeyAndOrderFront(nil)
+        #if SIGN_DEV
+        // Test runs stay behind the windows in use; window captures work there too.
+        let background = env["SIGN_DEBUG_BACKGROUND"] != nil
+        #else
+        let background = false
+        #endif
+        if background {
+            #if SIGN_DEV
+            // WebKit stops drawing hidden windows; keep it drawing so test captures are complete.
+            let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+            if webView.responds(to: sel) {
+                typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+                unsafeBitCast(webView.method(for: sel), to: Setter.self)(webView, sel, false)
+            }
+            #endif
+            window.orderBack(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+        }
+        keepWindowButtonsPlaced()
+        #if SIGN_DEV
+        if let path = env["SIGN_DEBUG_HITTEST"] { debugHitTest(to: path) }
+        #endif
 
         for arg in CommandLine.arguments.dropFirst() where !arg.hasPrefix("-") {
             if FileManager.default.fileExists(atPath: arg) { pendingOpen.append(URL(fileURLWithPath: arg)) }
@@ -418,19 +462,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if let page = Bundle.main.url(forResource: "Sign", withExtension: "html") {
             webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if !background { NSApp.activate(ignoringOtherApps: true) }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if pageLoaded { urls.prefix(1).forEach(openInPage) } else { pendingOpen.append(contentsOf: urls) }
+        if pageLoaded { openInPage(urls) } else { pendingOpen.append(contentsOf: urls) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if confirmDiscard() { return .terminateNow }
-        relaunchAfterUpdate = false
-        return .terminateCancel
+        guard dirty, !debugMode else { return .terminateNow }
+        askToDiscard { [self] ok in
+            if !ok { relaunchAfterUpdate = false }
+            NSApp.reply(toApplicationShouldTerminate: ok)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -438,19 +485,118 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if updater.installReady(), relaunchAfterUpdate { Updater.relaunch(Bundle.main.bundleURL) }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { confirmDiscard() }
-
-    func confirmDiscard() -> Bool {
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard dirty, !debugMode else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Discard the changes to this document?"
-        alert.informativeText = "You haven’t saved a signed copy yet."
-        alert.addButton(withTitle: "Discard")
-        alert.addButton(withTitle: "Cancel")
-        alert.alertStyle = .warning
-        let ok = alert.runModal() == .alertFirstButtonReturn
-        if ok { dirty = false }
-        return ok
+        askToDiscard { [self] ok in if ok { window.close() } }
+        return false
+    }
+
+    // MARK: Window buttons and appearance
+
+    /// Centers the close, minimize and zoom buttons in the sidebar's 40 pt top row.
+    /// AppKit lays the title bar out again on resize, so this runs after each change.
+    var placingButtons = false
+
+    func placeWindowButtons() {
+        guard !placingButtons, !window.styleMask.contains(.fullScreen),
+              let close = window.standardWindowButton(.closeButton),
+              let mini = window.standardWindowButton(.miniaturizeButton),
+              let zoom = window.standardWindowButton(.zoomButton),
+              let container = close.superview?.superview else { return }
+        placingButtons = true
+        defer { placingButtons = false }
+        let rowHeight: CGFloat = 40
+        var frame = container.frame
+        frame.size.height = rowHeight
+        frame.origin.y = window.frame.height - rowHeight
+        if container.frame != frame { container.frame = frame }
+        let step: CGFloat = 20 // AppKit's spacing between the three buttons
+        for (i, button) in [close, mini, zoom].enumerated() {
+            let origin = NSPoint(x: 14 + CGFloat(i) * step, y: ((rowHeight - button.frame.height) / 2).rounded())
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
+        }
+    }
+
+    /// AppKit moves the buttons back whenever it lays out the title bar, so follow their frames.
+    func keepWindowButtonsPlaced() {
+        guard let close = window.standardWindowButton(.closeButton),
+              let container = close.superview?.superview else { return }
+        let views = [container] + [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { window.standardWindowButton($0) }
+        for view in views {
+            view.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: view, queue: .main
+            ) { [weak self] _ in self?.schedulePlaceWindowButtons() }
+        }
+        placeWindowButtons()
+        schedulePlaceWindowButtons()
+    }
+
+    var placeScheduled = false
+
+    /// Places the buttons once AppKit has finished its own layout pass.
+    func schedulePlaceWindowButtons() {
+        guard !placeScheduled else { return }
+        placeScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.placeScheduled = false
+            self?.placeWindowButtons()
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { placeWindowButtons() }
+    func windowDidEnterFullScreen(_ notification: Notification) { setFullScreenClass(true) }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        setFullScreenClass(false)
+        placeWindowButtons()
+    }
+
+    func setFullScreenClass(_ on: Bool) {
+        webView.evaluateJavaScript("document.documentElement.classList.toggle('fullscreen', \(on))")
+    }
+
+    var theme = "system"
+    var themeItems: [NSMenuItem] = []
+
+    func applyTheme(_ value: String) {
+        theme = ["light", "dark"].contains(value) ? value : "system"
+        NSApp.appearance = theme == "light" ? NSAppearance(named: .aqua)
+            : theme == "dark" ? NSAppearance(named: .darkAqua) : nil
+        for item in themeItems { item.state = item.representedObject as? String == theme ? .on : .off }
+    }
+
+    /// Double-clicking the top of the window does what System Settings says for title bars.
+    func titlebarDoubleClick() {
+        let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+        switch action {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+
+    /// Asks before unsaved tabs are lost, naming them. Calls back with true to go ahead.
+    func askToDiscard(_ done: @escaping (Bool) -> Void) {
+        webView.evaluateJavaScript("window.signApp ? window.signApp.dirtyNames() : []") { [self] result, _ in
+            let names = result as? [String] ?? []
+            let alert = NSAlert()
+            if names.count > 1 {
+                alert.messageText = "Discard the changes to \(names.count) documents?"
+                alert.informativeText = "You haven’t saved signed copies of:\n" + names.joined(separator: "\n")
+            } else {
+                alert.messageText = "Discard the changes to \(names.first ?? "this document")?"
+                alert.informativeText = "You haven’t saved a signed copy yet."
+            }
+            alert.addButton(withTitle: "Discard")
+            alert.addButton(withTitle: "Cancel")
+            alert.alertStyle = .warning
+            alert.beginSheetModal(for: window) { [self] response in
+                let ok = response == .alertFirstButtonReturn
+                if ok { dirty = false }
+                done(ok)
+            }
+        }
     }
 
     // MARK: Storage
@@ -484,13 +630,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             replyHandler(true, nil)
 
         case "open":
+            let kinds = body["kinds"] as? [String] ?? ["pdf", "image"]
             let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.pdf, .png, .jpeg]
-            panel.allowsMultipleSelection = false
+            panel.allowedContentTypes = (kinds.contains("pdf") ? [UTType.pdf] : []) + (kinds.contains("image") ? [.png, .jpeg] : [])
+            panel.allowsMultipleSelection = body["multiple"] as? Bool ?? true
             panel.beginSheetModal(for: window) { [weak self] result in
-                guard result == .OK, let url = panel.url else { replyHandler(nil, nil); return }
-                replyHandler(self?.payload(for: url), nil)
+                guard result == .OK, let self else { replyHandler(nil, nil); return }
+                replyHandler(["files": panel.urls.compactMap(self.payload(for:))], nil)
             }
+
+        case "saveFiles":
+            let raw = body["files"] as? [[String: Any]] ?? []
+            let files = raw.compactMap { f -> (name: String, data: Data)? in
+                guard let name = f["name"] as? String, let b64 = f["data"] as? String,
+                      let data = Data(base64Encoded: b64) else { return nil }
+                return (name, data)
+            }
+            guard !files.isEmpty else { replyHandler(["error": "Nothing to save."], nil); return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.prompt = "Save Here"
+            panel.message = files.count == 1 ? "Choose a folder for the file." : "Choose a folder for the \(files.count) files."
+            if let dir = body["dir"] as? String, !dir.isEmpty {
+                panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true)
+            }
+            panel.beginSheetModal(for: window) { result in
+                guard result == .OK, let dir = panel.url else { replyHandler(nil, nil); return }
+                do {
+                    let count = try PDFTools.write(files, into: dir)
+                    replyHandler(["dir": dir.path, "count": count], nil)
+                } catch {
+                    replyHandler(["error": error.localizedDescription], nil)
+                }
+            }
+
+        case "compress":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
+                replyHandler(["error": "Nothing to compress."], nil); return
+            }
+            let level = body["level"] as? String ?? "balanced"
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reply: [String: Any]
+                do {
+                    reply = ["data": try PDFTools.compress(data, level: level).base64EncodedString()]
+                } catch {
+                    reply = ["error": error.localizedDescription]
+                }
+                DispatchQueue.main.async { replyHandler(reply, nil) }
+            }
+
+        case "convert":
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = PDFTools.imageTypes + PDFTools.documentTypes
+            panel.allowsMultipleSelection = true
+            panel.message = "Choose images or documents to turn into PDFs."
+            panel.prompt = "Convert"
+            panel.beginSheetModal(for: window) { result in
+                guard result == .OK else { replyHandler(nil, nil); return }
+                // Documents use AppKit's text layout, so this stays on the main thread.
+                DispatchQueue.main.async {
+                    var files: [[String: Any]] = []
+                    var failed: [String] = []
+                    for url in panel.urls {
+                        do {
+                            let pdf = try PDFTools.convert(url)
+                            let name = url.deletingPathExtension().lastPathComponent + ".pdf"
+                            files.append(["data": pdf.base64EncodedString(), "name": name, "path": ""])
+                        } catch {
+                            failed.append(url.lastPathComponent)
+                        }
+                    }
+                    replyHandler(["files": files, "failed": failed], nil)
+                }
+            }
+
+        case "closeWindow":
+            window.performClose(nil)
+            replyHandler(true, nil)
 
         case "save":
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
@@ -534,6 +752,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             window.title = name.isEmpty ? appName : name
             window.representedURL = path.isEmpty ? nil : URL(fileURLWithPath: path)
             if !path.isEmpty { NSDocumentController.shared.noteNewRecentDocumentURL(URL(fileURLWithPath: path)) }
+            replyHandler(true, nil)
+
+        case "dragWindow":
+            // Only for the click that is still held down: a stale event would make the window jump.
+            if let down = webView.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1,
+               ProcessInfo.processInfo.systemUptime - down.timestamp < 2 {
+                window.performDrag(with: down)
+            }
+            replyHandler(true, nil)
+
+        case "titlebarDoubleClick":
+            titlebarDoubleClick()
+            replyHandler(true, nil)
+
+        case "theme":
+            applyTheme(body["value"] as? String ?? "system")
             replyHandler(true, nil)
 
         case "aiStatus":
@@ -608,9 +842,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return ["data": data.base64EncodedString(), "name": url.lastPathComponent, "path": url.path]
     }
 
-    func openInPage(_ url: URL) {
-        guard let p = payload(for: url),
-              let json = try? JSONSerialization.data(withJSONObject: p),
+    /// Opens files in tabs, one tab each.
+    func openInPage(_ urls: [URL]) {
+        let list = urls.compactMap(payload(for:))
+        guard !list.isEmpty, let json = try? JSONSerialization.data(withJSONObject: list),
               let str = String(data: json, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.signApp && window.signApp.openPayload(\(str))")
     }
@@ -623,7 +858,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         pageLoaded = true
-        if let first = pendingOpen.first { openInPage(first) }
+        if !pendingOpen.isEmpty { openInPage(pendingOpen) }
         pendingOpen.removeAll()
         refreshUpdateUI()
         if debugMode { runDebug() }
@@ -708,6 +943,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(item("New Tab", #selector(menuNewTab), "t"))
         fileMenu.addItem(item("Open…", #selector(menuOpen), "o"))
         let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         let recentMenu = NSMenu(title: "Open Recent")
@@ -719,7 +955,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         fileMenu.addItem(.separator())
         fileMenu.addItem(item("Save Signed PDF…", #selector(menuSave), "s"))
         fileMenu.addItem(.separator())
-        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenu.addItem(item("Close Tab", #selector(menuCloseTab), "w"))
+        let closeWindow = fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        closeWindow.keyEquivalentModifierMask = [.command, .shift]
         fileItem.submenu = fileMenu
         main.addItem(fileItem)
 
@@ -735,7 +973,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
-        editMenu.addItem(item("Fill In My Details", #selector(menuAutofill), "f", [.command, .shift]))
+        editMenu.addItem(item("Smart Fill", #selector(menuAutofill), "f", [.command, .shift]))
         editItem.submenu = editMenu
         main.addItem(editItem)
 
@@ -744,6 +982,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         viewMenu.addItem(item("Zoom In", #selector(menuZoomIn), "="))
         viewMenu.addItem(item("Zoom Out", #selector(menuZoomOut), "-"))
         viewMenu.addItem(item("Fit Width", #selector(menuZoomFit), "0"))
+        viewMenu.addItem(.separator())
+        let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
+        let appearanceMenu = NSMenu(title: "Appearance")
+        themeItems = [("Match System", "system"), ("Light", "light"), ("Dark", "dark")].map { title, value in
+            let i = item(title, #selector(menuTheme(_:)), "")
+            i.representedObject = value
+            appearanceMenu.addItem(i)
+            return i
+        }
+        appearanceItem.submenu = appearanceMenu
+        viewMenu.addItem(appearanceItem)
         viewItem.submenu = viewMenu
         main.addItem(viewItem)
 
@@ -751,9 +1000,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let windowMenu = NSMenu(title: "Window")
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(item("Show Next Tab", #selector(menuNextTab), "\t", [.control]))
+        windowMenu.addItem(item("Show Previous Tab", #selector(menuPrevTab), "\t", [.control, .shift]))
         windowItem.submenu = windowMenu
         main.addItem(windowItem)
         NSApp.windowsMenu = windowMenu
+
+        let helpItem = NSMenuItem()
+        let helpMenu = NSMenu(title: "Help")
+        helpMenu.addItem(item("Keyboard Shortcuts", #selector(menuShortcuts), "/"))
+        helpItem.submenu = helpMenu
+        main.addItem(helpItem)
+        NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = main
     }
@@ -765,7 +1024,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return i
     }
 
+    @objc func menuNewTab() { command("newTab") }
     @objc func menuOpen() { command("open") }
+    @objc func menuCloseTab() { command("closeTab") }
+    @objc func menuNextTab() { command("nextTab") }
+    @objc func menuPrevTab() { command("prevTab") }
     @objc func menuSave() { command("save") }
     @objc func menuUndo() { command("undo") }
     @objc func menuRedo() { command("redo") }
@@ -773,6 +1036,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     @objc func menuZoomIn() { command("zoomIn") }
     @objc func menuZoomOut() { command("zoomOut") }
     @objc func menuZoomFit() { command("zoomFit") }
+    @objc func menuShortcuts() { command("shortcuts") }
+    @objc func menuTheme(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String else { return }
+        // The page saves the choice and calls back with "theme".
+        webView.evaluateJavaScript("window.signApp && window.signApp.setTheme('\(value)')")
+    }
 
     // MARK: Updates UI
 
@@ -849,6 +1118,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     // MARK: Self-test (dev builds, only when SIGN_DEBUG_SNAPSHOT is set)
 
+    #if SIGN_DEV
+    /// Writes which view would receive a click at points in the top row, so tests can check
+    /// that the hidden title bar leaves the page clickable.
+    func debugHitTest(to path: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+            guard let frame = window.contentView?.superview else { return }
+            let h = window.frame.height
+            let probes: [(String, CGFloat, CGFloat)] = [
+                ("closeButton", 22, h - 20), ("sidebarTop", 150, h - 20), ("openButton", 256, h - 20),
+                ("panelTop", 700, h - 14), ("sidebarBelow", 150, h - 80),
+            ]
+            let lines = probes.map { name, x, y -> String in
+                let view = frame.hitTest(NSPoint(x: x, y: y))
+                var chain: [String] = []
+                var v = view
+                while let cur = v, chain.count < 4 { chain.append(String(describing: type(of: cur))); v = cur.superview }
+                let inWeb = view.map { $0 === webView || $0.isDescendant(of: webView) } ?? false
+                return "\(name) web=\(inWeb) \(chain.joined(separator: " < "))"
+            }
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map { type -> String in
+                guard let b = window.standardWindowButton(type) else { return "missing" }
+                let r = b.convert(b.bounds, to: nil)
+                return "\(Int(r.minX)),\(Int(h - r.maxY)) \(Int(r.width))x\(Int(r.height))"
+            }
+            try? (lines + ["buttons (x,top) \(buttons.joined(separator: " | ")) windowHeight \(h)"])
+                .joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
+
     func runDebug() {
         #if SIGN_DEV
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [self] in
@@ -863,7 +1162,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     }
                     try? text.write(toFile: out, atomically: true, encoding: .utf8)
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                // SIGN_DEBUG_HOLD keeps the window up a little longer, so a test can capture it whole.
+                let hold = Double(env["SIGN_DEBUG_HOLD"] ?? "") ?? 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + hold) { [self] in
                     webView.takeSnapshot(with: nil) { [self] image, _ in
                         if let image, let tiff = image.tiffRepresentation,
                            let rep = NSBitmapImageRep(data: tiff),
