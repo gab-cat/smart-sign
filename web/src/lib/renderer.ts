@@ -1,17 +1,31 @@
-import type { PageInfo } from "./types"
+import { imageBoxes } from "./page-objects"
+import type { Any, PageInfo } from "./types"
 
-type Entry = { el: HTMLElement; holder: HTMLElement; scale: number }
+/** Extra layers a page can have: selectable text, and boxes over the pictures in it. */
+export type PageLayers = { text?: HTMLElement | null; images?: HTMLElement | null }
+type Entry = { el: HTMLElement; holder: HTMLElement; layers: PageLayers; scale: number; layered: boolean }
+
+// WebKit refuses canvases much past this many pixels, and big ones cost memory for little gain.
+const MAX_PIXELS = 14_000_000
+// How long zooming must pause before pages are drawn again at the new size.
+const SETTLE_MS = 140
 
 /**
- * Draws pages near the viewport, one at a time, and lets go of pages far away.
- * A page keeps its old drawing (stretched) until the new one is ready, so zooming never blanks.
+ * Draws the pages near the viewport, nearest the middle first, and lets go of pages far away.
+ * A page keeps its old drawing (stretched) until the new one is ready, so zooming never blanks,
+ * and a drawing that is no longer wanted is cancelled rather than finished.
  */
 export class PageRenderer {
   private entries = new Map<number, Entry>()
-  private visible = new Set<number>()
-  private io: IntersectionObserver | null = null
+  private near = new Set<number>()
+  private nearIo: IntersectionObserver | null = null
+  private keepIo: IntersectionObserver | null = null
+  private root: HTMLElement | null = null
   private pumping = false
   private dead = false
+  private task: { i: number; scale: number; job: Any } | null = null
+  private settle = 0
+  private texts = new Map<number, Promise<Any>>()
   scale = 0
   pages: PageInfo[]
   /** When set, each page is drawn to fit this box (thumbnails) instead of at the zoom. */
@@ -22,24 +36,37 @@ export class PageRenderer {
     this.box = box
   }
 
-  attach(root: HTMLElement, margin = "1200px 0px") {
+  /** Watches pages inside `root`. Pages within `margin` are drawn; pages past `keep` are let go. */
+  attach(root: HTMLElement, margin = "100% 0px", keep = "300% 0px") {
     this.dead = false
-    this.io?.disconnect()
-    this.io = new IntersectionObserver(
+    this.root = root
+    this.nearIo?.disconnect()
+    this.keepIo?.disconnect()
+    const index = (e: IntersectionObserverEntry) => Number((e.target as HTMLElement).dataset.index)
+    this.nearIo = new IntersectionObserver(
       (list) => {
         for (const e of list) {
-          const i = Number((e.target as HTMLElement).dataset.index)
-          if (e.isIntersecting) this.visible.add(i)
+          const i = index(e)
+          if (e.isIntersecting) this.near.add(i)
           else {
-            this.visible.delete(i)
-            this.unrender(i)
+            this.near.delete(i)
+            if (this.task?.i === i) this.cancelTask()
           }
         }
         this.pump()
       },
       { root, rootMargin: margin }
     )
-    for (const e of this.entries.values()) this.io.observe(e.el)
+    this.keepIo = new IntersectionObserver(
+      (list) => {
+        for (const e of list) if (!e.isIntersecting) this.unrender(index(e))
+      },
+      { root, rootMargin: keep }
+    )
+    for (const e of this.entries.values()) {
+      this.nearIo.observe(e.el)
+      this.keepIo.observe(e.el)
+    }
   }
 
   /** Puts a stand-in drawing on a page until its real one is ready. */
@@ -51,25 +78,49 @@ export class PageRenderer {
     }
   }
 
-  observe(i: number, el: HTMLElement, holder: HTMLElement) {
+  observe(i: number, el: HTMLElement, holder: HTMLElement, layers: PageLayers = {}) {
     el.dataset.index = String(i)
-    this.entries.set(i, { el, holder, scale: 0 })
-    this.io?.observe(el)
+    this.entries.set(i, { el, holder, layers, scale: 0, layered: false })
+    this.nearIo?.observe(el)
+    this.keepIo?.observe(el)
     return () => {
-      this.io?.unobserve(el)
+      this.nearIo?.unobserve(el)
+      this.keepIo?.unobserve(el)
+      if (this.task?.i === i) this.cancelTask()
       this.entries.delete(i)
-      this.visible.delete(i)
+      this.near.delete(i)
     }
   }
 
   setScale(s: number) {
+    if (s === this.scale) return
+    const first = !this.scale
     this.scale = s
-    this.pump()
+    if (this.task && this.task.scale !== s) this.cancelTask()
+    // Pages without a drawing get one now; pages with one wait until zooming settles.
+    clearTimeout(this.settle)
+    if (first) this.pump()
+    else {
+      this.pump(true)
+      this.settle = window.setTimeout(() => this.pump(), SETTLE_MS)
+    }
   }
 
   destroy() {
     this.dead = true
-    this.io?.disconnect()
+    clearTimeout(this.settle)
+    this.cancelTask()
+    this.nearIo?.disconnect()
+    this.keepIo?.disconnect()
+  }
+
+  private cancelTask() {
+    try {
+      this.task?.job.cancel()
+    } catch {
+      /* already finished */
+    }
+    this.task = null
   }
 
   private wanted(i: number) {
@@ -77,17 +128,32 @@ export class PageRenderer {
     return this.box ? Math.min(this.box.w / p.w, this.box.h / p.h) : this.scale
   }
 
-  private async pump() {
+  /** The next page to draw: nearest the middle of the viewport first. */
+  private next(blankOnly: boolean) {
+    const mid = this.root ? this.root.scrollTop + this.root.clientHeight / 2 : 0
+    let best = -1
+    let bestD = Infinity
+    for (const i of this.near) {
+      const e = this.entries.get(i)
+      if (!e || !this.pages[i] || e.scale === this.wanted(i)) continue
+      if (blankOnly && e.scale) continue
+      const d = Math.abs(e.el.offsetTop + e.el.offsetHeight / 2 - mid)
+      if (d < bestD) {
+        bestD = d
+        best = i
+      }
+    }
+    return best
+  }
+
+  private async pump(blankOnly = false) {
     if (this.pumping || this.dead || (!this.scale && !this.box)) return
     this.pumping = true
     try {
       for (;;) {
-        const next = [...this.visible].sort((a, b) => a - b).find((i) => {
-          const e = this.entries.get(i)
-          return e && this.pages[i] && e.scale !== this.wanted(i)
-        })
-        if (next === undefined || this.dead) break
-        await this.render(next)
+        const i = this.next(blankOnly)
+        if (i < 0 || this.dead) break
+        await this.render(i)
       }
     } finally {
       this.pumping = false
@@ -99,20 +165,30 @@ export class PageRenderer {
     const p = this.pages[i]
     const scale = this.wanted(i)
     const vp = p.page.getViewport({ scale })
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    let dpr = Math.min(window.devicePixelRatio || 1, 2)
+    dpr = Math.min(dpr, Math.sqrt(MAX_PIXELS / Math.max(1, vp.width * vp.height)))
     const canvas = document.createElement("canvas")
-    canvas.width = Math.floor(vp.width * dpr)
-    canvas.height = Math.floor(vp.height * dpr)
+    canvas.width = Math.max(1, Math.floor(vp.width * dpr))
+    canvas.height = Math.max(1, Math.floor(vp.height * dpr))
+    const job = p.page.render({
+      canvasContext: canvas.getContext("2d"),
+      viewport: vp,
+      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+    })
+    this.task = { i, scale, job }
+    let ok = true
     try {
-      await p.page.render({
-        canvasContext: canvas.getContext("2d"),
-        viewport: vp,
-        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-      }).promise
+      await job.promise
     } catch (err) {
-      if (!this.dead) console.error(err)
+      ok = false
+      if (!this.dead && (err as Error)?.name !== "RenderingCancelledException") console.error(err)
     }
-    if (this.dead || this.entries.get(i) !== e) return
+    if (this.task?.job === job) this.task = null
+    if (!ok || this.dead || this.entries.get(i) !== e) {
+      // Cancelled: the old drawing stays, and the page is drawn again when it is wanted.
+      canvas.width = canvas.height = 0
+      return
+    }
     const old = e.holder.firstElementChild as HTMLCanvasElement | null
     // Only a page's first drawing fades in; a sharper one after zooming swaps in place.
     if (!old) canvas.className = "fresh"
@@ -120,15 +196,66 @@ export class PageRenderer {
     if (old) old.width = old.height = 0
     e.scale = scale
     delete e.el.dataset.loading
+    if (!e.layered && (e.layers.text || e.layers.images)) {
+      e.layered = true
+      this.layer(i, e).catch((err) => {
+        e.layered = false
+        console.warn("Could not add the text layer", err)
+      })
+    }
+  }
+
+  /** Selectable text and picture boxes, made once per page. Their sizes follow --scale-factor. */
+  private async layer(i: number, e: Entry) {
+    const p = this.pages[i]
+    const { text, images } = e.layers
+    if (text) {
+      let content: Promise<Any> | undefined = this.texts.get(i)
+      if (!content) {
+        const made: Promise<Any> = p.page.getTextContent({ includeMarkedContent: false })
+        this.texts.set(i, made)
+        content = made
+      }
+      const textContentSource = await content
+      if (this.entries.get(i) !== e || !e.layered) return
+      text.replaceChildren()
+      const scale = this.scale || 1
+      await pdfjsLib.renderTextLayer({
+        textContentSource,
+        container: text,
+        viewport: p.page.getViewport({ scale }),
+        textDivs: [],
+      }).promise
+      const end = document.createElement("div")
+      end.className = "endOfContent"
+      text.append(end)
+    }
+    if (images) {
+      const boxes = await imageBoxes(p)
+      if (this.entries.get(i) !== e || !e.layered) return
+      images.replaceChildren(
+        ...boxes.map((b, k) => {
+          const d = document.createElement("div")
+          d.dataset.pdfImage = String(k)
+          d.style.cssText = `left:${(100 * b.x) / p.w}%;top:${(100 * b.y) / p.h}%;width:${(100 * b.w) / p.w}%;height:${(100 * b.h) / p.h}%`
+          return d
+        })
+      )
+    }
   }
 
   private unrender(i: number) {
     const e = this.entries.get(i)
-    if (!e || !e.scale) return
+    if (!e) return
+    if (this.task?.i === i) this.cancelTask()
+    if (!e.scale && !e.layered) return
     const old = e.holder.firstElementChild as HTMLCanvasElement | null
     if (old) old.width = old.height = 0
     e.holder.replaceChildren()
+    e.layers.text?.replaceChildren()
+    e.layers.images?.replaceChildren()
     e.scale = 0
+    e.layered = false
     e.el.dataset.loading = ""
   }
 }

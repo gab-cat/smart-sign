@@ -1,23 +1,42 @@
-// Smart Fill: reads the PDF's text as lines, finds labels that ask for the signer's details
-// (with Apple Intelligence when this Mac has it, plus label rules) and works out where values go.
-import { LINE_HEIGHT, clamp, formatDate } from "./constants"
+// Smart Fill: reads a PDF's text and drawn lines, finds labels that ask for the signer's details
+// (with Apple Intelligence when this Mac has it, plus label rules), and works out where each value
+// goes from the layout around the label: a blank after it, a line above a caption, a table cell or
+// a box. Nothing is placed over printed words.
+import { clamp, formatDate } from "./constants"
 import { callNative } from "./native"
-import { annoHeight, baselineRatio, textWidth } from "./pdf"
+import { annoHeight, annoWidth, baselineRatio, textWidth } from "./pdf"
 import type { Anno, NewAnno, PageInfo, SigSet } from "./types"
 
 export type Seg = { str: string; x: number; baseline: number; fs: number; width: number; start: number; end: number }
 export type Line = { id: string; page: number; text: string; segs: Seg[]; baseline: number; fs: number }
-type Match = { line: Line; kind: string; start: number; end: number; labelEnd: number; blank: "above" | "right" }
+/** A horizontal stroke: underscores or dot leaders in the text ("text"), or a drawn line ("drawn"). y is the stroke. */
+type HRule = { page: number; x0: number; x1: number; y: number; src: "text" | "drawn" }
+type VRule = { page: number; x: number; y0: number; y1: number }
+/** Printed words, as boxes. Blanks (underscores, dot leaders) are not ink. */
+type Ink = { page: number; x0: number; x1: number; y0: number; y1: number; baseline: number; fs: number; line: Line }
+export type Layout = { lines: Line[]; h: HRule[]; v: VRule[]; ink: Ink[]; pages: PageInfo[] }
+/** A label on a line: [start, labelEnd) is the label, end includes a note in brackets and a colon, cellEnd ends its cell. */
+export type Match = { line: Line; kind: string; start: number; labelEnd: number; end: number; cellEnd: number; colon: boolean }
+type TextNew = Extract<NewAnno, { type: "text" }>
 
-// Words that can come before a label and still mean the signer: "Full name", "Employee name", "Applicant email".
-// Others ("Company name", "Witness name") ask about someone else.
-const QUALIFIERS = new RegExp(
-  "^(?:full|print|printed|your|legal|today'?s|current|" +
-    "(?:signer|signatory|signing|signature|employee|applicant|member|customer|client|student|patient|tenant|" +
-    "borrower|participant|guest|buyer|purchaser|contractor|consultant|signee|recipient|user|cardholder|policyholder)(?:'?s)?)$"
-)
+const BLANK_RE = /_{3,}|…+|\.{4,}/g
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const literalPattern = (key: string) => key.trim().split(/\s+/).map(escapeRe).join("\\s+")
+
+// ---------- Labels ----------
+
+// Words that can come before a label and still mean the signer: "Full name", "Employee's signature".
+const SELF_WORDS =
+  "signer|signatory|signing|employee|applicant|member|customer|client|student|patient|tenant|lessee|borrower|participant|" +
+  "guest|buyer|purchaser|contractor|consultant|signee|recipient|user|cardholder|policyholder|trainee|intern|requester|requestor|visitor|attendee"
+const QUALIFIER = `(?:full|print|printed|your|legal|complete|today'?s|current|(?:${SELF_WORDS})(?:'?s)?)`
+// "Name of employee", "Signature of the applicant".
+const SUFFIX = `(?:of\\s+(?:the\\s+)?(?:${SELF_WORDS}))`
+// Leading numbering such as "1.", "a)" or "(3)".
+const NUMBERING = "(?:\\(?\\d{1,2}[.)]\\s*|\\(?[a-h][.)]\\s+)?"
+// Words before a label that mean someone or something else: "Last name", "Company name", "Witness signature".
+const OTHER_WORDS =
+  /\b(first|last|middle|given|family|sur|maiden|nick|company|business|organi[sz]ation|employer|witness|supervisor|manager|approver|notary|spouse|father|mother|parent|guardian|child|emergency|reference|beneficiary|dependent|agent|representative|vendor|bank|officer|head|director|hr|payee|landlord|lessor|seller|other)('?s)?\b/i
 
 // Words that forms shorten or swap. "Employee number" also matches "Employee No.", "Emp. #" and "Staff no".
 const NUMBER = "number|no\\.?|nos?\\.|num\\.?|nbr\\.?|#"
@@ -48,17 +67,34 @@ const WORD_ALTS: Record<string, string> = {
   tax: "tax",
   postal: "postal|post",
   zip: "zip|postal",
+  position: "position|designation|job\\s+title",
+  designation: "designation|position",
 }
+const PHONE = "(?:(?:mobile|cell(?:ular)?|contact|tel(?:ephone)?|phone)(?:\\s+phone)?(?:[\\s.]*(?:number|no\\.?|nos?\\.|#))?)"
+const EMAIL = "(?:e-?mail(?:\\s+address)?)"
 
 /** A pattern for a detail label that also accepts common abbreviations and synonyms. */
 export function labelPattern(key: string) {
-  const words = key
-    .trim()
-    .toLowerCase()
-    .split(/[\s.:]+|(?=#)/)
-    .filter(Boolean)
+  const k = key.trim().toLowerCase()
+  if (/^(mobile|cell|phone|telephone|tel\.?|contact)(\s*(number|no\.?|#))?$|^(mobile|phone)\s+number$/.test(k)) return PHONE
+  if (/^e-?mail(\s+address)?$/.test(k)) return EMAIL
+  const words = k.split(/[\s.:]+|(?=#)/).filter(Boolean)
   if (!words.length) return ""
   return words.map((w) => `(?:${WORD_ALTS[w] || escapeRe(w)})`).join("[\\s.]*")
+}
+
+function kindPattern(kind: string) {
+  const k = kind.toLowerCase()
+  if (k === "signature") return "signature|signed|sign\\s+here"
+  if (k === "initials") return "initials|initial\\s+here|initial"
+  if (k === "signatureovername")
+    return (
+      "signature\\s+over\\s+(?:the\\s+)?printed\\s+name|signature\\s+over\\s+name|printed\\s+name\\s+(?:and|&)\\s+signature|" +
+      "signature\\s*(?:and|&|/)\\s*printed\\s+name|name\\s+(?:and|&)\\s+signature"
+    )
+  if (k === "name") return "name|(?:requested|prepared|submitted|filed|completed|accomplished)\\s+by"
+  if (k === "date") return "date(?:\\s+signed|\\s+of\\s+signing)?|dated|today'?s\\s+date"
+  return labelPattern(kind)
 }
 
 export function detailFor(set: SigSet, kind: string) {
@@ -88,6 +124,8 @@ export function fillKinds(set: SigSet) {
   }
   return kinds
 }
+
+// ---------- Reading the page ----------
 
 /** Groups the PDF's text into lines with positions (PDF points, top-left origin). */
 export async function collectLines(pages: PageInfo[]): Promise<Line[]> {
@@ -143,90 +181,280 @@ function xAtChar(line: Line, idx: number) {
   return last.x + last.width
 }
 
-/** A run of underscores just above a caption, which is the line to write on. */
-function blankAbove(lines: Line[], L: Line, x0: number, x1: number) {
-  let best: { x0: number; x1: number; baseline: number; score: number } | null = null
-  for (const o of lines) {
-    if (o.page !== L.page || o === L) continue
-    const dy = L.baseline - o.baseline
-    if (dy < L.fs * 0.6 || dy > L.fs * 3.6) continue
-    for (const s of o.segs) {
-      const re = /[_…]{3,}|\.{6,}/g
-      let m
-      while ((m = re.exec(s.str))) {
-        const r0 = xAtChar(o, s.start + m.index)
-        const r1 = xAtChar(o, s.start + m.index + m[0].length)
-        const overlap = Math.min(x1, r1) - Math.max(x0, r0)
-        const near = Math.abs((r0 + r1) / 2 - (x0 + x1) / 2)
-        if (overlap <= 0 && near > 40) continue
-        const score = overlap - dy * 2 - near * 0.2
-        if (!best || score > best.score) best = { x0: r0, x1: r1, baseline: o.baseline, score }
-      }
+function inkOf(lines: Line[]): Ink[] {
+  const out: Ink[] = []
+  for (const L of lines) {
+    const re = /[^\s_…]+(?:\s[^\s_…]+)*/g
+    let m
+    while ((m = re.exec(L.text))) {
+      let a = m.index
+      let b = m.index + m[0].length
+      // Dot leaders are blanks: trim them off words such as "Name......".
+      const lead = /^\.{4,}/.exec(m[0])
+      if (lead) a += lead[0].length
+      const tail = /\.{4,}.*$/.exec(m[0])
+      if (tail) b = m.index + tail.index
+      while (b > a && /\s/.test(L.text[b - 1])) b--
+      if (b <= a) continue
+      out.push({
+        page: L.page,
+        x0: xAtChar(L, a),
+        x1: xAtChar(L, b),
+        y0: L.baseline - 0.72 * L.fs,
+        y1: L.baseline + 0.2 * L.fs,
+        baseline: L.baseline,
+        fs: L.fs,
+        line: L,
+      })
     }
   }
-  return best
+  return out
+}
+
+function textRules(lines: Line[]): HRule[] {
+  const out: HRule[] = []
+  for (const L of lines) {
+    BLANK_RE.lastIndex = 0
+    let m
+    while ((m = BLANK_RE.exec(L.text))) {
+      const dots = m[0][0] === "."
+      out.push({ page: L.page, x0: xAtChar(L, m.index), x1: xAtChar(L, m.index + m[0].length), y: L.baseline + (dots ? 0 : 0.12 * L.fs), src: "text" })
+    }
+  }
+  return out
+}
+
+/** Horizontal and vertical lines drawn on a page: underlined blanks, signature lines, table borders and boxes. */
+async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: VRule[] }> {
+  const h: HRule[] = []
+  const v: VRule[] = []
+  let list
+  try {
+    list = await p.page.getOperatorList()
+  } catch {
+    return { h, v }
+  }
+  const OPS = pdfjsLib.OPS
+  const U = pdfjsLib.Util
+  const vt = p.vp1.transform
+  let ctm = [1, 0, 0, 1, 0, 0]
+  const stack: number[][] = []
+  let segs: number[][] = [] // [x0, y0, x1, y1] on the page
+  let rects: number[][] = [] // [x0, y0, x1, y1] on the page
+  let polys: number[][][] = [] // points of each subpath, for filled shapes drawn as paths
+  const dev = (x: number, y: number) => U.applyTransform(U.applyTransform([x, y], ctm), vt)
+  const addLine = (a: number[], b: number[]) => {
+    const dx = Math.abs(a[0] - b[0])
+    const dy = Math.abs(a[1] - b[1])
+    if (dy < 1 && dx >= 12) h.push({ page, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y: (a[1] + b[1]) / 2, src: "drawn" })
+    else if (dx < 1 && dy >= 6) v.push({ page, x: (a[0] + b[0]) / 2, y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) })
+  }
+  const paint = (stroke: boolean) => {
+    if (stroke) {
+      for (const s of segs) addLine([s[0], s[1]], [s[2], s[3]])
+      for (const r of rects) {
+        addLine([r[0], r[1]], [r[2], r[1]])
+        addLine([r[0], r[3]], [r[2], r[3]])
+        addLine([r[0], r[1]], [r[0], r[3]])
+        addLine([r[2], r[1]], [r[2], r[3]])
+      }
+    } else {
+      // Thin filled rectangles are how many exporters draw rules and table borders.
+      for (const pts of polys) {
+        if (pts.length < 3) continue
+        const xs = pts.map((q) => q[0])
+        const ys = pts.map((q) => q[1])
+        rects.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)])
+      }
+      for (const r of rects) {
+        const w = r[2] - r[0]
+        const ht = r[3] - r[1]
+        if (ht <= 3 && w >= 12) h.push({ page, x0: r[0], x1: r[2], y: (r[1] + r[3]) / 2, src: "drawn" })
+        else if (w <= 3 && ht >= 6) v.push({ page, x: (r[0] + r[2]) / 2, y0: r[1], y1: r[3] })
+      }
+    }
+    segs = []
+    rects = []
+    polys = []
+  }
+  const { fnArray, argsArray } = list
+  for (let i = 0; i < fnArray.length; i++) {
+    const fn = fnArray[i]
+    const args = argsArray[i]
+    switch (fn) {
+      case OPS.save:
+        stack.push(ctm)
+        break
+      case OPS.restore:
+        ctm = stack.pop() || ctm
+        break
+      case OPS.transform:
+        ctm = U.transform(ctm, args)
+        break
+      case OPS.paintFormXObjectBegin:
+        stack.push(ctm)
+        if (Array.isArray(args?.[0]) && args[0].length === 6) ctm = U.transform(ctm, args[0])
+        break
+      case OPS.paintFormXObjectEnd:
+        ctm = stack.pop() || ctm
+        break
+      case OPS.constructPath: {
+        const [ops, nums] = args
+        let cur: number[] | null = null
+        let start: number[] | null = null
+        let n = 0
+        for (const op of ops) {
+          if (op === OPS.rectangle) {
+            const [x, y, w, ht] = nums.slice(n, n + 4)
+            n += 4
+            const c = [dev(x, y), dev(x + w, y), dev(x, y + ht), dev(x + w, y + ht)]
+            const xs = c.map((q) => q[0])
+            const ys = c.map((q) => q[1])
+            rects.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)])
+          } else if (op === OPS.moveTo) {
+            const q = dev(nums[n], nums[n + 1])
+            cur = start = q
+            polys.push([q])
+            n += 2
+          } else if (op === OPS.lineTo) {
+            const q = dev(nums[n], nums[n + 1])
+            n += 2
+            if (cur) segs.push([cur[0], cur[1], q[0], q[1]])
+            polys[polys.length - 1]?.push(q)
+            cur = q
+          } else if (op === OPS.curveTo) {
+            const q = dev(nums[n + 4], nums[n + 5])
+            cur = q
+            polys[polys.length - 1]?.push(q)
+            n += 6
+          } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
+            const q = dev(nums[n + 2], nums[n + 3])
+            cur = q
+            polys[polys.length - 1]?.push(q)
+            n += 4
+          } else if (op === OPS.closePath) {
+            if (cur && start) segs.push([cur[0], cur[1], start[0], start[1]])
+            cur = start
+          }
+        }
+        break
+      }
+      case OPS.stroke:
+      case OPS.closeStroke:
+      case OPS.fillStroke:
+      case OPS.eoFillStroke:
+      case OPS.closeFillStroke:
+      case OPS.closeEOFillStroke:
+        paint(true)
+        break
+      case OPS.fill:
+      case OPS.eoFill:
+        paint(false)
+        break
+      case OPS.endPath:
+        segs = []
+        rects = []
+        polys = []
+        break
+    }
+  }
+  return { h, v }
+}
+
+function mergeH(rules: HRule[]) {
+  const sorted = [...rules].sort((a, b) => a.page - b.page || a.y - b.y || a.x0 - b.x0)
+  const out: HRule[] = []
+  for (const r of sorted) {
+    const last = out[out.length - 1]
+    if (last && last.page === r.page && last.src === r.src && Math.abs(last.y - r.y) < 0.8 && r.x0 <= last.x1 + 1.5) last.x1 = Math.max(last.x1, r.x1)
+    else out.push({ ...r })
+  }
+  return out
+}
+
+function mergeV(rules: VRule[]) {
+  const sorted = [...rules].sort((a, b) => a.page - b.page || a.x - b.x || a.y0 - b.y0)
+  const out: VRule[] = []
+  for (const r of sorted) {
+    const last = out[out.length - 1]
+    if (last && last.page === r.page && Math.abs(last.x - r.x) < 0.8 && r.y0 <= last.y1 + 1.5) last.y1 = Math.max(last.y1, r.y1)
+    else out.push({ ...r })
+  }
+  return out
+}
+
+/** Text lines, blanks, drawn lines and printed words for every page. */
+export async function collectLayout(pages: PageInfo[]): Promise<Layout> {
+  const lines = await collectLines(pages)
+  const h: HRule[] = textRules(lines)
+  const v: VRule[] = []
+  for (let i = 0; i < pages.length; i++) {
+    const g = await drawnRules(pages[i], i)
+    h.push(...g.h)
+    v.push(...g.v)
+  }
+  return { lines, h: mergeH(h), v: mergeV(v), ink: inkOf(lines), pages }
+}
+
+// ---------- Finding labels ----------
+
+type Cell = { start: number; end: number; text: string }
+/** Splits a line into cells at wide gaps and blanks: "Name: ____  Date: ____" has two label cells. */
+function cellsOf(L: Line): Cell[] {
+  const out: Cell[] = []
+  const re = /\s{3,}|_{3,}|…+|\.{4,}/g
+  let pos = 0
+  let m
+  const push = (a: number, b: number) => {
+    const raw = L.text.slice(a, b)
+    const text = raw.trim()
+    const lead = raw.length - raw.trimStart().length
+    if (text) out.push({ start: a + lead, end: a + lead + text.length, text })
+  }
+  while ((m = re.exec(L.text))) {
+    push(pos, m.index)
+    pos = m.index + m[0].length
+  }
+  push(pos, L.text.length)
+  return out
+}
+
+function cellAt(L: Line, idx: number) {
+  return cellsOf(L).find((c) => idx >= c.start && idx < c.end) || null
+}
+
+/** How far a label runs: past a note in brackets and a colon, as in "Date (mm/dd/yyyy):". */
+function labelTail(text: string, end: number) {
+  const m = /^(\s*\([^)]{0,40}\))?(\s*:)?/.exec(text.slice(end))!
+  return { end: end + m[0].length, colon: !!m[2] }
 }
 
 function ruleTargets(kinds: string[]) {
-  const t = kinds.map((kind) => {
-    const k = kind.toLowerCase()
-    if (k === "signature") return { kind, pattern: "signature|signed|sign\\s+here", len: 9 }
-    if (k === "initials") return { kind, pattern: "initials|initial\\s+here|initial", len: 8 }
-    if (k === "signatureovername")
-      return {
-        kind,
-        pattern: "signature\\s+over\\s+(?:the\\s+)?printed\\s+name|printed\\s+name\\s+and\\s+signature|name\\s+and\\s+signature",
-        len: 40,
-      }
-    return { kind, pattern: labelPattern(kind), len: kind.length }
-  })
-  t.sort((a, b) => b.len - a.len)
-  return t
+  return kinds
+    .map((kind) => ({ kind, pattern: kindPattern(kind) }))
     .filter((x) => x.pattern)
     .map((x) => ({
       ...x,
-      re: new RegExp(`(^|[^\\p{L}\\p{N}])(${x.pattern})(?![\\p{L}\\p{N}])(\\s*:)?`, "giu"),
-      whole: new RegExp(`^\\s*(${x.pattern})\\s*$`, "iu"),
+      // A whole cell that is just the label, maybe with a qualifier, a note in brackets and a colon.
+      re: new RegExp(`^(${NUMBERING}(?:${QUALIFIER}\\s+)?)(${x.pattern})(?:\\s+${SUFFIX})?(?:\\s*\\([^)]{0,40}\\))?\\s*:?\\s*$`, "iu"),
+      len: x.kind.toLowerCase() === "signatureovername" ? 1000 : x.pattern.length,
     }))
+    .sort((a, b) => b.len - a.len)
 }
 
-export function ruleMatches(lines: Line[], kinds: string[]): Match[] {
+/** Labels found by rules: cells that are exactly a label for one of the kinds. */
+export function ruleMatches(layout: Layout, kinds: string[]): Match[] {
   const targets = ruleTargets(kinds)
   const out: Match[] = []
-  for (const L of lines) {
-    const used: [number, number][] = []
-    // Captions under a blank line, such as "Signature over printed name" below a row of underscores.
-    for (const s of L.segs) {
+  for (const L of layout.lines) {
+    for (const c of cellsOf(L)) {
       for (const t of targets) {
-        const m = t.whole.exec(s.str)
+        const m = t.re.exec(c.text)
         if (!m) continue
-        const start = s.start + s.str.indexOf(m[1])
-        const end = start + m[1].length
-        const hasBlank = !!blankAbove(lines, L, xAtChar(L, start), xAtChar(L, end))
-        if (!hasBlank && t.kind !== "signatureOverName") continue
-        used.push([start, end])
-        out.push({ line: L, kind: t.kind, start, end, labelEnd: end, blank: "above" })
+        const labelEnd = c.start + m[1].length + m[2].length
+        const tail = labelTail(L.text, labelEnd)
+        out.push({ line: L, kind: t.kind, start: c.start, labelEnd, end: Math.max(Math.min(tail.end, c.end), labelEnd), cellEnd: c.end, colon: tail.colon })
         break
-      }
-    }
-    // Labels followed by a blank on the same line, such as "Name: ________".
-    const str = L.text
-    for (const t of targets) {
-      t.re.lastIndex = 0
-      let m
-      while ((m = t.re.exec(str))) {
-        const start = m.index + m[1].length
-        const end = m.index + m[0].length
-        if (used.some(([a, b]) => start < b && end > a)) continue
-        const rest = str.slice(end)
-        const blankAfter = /^[\s_.…]*$/.test(rest)
-        const exact = str.trim().replace(/\s+/g, " ").toLowerCase() === m[2].replace(/\s+/g, " ").toLowerCase()
-        const leader = /^\s*(_{3,}|\.{4,}|…)/.test(rest)
-        if (!m[3] && !(blankAfter && (exact || leader))) continue
-        const before = str.slice(0, start).split(/[:_]+|\s{2,}|\t/).pop()!.trim().toLowerCase()
-        if (before && !/^[\d\W]+$/u.test(before) && !QUALIFIERS.test(before)) continue
-        used.push([start, end])
-        out.push({ line: L, kind: t.kind, start, end, labelEnd: start + m[2].length, blank: "right" })
       }
     }
   }
@@ -240,15 +468,6 @@ function findLabel(text: string, label: string) {
   return m ? { start: m.index, end: m.index + m[0].length } : null
 }
 
-// The page layout decides where the blank is; the model only decides which labels to fill.
-function blankSide(lines: Line[], L: Line, start: number, labelEnd: number, end: number, modelSays: string): "above" | "right" {
-  const tail = L.text.slice(end).split(/\s{3,}/)[0]
-  const hasColon = end > labelEnd
-  if (!hasColon && !tail.trim() && blankAbove(lines, L, xAtChar(L, start), xAtChar(L, labelEnd))) return "above"
-  if (hasColon || /^\s*([_…]{3,}|\.{4,})/.test(tail)) return "right"
-  return modelSays === "above" ? "above" : "right"
-}
-
 type AiField = { lineId: string; label: string; kind: string; blank: string }
 
 /** Asks the on-device model which lines ask for the signer's details. */
@@ -259,7 +478,7 @@ export async function aiMatches(lines: Line[], kinds: string[], set: SigSet): Pr
   let size = 0
   for (const l of lines) {
     if (l.text.length > 100 && !/[:_]/.test(l.text)) continue // body text, not a label
-    const text = l.text.replace(/_{4,}/g, "____").replace(/\s{3,}/g, "   ").slice(0, 110)
+    const text = l.text.replace(/_{4,}/g, "____").replace(/\.{5,}/g, "....").replace(/\s{3,}/g, "   ").slice(0, 110)
     if (size + text.length > 3200 && cur.length) {
       chunks.push(cur)
       cur = []
@@ -280,139 +499,548 @@ export async function aiMatches(lines: Line[], kinds: string[], set: SigSet): Pr
       if (!L || !kind) continue
       const span = findLabel(L.text, f.label)
       if (!span) continue
+      const cell = cellAt(L, span.start)
+      const labelText = L.text.slice(span.start, span.end)
+      // Labels for someone else, or for part of a name: "Witness", "Last name", "Company name".
+      if (OTHER_WORDS.test(cell ? L.text.slice(cell.start, span.end) : labelText)) continue
+      // A sentence is not a label.
+      if (cell && cell.text.length > 60) continue
       // The model sometimes calls a plain "Signature" label "signature over printed name".
       // Only a caption that mentions a name gets the name typed under the signature.
-      if (kind === "signatureOverName" && !/name/i.test(L.text.slice(span.start, span.end))) {
+      if (kind === "signatureOverName" && !/name/i.test(labelText)) {
         if (!kinds.includes("signature")) continue
         kind = "signature"
+      } else if (kind === "signatureOverName" && !/sign/i.test(labelText)) {
+        if (!kinds.includes("name")) continue
+        kind = "name"
       }
-      const colon = /^\s*:/.exec(L.text.slice(span.end))
-      const end = span.end + (colon ? colon[0].length : 0)
-      out.push({ line: L, kind, start: span.start, labelEnd: span.end, end, blank: blankSide(lines, L, span.start, span.end, end, f.blank) })
+      const tail = labelTail(L.text, span.end)
+      const cellEnd = cell ? Math.max(cell.end, span.end) : tail.end
+      out.push({ line: L, kind, start: cell ? cell.start : span.start, labelEnd: span.end, end: Math.min(tail.end, cellEnd), cellEnd, colon: tail.colon })
     }
   }
   return out
 }
 
+// Headings over a block that someone else fills in: "EMPLOYER", "Witnesses", "Noted by:".
+const OTHER_HEADING =
+  /^(?:for\s+(?:the\s+)?(?:company|employer|lessor|landlord|management|office)|employer|company|witness(?:es)?|witnessed\s+by|noted\s+by|approved\s+by|reviewed\s+by|verified\s+by|received\s+by|recommended\s+by|recommending\s+approval|certified\s+by|attested\s+by|checked\s+by|lessor|landlord|first\s+party|party\s+a|notary(?:\s+public)?|for\s+(?:hr|office)\s+use(?:\s+only)?|office\s+use\s+only|hr\s+use\s+only|immediate\s+supervisor|supervisor|department\s+head|manager)\s*:?$/i
+const SELF_HEADING =
+  /^(?:employee|applicant|conforme|member|student|signer|signatory|borrower|tenant|lessee|client|customer|participant|second\s+party|party\s+b|acknowledged(?:\s+and\s+agreed)?\s+by|agreed(?:\s+and\s+accepted)?\s+by|accepted\s+by|with\s+my\s+consent)\s*:?$/i
+
+type Rect = { page: number; x0: number; y0: number; x1: number; y1: number }
+
+/** Areas under headings such as "EMPLOYER" or "Noted by:", down to the next heading in that column. */
+function otherZones(layout: Layout): Rect[] {
+  const heads: { page: number; x0: number; baseline: number; fs: number; other: boolean; line: Line }[] = []
+  for (const L of layout.lines) {
+    for (const c of cellsOf(L)) {
+      const other = OTHER_HEADING.test(c.text)
+      if (!other && !SELF_HEADING.test(c.text)) continue
+      // A heading has nothing to write right after it; "Approved by: ____" is a label, not a heading.
+      const x1 = xAtChar(L, c.end)
+      const blankAfter = layout.h.some((r) => r.page === L.page && Math.abs(r.y - L.baseline) < L.fs * 0.6 && r.x0 >= x1 - 4 && r.x0 < x1 + L.fs * 3)
+      if (blankAfter) continue
+      heads.push({ page: L.page, x0: xAtChar(L, c.start), baseline: L.baseline, fs: L.fs, other, line: L })
+    }
+  }
+  const zones: Rect[] = []
+  for (const hd of heads) {
+    if (!hd.other) continue
+    // Another heading on the same line marks where this column ends.
+    const next = heads.filter((o) => o.line === hd.line && o.x0 > hd.x0 + 10).map((o) => o.x0)
+    const x1 = next.length ? Math.min(...next) - 4 : layout.pages[hd.page].w
+    const below = heads
+      .filter((o) => o !== hd && o.page === hd.page && o.baseline > hd.baseline + 2 && o.x0 >= hd.x0 - 30 && o.x0 < x1)
+      .map((o) => o.baseline - o.fs)
+    const y1 = below.length ? Math.min(...below) : hd.baseline + 260
+    zones.push({ page: hd.page, x0: hd.x0 - 8, x1, y0: hd.baseline - hd.fs, y1 })
+  }
+  return zones
+}
+
 /** Model answers first, then label rules for anything it missed. One match per label. */
 export async function findMatches(pages: PageInfo[], set: SigSet, useAi: boolean) {
   const kinds = fillKinds(set)
-  const lines = await collectLines(pages)
+  const layout = await collectLayout(pages)
   let matches: Match[] = []
   let usedAi = false
   if (useAi) {
     try {
-      matches = await aiMatches(lines, kinds, set)
+      matches = await aiMatches(layout.lines, kinds, set)
       usedAi = true
     } catch (err) {
       console.warn("Apple Intelligence failed, using label rules only", err)
     }
   }
-  const seen = new Set(matches.map((m) => `${m.line.id}:${m.start}`))
-  const seenKind = new Set(matches.map((m) => `${m.line.id}:${m.kind.toLowerCase()}`))
-  for (const m of ruleMatches(lines, kinds)) {
-    const key = `${m.line.id}:${m.start}`
-    if (seen.has(key) || seenKind.has(`${m.line.id}:${m.kind.toLowerCase()}`)) continue
-    seen.add(key)
-    matches.push(m)
+  for (const m of ruleMatches(layout, kinds)) {
+    if (!matches.some((o) => o.line === m.line && o.start < m.cellEnd && m.start < o.cellEnd)) matches.push(m)
   }
-  return { matches, lines, kinds, usedAi }
+  const zones = otherZones(layout)
+  matches = matches.filter((m) => {
+    const x = xAtChar(m.line, m.start)
+    return !zones.some((z) => z.page === m.line.page && x >= z.x0 && x < z.x1 && m.line.baseline > z.y0 && m.line.baseline < z.y1)
+  })
+  return { matches, layout, kinds, usedAi }
+}
+
+// ---------- Where values go ----------
+
+type LineTarget = { type: "line"; page: number; x0: number; x1: number; y: number; align: "left" | "center"; key: string }
+type BoxTarget = { type: "box"; page: number; x0: number; y0: number; x1: number; y1: number; baseline?: number; key: string }
+type Target = LineTarget | BoxTarget
+
+const overlapArea = (a: Rect, b: Rect) =>
+  a.page !== b.page ? 0 : Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
+
+class Geometry {
+  layout: Layout
+  pages: PageInfo[]
+  constructor(layout: Layout, pages: PageInfo[]) {
+    this.layout = layout
+    this.pages = pages
+  }
+
+  inkIn(r: Rect, except?: Line) {
+    return this.layout.ink.filter((k) => k.line !== except && overlapArea(k, r) > 0.5)
+  }
+
+  /** A drawn line that is part of a box or table border, rather than a line to write on. */
+  attached(r: HRule) {
+    if (r.src !== "drawn") return false
+    return this.layout.v.some((v) => v.page === r.page && v.x > r.x0 - 2 && v.x < r.x1 + 2 && v.y0 < r.y + 1.5 && v.y1 > r.y - 1.5)
+  }
+
+  /** A blank that follows a label on its own row, as in "Date: ____", belongs to that label. */
+  owned(r: HRule) {
+    return this.layout.ink.some(
+      (k) => k.page === r.page && Math.abs(k.baseline - r.y) < 0.7 * k.fs && k.x1 <= r.x0 + 2 && k.x1 >= r.x0 - 3 * k.fs
+    )
+  }
+
+  /** The table cell or box around a point, from the drawn lines around it. */
+  cellAround(page: number, x: number, y: number): Rect | null {
+    const hs = this.layout.h.filter((r) => r.page === page && r.src === "drawn" && r.x0 - 1.5 <= x && r.x1 + 1.5 >= x)
+    const vs = this.layout.v.filter((r) => r.page === page && r.y0 - 1.5 <= y && r.y1 + 1.5 >= y)
+    const top = hs.filter((r) => r.y < y).sort((a, b) => b.y - a.y)[0]
+    const bottom = hs.filter((r) => r.y > y).sort((a, b) => a.y - b.y)[0]
+    const left = vs.filter((r) => r.x < x).sort((a, b) => b.x - a.x)[0]
+    const right = vs.filter((r) => r.x > x).sort((a, b) => a.x - b.x)[0]
+    if (!top || !bottom || !left || !right) return null
+    if (left.y0 > top.y + 2 || left.y1 < bottom.y - 2 || right.y0 > top.y + 2 || right.y1 < bottom.y - 2) return null
+    if (top.x0 > left.x + 2 || top.x1 < right.x - 2 || bottom.x0 > left.x + 2 || bottom.x1 < right.x - 2) return null
+    const cell = { page, x0: left.x, y0: top.y, x1: right.x, y1: bottom.y }
+    if (cell.y1 - cell.y0 < 8 || cell.x1 - cell.x0 < 16) return null
+    return cell
+  }
+
+  /** Where the next printed word to the right starts, on the same row. */
+  rightStop(L: Line, x: number) {
+    const row = { page: L.page, x0: x + 1, x1: this.pages[L.page].w, y0: L.baseline - 0.7 * L.fs, y1: L.baseline + 0.2 * L.fs }
+    const xs = this.inkIn(row)
+      .map((k) => k.x0)
+      .filter((x0) => x0 > x - 0.5)
+    return xs.length ? Math.min(...xs) : this.pages[L.page].w - 24
+  }
+
+  /** Places to put the value for a label, best first. */
+  targets(m: Match): Target[] {
+    const L = m.line
+    const fs = L.fs
+    const b = L.baseline
+    const page = L.page
+    const pageW = this.pages[page].w
+    const lx0 = xAtChar(L, m.start)
+    const lx1 = xAtChar(L, m.end)
+    const cx1 = xAtChar(L, m.cellEnd)
+    const stop = this.rightStop(L, lx1)
+    const hs = this.layout.h.filter((r) => r.page === page)
+    const key = (x: number, y: number) => `${page}:${Math.round(x)}:${Math.round(y)}`
+    const inline: LineTarget[] = []
+    const cells: BoxTarget[] = []
+    const above: LineTarget[] = []
+    const below: Target[] = []
+    const free: LineTarget[] = []
+
+    // A blank right after the label: "Name: ______", or a drawn line after "Name".
+    for (const r of hs) {
+      if (this.attached(r)) continue
+      if (r.y < b - 0.35 * fs || r.y > b + 0.6 * fs) continue
+      if (r.x0 < lx1 - 4 || r.x0 > lx1 + 3 * fs || r.x0 >= stop - 2) continue
+      const x1 = Math.min(r.x1, stop - 2)
+      if (x1 - Math.max(r.x0, lx1) < 24) continue
+      inline.push({ type: "line", page, x0: Math.max(r.x0, lx1 + 2), x1, y: r.y, align: "left", key: key(r.x0, r.y) })
+    }
+    inline.sort((a, c) => a.x0 - c.x0)
+
+    // Inside a table cell or a box.
+    const cell = this.cellAround(page, lx0 + 1, b - fs * 0.3)
+    if (cell) {
+      const right = this.cellAround(page, cell.x1 + 2, b - fs * 0.3)
+      if (right && Math.abs(right.y0 - cell.y0) < 3 && right.x1 - right.x0 >= 36 && !this.inkIn(right).length)
+        cells.push({ type: "box", ...right, baseline: b, key: key(right.x0, right.y0) })
+      const spaceBelow = cell.y1 - (b + 0.25 * fs)
+      const underBox = { page, x0: cell.x0, y0: b + 0.25 * fs, x1: cell.x1, y1: cell.y1 }
+      const sideBox = { page, x0: lx1 + 2, y0: cell.y0, x1: cell.x1, y1: cell.y1 }
+      const canUnder = spaceBelow >= 11 && !this.inkIn(underBox).length
+      const canSide = cell.x1 - lx1 >= 48 && !this.inkIn({ ...sideBox, y0: b - 0.7 * fs, y1: b + 0.2 * fs }).length
+      const nearTop = b - cell.y0 < 2.2 * fs
+      const side: BoxTarget = { type: "box", ...sideBox, baseline: b, key: key(sideBox.x0, sideBox.y0) }
+      const under: BoxTarget = { type: "box", ...underBox, key: key(underBox.x0, underBox.y0) }
+      if (canUnder && nearTop && spaceBelow >= 1.4 * fs + 6) cells.push(under, ...(canSide ? [side] : []))
+      else cells.push(...(canSide ? [side] : []), ...(canUnder ? [under] : []))
+    }
+
+    // A caption under a line to write on: "Signature over printed name" under ______.
+    if (!cell) {
+      const capW = Math.max(cx1 - lx0, 8)
+      for (const r of hs) {
+        if (this.attached(r) || this.owned(r) || r.x1 - r.x0 > pageW * 0.75) continue
+        const dy = b - r.y
+        if (dy < 0.45 * fs || dy > 3.4 * fs) continue
+        const ov = Math.min(r.x1, cx1) - Math.max(r.x0, lx0)
+        const mid = (lx0 + cx1) / 2
+        if (ov < Math.min(10, capW * 0.3) && !(mid > r.x0 && mid < r.x1)) continue
+        // Nothing printed between the line and the caption.
+        const gap = { page, x0: Math.max(r.x0, lx0), x1: Math.min(r.x1, cx1), y0: r.y + 1, y1: b - 0.75 * fs }
+        if (gap.y1 > gap.y0 && this.inkIn(gap, L).length) continue
+        above.push({ type: "line", page, x0: r.x0, x1: r.x1, y: r.y, align: "center", key: key(r.x0, r.y) })
+      }
+      above.sort((a, c) => c.y - a.y)
+    }
+
+    // A label over a box or a line: "Name" above a rectangle.
+    for (const r of hs) {
+      const dy = r.y - b
+      if (dy < 0.1 * fs || dy > 1.8 * fs || r.x0 > lx0 + 4 || r.x1 < lx1) continue
+      const box = this.cellAround(page, lx0 + 2, r.y + 3)
+      if (box && Math.abs(box.y0 - r.y) < 2 && !this.inkIn(box).length) below.push({ type: "box", ...box, key: key(box.x0, box.y0) })
+      else if (!this.attached(r) && !this.owned(r) && !cell) below.push({ type: "line", page, x0: r.x0, x1: r.x1, y: r.y, align: "left", key: key(r.x0, r.y) })
+    }
+
+    // Free space after "Name:" with nothing to write on.
+    if (stop - lx1 >= 40 && !cell) {
+      free.push({ type: "line", page, x0: lx1 + 0.45 * fs, x1: stop - 4, y: b + 0.1 * fs, align: "left", key: `${page}:free:${L.id}:${m.start}` })
+    }
+
+    if (inline.length) return [...inline, ...cells]
+    if (cells.length) return cells
+    return m.colon ? [...free, ...below, ...above] : [...above, ...below, ...free]
+  }
 }
 
 /** Turns matches into items to add, skipping spots that already hold something. */
-export function placeMatches(matches: Match[], lines: Line[], pages: PageInfo[], set: SigSet, existing: Anno[]): NewAnno[] {
+export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[], set: SigSet, existing: Anno[]): NewAnno[] {
+  const geo = new Geometry(layout, pages)
   const added: NewAnno[] = []
-  // Items placed for the same field may overlap each other (a signature over its printed name).
-  let earlier = 0
-  const all = (): { page: number; x: number; y: number; h: number }[] => [
-    ...existing.map((a) => ({ page: a.page, x: a.x, y: a.y, h: annoHeight(a) })),
-    ...added.slice(0, earlier).map((a) => ({ page: a.page, x: a.x, y: a.y, h: a.type === "text" ? a.size * LINE_HEIGHT : a.h })),
-  ]
-  const spotTaken = (page: number, x: number, y: number, h: number) =>
-    all().some((o) => o.page === page && Math.abs(o.x - x) < 14 && Math.abs(o.y + o.h / 2 - (y + h / 2)) < Math.max(8, h / 2))
+  const claimed = new Set<string>()
+  const rectOf = (a: Anno | NewAnno): Rect => {
+    if (a.type === "text") return { page: a.page, x0: a.x, y0: a.y, x1: a.x + textWidth(a.text, a.size, a), y1: a.y + annoHeight(a as Anno) }
+    return { page: a.page, x0: a.x, y0: a.y, x1: a.x + a.w, y1: a.y + a.h }
+  }
+  const taken = existing.map(rectOf)
+  const hitsTaken = (r: Rect) => taken.some((t) => overlapArea(t, r) > 2)
 
-  for (const m of matches) {
-    earlier = added.length
-    const L = m.line
-    const fs = L.fs
-    const pg = pages[L.page]
-    const size = clamp(Math.round(fs * 2) / 2, 7, 16)
-    const st = { ...set.style, size }
-    let cx: number | null = null
-    let xLeft = 0
+  // Text sits on the line, shrinking to fit. Returns null if it would cover printed words.
+  const textItem = (value: string, t: Target, fs: number, except?: Line): TextNew | null => {
+    const pg = pages[t.page]
+    let size = clamp(Math.round(fs * 2) / 2, 8, 14)
+    if (t.type === "box") size = clamp(Math.max(size, 9), 6.5, Math.max(6.5, (t.y1 - t.y0) * 0.62))
+    const room = t.x1 - t.x0 - (t.type === "box" ? 8 : 4)
+    let st = { ...set.style, size }
+    while (textWidth(value, size, st) > room && size > 6.5) {
+      size -= 0.5
+      st = { ...set.style, size }
+    }
+    const w = textWidth(value, size, st)
+    let x: number
     let baseline: number
-    if (m.blank === "above") {
-      const x0 = xAtChar(L, m.start)
-      const x1 = xAtChar(L, m.labelEnd)
-      const b = blankAbove(lines, L, x0, x1)
-      if (b) {
-        cx = (b.x0 + b.x1) / 2
-        baseline = b.baseline - 1
-      } else {
-        cx = (x0 + x1) / 2
-        baseline = L.baseline - fs * 1.5
-      }
+    if (t.type === "line") {
+      baseline = t.y - Math.max(1.5, size * 0.14)
+      x = t.align === "center" ? (t.x0 + t.x1) / 2 - w / 2 : t.x0 + 2
     } else {
-      xLeft = xAtChar(L, m.end) + fs * 0.45
-      baseline = L.baseline
+      x = t.x0 + 4
+      const mid = (t.y0 + t.y1) / 2 + size * 0.35
+      baseline = t.baseline != null && t.baseline > t.y0 + size * 0.75 && t.baseline < t.y1 - size * 0.2 ? t.baseline : mid
     }
+    x = clamp(x, 0, Math.max(0, pg.w - w))
+    const y = clamp(baseline - baselineRatio(st) * size, 0, pg.h - size)
+    const item: TextNew = { type: "text", text: value, page: t.page, x, y, ...st }
+    const box = { page: t.page, x0: x, x1: x + w, y0: baseline - 0.72 * size, y1: baseline + 0.18 * size }
+    if (geo.inkIn(box, except).some((k) => overlapArea(k, box) > 1.5)) return null
+    if (hitsTaken(rectOf(item))) return null
+    return item
+  }
 
-    const putText = (value: string, centerX: number | null) => {
-      const w = textWidth(value, size, st)
-      const x = centerX != null ? centerX - w / 2 : xLeft
-      const props: NewAnno = {
-        type: "text",
-        text: value,
-        page: L.page,
-        x: clamp(x, 0, Math.max(0, pg.w - w)),
-        y: clamp(baseline - baselineRatio(st) * size, 0, pg.h - size),
-        ...st,
-      }
-      if (!spotTaken(L.page, props.x, props.y, size * LINE_HEIGHT)) added.push(props)
+  /** Free space above and below a writing line, between the printed words and lines around it. */
+  const band = (page: number, x0: number, x1: number, y: number) => {
+    let top = y - 90
+    let bottom = y + 50
+    for (const k of layout.ink) {
+      if (k.page !== page || k.x1 < x0 + 2 || k.x0 > x1 - 2) continue
+      if (k.baseline < y - 0.5 * k.fs) top = Math.max(top, k.baseline + 0.5)
+      else if (k.y0 > y - 1) bottom = Math.min(bottom, k.y0 + 1)
     }
-    const putSig = (slot: "signature" | "initials", anchorY: number, centerX: number | null, anchor?: "center") => {
-      const sig = set[slot]
-      if (!sig) return
-      const ratio = sig.w / sig.h
-      let h = slot === "signature" ? clamp(fs * 2.8, 24, 56) : clamp(fs * 2, 18, 34)
-      let w = h * ratio
-      const maxW = slot === "signature" ? 220 : 90
-      if (w > maxW) {
-        w = maxW
-        h = w / ratio
-      }
-      const x = centerX != null ? centerX - w / 2 : xLeft
-      const y = anchor === "center" ? anchorY - h / 2 : anchorY - h
-      const props: NewAnno = {
-        type: "sig",
-        slot,
-        src: sig.src,
-        page: L.page,
-        w,
-        h,
-        x: clamp(x, 0, Math.max(0, pg.w - w)),
-        y: clamp(y, 0, Math.max(0, pg.h - h)),
-      }
-      if (!spotTaken(L.page, props.x, props.y, h)) added.push(props)
+    for (const r of layout.h) {
+      if (r.page !== page || r.x1 < x0 + 2 || r.x0 > x1 - 2) continue
+      if (r.y < y - 4) top = Math.max(top, r.y + 1)
+      else if (r.y > y + 4) bottom = Math.min(bottom, r.y - 1)
     }
+    // Values already placed nearby, such as the date on the line above.
+    for (const t of taken) {
+      if (t.page !== page || t.x1 < x0 + 2 || t.x0 > x1 - 2) continue
+      if (t.y1 <= y + 1) top = Math.max(top, t.y1 + 1.5)
+      else if (t.y0 >= y - 1) bottom = Math.min(bottom, t.y0 - 1.5)
+    }
+    return { top, bottom }
+  }
 
+  const sigItem = (slot: "signature" | "initials", t: Target, over?: { x: number; w: number; mid: number }): NewAnno | null => {
+    const img = set[slot]
+    if (!img) return null
+    const ratio = img.w / img.h
+    const pg = pages[t.page]
+    const big = slot === "signature"
+    // Size: as wide as most of the line or box, as tall as the free space allows.
+    let h: number
+    const fit = (hh: number, maxW: number) => (hh * ratio > maxW ? maxW / ratio : hh)
+    const where = t.type === "line" ? band(t.page, t.x0, t.x1, t.y) : null
+    if (t.type === "line") {
+      const lineW = t.x1 - t.x0
+      const { top, bottom } = where!
+      // The line runs through the lower part of the signature, as when signing on paper.
+      const maxH = over ? bottom - top : Math.min(bottom - top, (t.y - top) / 0.55)
+      const wantW = big ? clamp(lineW * 0.8, 70, 220) : clamp(lineW * 0.8, 24, 70)
+      h = Math.max(Math.min(wantW / ratio, maxH, big ? 72 : 30), big ? 20 : 14)
+      if (lineW >= 40) h = fit(h, lineW * 0.98)
+    } else {
+      h = fit(Math.min(t.y1 - t.y0 - 6, big ? 72 : 30), Math.min(t.x1 - t.x0 - 8, big ? 220 : 80))
+    }
+    const place = (hh: number): NewAnno => {
+      const w = hh * ratio
+      let x: number
+      let y: number
+      if (t.type === "line") {
+        const { top, bottom } = where!
+        if (over) {
+          x = over.x + over.w / 2 - w / 2
+          y = clamp(over.mid - hh / 2, top, Math.max(top, bottom - hh))
+        } else {
+          x = t.align === "center" ? (t.x0 + t.x1) / 2 - w / 2 : t.x0 + 4
+          y = t.y - 0.8 * hh
+          if (y + hh > bottom) y = bottom - hh
+          if (y < top) y = top
+        }
+      } else {
+        x = t.x0 + 4
+        y = (t.y0 + t.y1) / 2 - hh / 2
+      }
+      return { type: "sig", slot, src: img.src, page: t.page, w, h: hh, x: clamp(x, 0, Math.max(0, pg.w - w)), y: clamp(y, 0, Math.max(0, pg.h - hh)) }
+    }
+    // Shrink a little rather than land on something already placed.
+    for (let i = 0; i < 6; i++, h *= 0.85) {
+      const item = place(h)
+      if (!hitsTaken(rectOf(item))) return item
+    }
+    return null
+  }
+
+  // Typed values first; signatures then fit the space around them.
+  const isSigKind = (m: Match) => /^(signature|initials|signatureovername)$/i.test(m.kind)
+  const ordered = [...matches.filter((m) => !isSigKind(m)), ...matches.filter(isSigKind)]
+  for (const m of ordered) {
     const k = m.kind.toLowerCase()
-    if (k === "signature" || k === "initials") {
-      putSig(k, baseline + fs * 0.35, cx)
-    } else if (k === "signatureovername") {
-      const name = detailFor(set, "name")
-      if (name) {
-        const centerX = cx != null ? cx : xLeft + textWidth(name, size, st) / 2
-        putText(name, centerX)
-        // The signature goes over the printed name, as these captions ask.
-        putSig("signature", baseline - size * 0.35, centerX, "center")
+    const isSig = k === "signature" || k === "initials"
+    const value = isSig ? "" : detailFor(set, k === "signatureovername" ? "name" : m.kind)
+    if (!isSig && !value && !(k === "signatureovername" && set.signature)) continue
+    for (const t of geo.targets(m)) {
+      if (claimed.has(t.key)) continue
+      const items: NewAnno[] = []
+      if (isSig) {
+        const s = sigItem(k as "signature" | "initials", t)
+        if (!s) continue
+        items.push(s)
+      } else if (k === "signatureovername") {
+        const name = value ? textItem(value, t, m.line.fs, m.line) : null
+        if (value && !name) continue
+        if (name) {
+          items.push(name)
+          const nb = name.y + baselineRatio(name) * name.size
+          const s = sigItem("signature", t, { x: name.x, w: textWidth(value, name.size, name), mid: nb - 0.35 * name.size })
+          if (s) items.push(s)
+        } else {
+          const s = sigItem("signature", t)
+          if (!s) continue
+          items.push(s)
+        }
       } else {
-        putSig("signature", baseline + fs * 0.35, cx)
+        const item = textItem(value, t, m.line.fs, m.line)
+        if (!item) continue
+        items.push(item)
       }
-    } else {
-      const value = detailFor(set, m.kind)
-      if (value) putText(value, cx)
+      claimed.add(t.key)
+      for (const it of items) {
+        added.push(it)
+        taken.push(rectOf(it))
+      }
+      break
     }
   }
   return added
+}
+
+// ---------- Blanks still empty ----------
+
+/** An empty place to write: under a line, or the room left in a labelled box. */
+export type Blank = { page: number; x0: number; x1: number; y0: number; y1: number; label: string }
+
+const layouts = new WeakMap<PageInfo[], Promise<Layout>>()
+/** A document's layout, read once and shared by Smart Fill and the "Still blank" list. */
+export function layoutOf(pages: PageInfo[]) {
+  let p = layouts.get(pages)
+  if (!p) {
+    p = collectLayout(pages)
+    p.catch(() => layouts.delete(pages))
+    layouts.set(pages, p)
+  }
+  return p
+}
+
+const cleanLabel = (s: string) =>
+  s
+    .replace(/[_…·]{2,}|\.{3,}/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/[\s:]+$/, "")
+    .replace(/^\(?\d{1,2}[.)]\s+/, "") // "1. Name of employee"
+    .trim()
+    .slice(0, 60)
+
+const MAX_LABEL = 48 // longer text is a sentence, not a label
+
+/** What a line asks for: the label before it on its row, or the caption under it. */
+function lineLabel(layout: Layout, r: HRule): string | null {
+  let before: string | null = null
+  for (const L of layout.lines) {
+    if (L.page !== r.page || Math.abs(L.baseline - r.y) > 0.75 * L.fs) continue
+    const cells = cellsOf(L).filter((c) => xAtChar(L, c.end) <= r.x0 + 3 && xAtChar(L, c.end) >= r.x0 - 3 * L.fs)
+    const c = cells[cells.length - 1]
+    if (c && c.text.length <= MAX_LABEL) before = cleanLabel(c.text)
+  }
+  let under: string | null = null
+  let best = 0
+  for (const L of layout.lines) {
+    if (L.page !== r.page || L.baseline <= r.y + 2 || L.baseline > r.y + Math.max(16, 1.9 * L.fs)) continue
+    for (const c of cellsOf(L)) {
+      const overlap = Math.min(r.x1, xAtChar(L, c.end)) - Math.max(r.x0, xAtChar(L, c.start))
+      if (overlap > best && c.text.length <= MAX_LABEL) {
+        best = overlap
+        under = cleanLabel(c.text)
+      }
+    }
+  }
+  // "By: ______" over "Signature" is better named by the caption.
+  if (before && under && before.length <= 4) return under
+  return before || under || null
+}
+
+type Candidates = { lines: { r: HRule; label: string }[]; boxes: Blank[] }
+const candidates = new WeakMap<Layout, Candidates>()
+
+/**
+ * Every labelled line and box on the pages, filled or not. It depends only on the PDF, so it is
+ * worked out once per document; each edit then only checks what covers what.
+ */
+function blankCandidates(layout: Layout): Candidates {
+  const cached = candidates.get(layout)
+  if (cached) return cached
+  const geo = new Geometry(layout, layout.pages)
+  const lines: { r: HRule; label: string }[] = []
+  for (const r of layout.h) {
+    const pg = layout.pages[r.page]
+    if (r.x1 - r.x0 < 36 || r.x1 - r.x0 > pg.w * 0.85) continue
+    if (geo.attached(r)) continue
+    if (geo.inkIn({ page: r.page, x0: r.x0 + 2, x1: r.x1 - 2, y0: r.y - 9, y1: r.y - 0.5 }).length) continue
+    const label = lineLabel(layout, r)
+    if (label) lines.push({ r, label })
+  }
+  const boxes: Blank[] = []
+  // Boxes and table cells, found the way Smart Fill finds them: the empty cell beside a label,
+  // the room under or after a label inside its box, or an empty box just under a label.
+  const seen = new Set<string>()
+  const add = (z: Rect, label: string) => {
+    const key = `${z.page}:${Math.round(z.x0)}:${Math.round(z.y0)}`
+    if (seen.has(key)) return
+    seen.add(key)
+    boxes.push({ ...z, label: cleanLabel(label) })
+  }
+  for (const L of layout.lines) {
+    const fs = L.fs
+    const b = L.baseline
+    for (const c of cellsOf(L)) {
+      if (c.text.length > MAX_LABEL || (/[.!?]$/.test(c.text) && c.text.split(" ").length > 3)) continue
+      const lx0 = xAtChar(L, c.start)
+      const lx1 = xAtChar(L, c.end)
+      const cell = geo.cellAround(L.page, lx0 + 1, b - fs * 0.3)
+      if (cell) {
+        const right = geo.cellAround(L.page, cell.x1 + 2, b - fs * 0.3)
+        // A table: the label's cell, then an empty cell for the answer.
+        if (right && Math.abs(right.y0 - cell.y0) < 3 && right.x1 - right.x0 >= 36 && !geo.inkIn(right).length) {
+          add(right, c.text)
+          continue
+        }
+        const under = { page: L.page, x0: cell.x0, y0: b + 0.25 * fs, x1: cell.x1, y1: cell.y1 }
+        const side = { page: L.page, x0: lx1 + 2, y0: cell.y0, x1: cell.x1, y1: cell.y1 }
+        const nearTop = b - cell.y0 < 2.2 * fs
+        if (nearTop && under.y1 - under.y0 >= 1.4 * fs + 6 && !geo.inkIn(under).length) add(under, c.text)
+        else if (cell.x1 - lx1 >= 48 && !geo.inkIn({ ...side, y0: b - 0.7 * fs, y1: b + 0.2 * fs }).length) add(side, c.text)
+        continue
+      }
+      for (const r of layout.h) {
+        if (r.page !== L.page || r.src !== "drawn") continue
+        const dy = r.y - b
+        if (dy < 0.1 * fs || dy > 1.8 * fs || r.x0 > lx0 + 4 || r.x1 < lx1) continue
+        const box = geo.cellAround(L.page, lx0 + 2, r.y + 3)
+        if (box && Math.abs(box.y0 - r.y) < 2 && !geo.inkIn(box).length) add(box, c.text)
+      }
+    }
+  }
+  const found = { lines, boxes }
+  candidates.set(layout, found)
+  return found
+}
+
+/**
+ * Lines and labelled boxes on the pages that nothing has been put on yet. Skips box and table
+ * borders, lines under printed words, and lines with no label, which are usually decoration.
+ */
+export function emptyBlanks(layout: Layout, annos: Anno[]): Blank[] {
+  const { lines, boxes } = blankCandidates(layout)
+  const rects = annos.map((a) => ({ page: a.page, x0: a.x, y0: a.y, x1: a.x + annoWidth(a), y1: a.y + annoHeight(a) }))
+  const across = (a: Rect, z: { x0: number; x1: number }) =>
+    Math.min(a.x1, z.x1) - Math.max(a.x0, z.x0) > Math.min(12, (z.x1 - z.x0) / 3, (a.x1 - a.x0) / 2)
+  const out: Blank[] = []
+
+  // Each item fills at most one line: the nearest one under its middle. Lines on a form can be
+  // closer together than a signature is tall, so a fixed area above each line would misjudge.
+  const filled = new Set<HRule>()
+  for (const a of rects) {
+    const cy = (a.y0 + a.y1) / 2
+    let best: HRule | null = null
+    for (const { r } of lines) {
+      if (r.page !== a.page || !across(a, r)) continue
+      const d = r.y - cy
+      if (d < -4 || d > 40) continue
+      if (!best || d < best.y - cy) best = r
+    }
+    if (best) filled.add(best)
+  }
+  for (const { r, label } of lines) {
+    if (!filled.has(r)) out.push({ page: r.page, x0: r.x0, x1: r.x1, y0: r.y - 20, y1: r.y + 3, label })
+  }
+
+  const used = (z: Rect) =>
+    rects.some((a) => a.page === z.page && across(a, z) && (a.y0 + a.y1) / 2 > z.y0 && (a.y0 + a.y1) / 2 < z.y1)
+
+  for (const z of boxes) if (!used(z)) out.push(z)
+  return out.filter((b) => b.label).sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
 }

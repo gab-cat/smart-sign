@@ -1,24 +1,34 @@
 import { toast } from "sonner"
 import { organizerKey } from "@/components/organizer"
-import { collectLines, aiMatches, fillKinds, ruleMatches } from "@/lib/autofill"
-import { formatDate } from "@/lib/constants"
-import { b64ToBytes, callNative, isNative, tellNative } from "@/lib/native"
+import { copyPdfPicture } from "@/components/viewer"
+import { collectLayout, aiMatches, fillKinds, ruleMatches, type Match } from "@/lib/autofill"
+import { clamp, formatDate } from "@/lib/constants"
+import { b64ToBytes, bytesToB64, callNative, isNative, tellNative } from "@/lib/native"
+import { baselineRatio, textWidth } from "@/lib/pdf"
+import { pictureFromBlob, pictureFromBytes } from "@/lib/picture"
+import { SHAPES } from "@/lib/shapes"
 import { isSignatureImage, signatureFromFile } from "@/lib/signature"
 import type { Slot, TextAnno } from "@/lib/types"
 import {
   activateTab,
+  addPastedText,
+  addPicture,
   closeTab,
   commitEditing,
   duplicateAnno,
+  goToPage,
   nudge,
   openDialog,
   openIncoming,
+  pickPicture,
   placeDetail,
   placeSlot,
   redo,
   removeAnno,
   saveActive,
+  scrollViewer,
   selectedAnno,
+  signedBytes,
   select,
   setMode,
   smartFill,
@@ -63,10 +73,116 @@ function toolKey(key: string) {
     d: () => needDoc() && placeDetail("Date", formatDate(activeSet().dateFormat), "detail:date"),
     c: () => needDoc() && toggleMode({ id: "mark:check", type: "mark", kind: "check" }),
     x: () => needDoc() && toggleMode({ id: "mark:cross", type: "mark", kind: "cross" }),
+    p: () => needDoc() && (getState().mode?.type === "image" ? setMode(null) : void pickPicture()),
   }
+  for (const sh of SHAPES) tools[sh.key.toLowerCase()] = () => needDoc() && toggleMode({ id: `shape:${sh.kind}`, type: "shape", kind: sh.kind })
   if (!tools[key]) return false
   tools[key]()
   return true
+}
+
+/** Moving through the document from the keyboard when nothing on the page is selected. */
+function scrollKey(e: KeyboardEvent) {
+  const t = activeTab()
+  const el = document.querySelector<HTMLElement>("[data-pages]")?.parentElement
+  if (!t || !el) return false
+  const page = el.clientHeight * 0.88
+  switch (e.key) {
+    case "ArrowDown":
+      scrollViewer(e.shiftKey ? page : 64)
+      return true
+    case "ArrowUp":
+      scrollViewer(e.shiftKey ? -page : -64)
+      return true
+    case "PageDown":
+      scrollViewer(page)
+      return true
+    case "PageUp":
+      scrollViewer(-page)
+      return true
+    case " ":
+      scrollViewer(e.shiftKey ? -page : page)
+      return true
+    case "Home":
+      goToPage(0)
+      return true
+    case "End":
+      goToPage(t.pages.length - 1)
+      return true
+  }
+  return false
+}
+
+// ---------- Copy and paste ----------
+const inTextLayer = (n: Node | null) => !!(n && (n instanceof Element ? n : n.parentElement)?.closest(".textLayer"))
+const hasTextSelection = () => {
+  const sel = window.getSelection()
+  return !!sel && !sel.isCollapsed && sel.toString().trim().length > 0
+}
+
+/** Copy on the page: a picked PDF picture is copied as a picture. Returns false to copy as usual. */
+function copyHere() {
+  if (isEditable(document.activeElement) || hasTextSelection() || !getState().pdfImage) return false
+  void copyPdfPicture()
+  return true
+}
+
+async function pasteBlob(blob: Blob) {
+  try {
+    addPicture(await pictureFromBlob(blob))
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not paste that picture.")
+  }
+}
+
+/** Paste on the page: a picture becomes a picture on the page, text becomes a text item. */
+function pasteHere() {
+  if (isEditable(document.activeElement) || overlayOpen() || !activeTab() || activeTab()!.view !== "sign") return false
+  callNative<{ image?: string; name?: string; text?: string }>("readPasteboard")
+    .then(async (r) => {
+      if (r?.image) addPicture(await pictureFromBytes(b64ToBytes(r.image), r.name || "Pasted picture.png"))
+      else if (r?.text?.trim()) addPastedText(r.text)
+      else toast("Nothing to paste.")
+    })
+    .catch((err) => {
+      console.error(err)
+      toast.error("Could not paste that.")
+    })
+  return true
+}
+
+function installClipboard() {
+  document.addEventListener("copy", (e) => {
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed && inTextLayer(sel.anchorNode)) {
+      // pdf.js leaves some characters a PDF uses for layout; copy clean text.
+      const text = sel
+        .toString()
+        .normalize("NFKC")
+        .replaceAll("\u0000", "")
+      e.clipboardData?.setData("text/plain", text)
+      e.preventDefault()
+      toast("Copied")
+      return
+    }
+    if (!isNative && copyHere()) e.preventDefault()
+  })
+  if (isNative) return
+  // In a browser the paste event carries the clipboard. (The Mac app reads it in pasteHere.)
+  document.addEventListener("paste", (e) => {
+    if (isEditable(document.activeElement) || overlayOpen() || activeTab()?.view !== "sign") return
+    const items = [...(e.clipboardData?.items || [])]
+    const pic = items.find((i) => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile()
+    const text = e.clipboardData?.getData("text/plain")
+    if (pic) {
+      e.preventDefault()
+      void pasteBlob(pic)
+    } else if (text?.trim()) {
+      e.preventDefault()
+      addPastedText(text)
+    }
+  })
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -116,6 +232,13 @@ function onKeyDown(e: KeyboardEvent) {
 
   const a = selectedAnno()
   if (mod && key === "d" && a) return e.preventDefault(), duplicateAnno(a.id)
+  // Font size steps, for the selected text or the text to come.
+  if (mod && !e.shiftKey && (e.key === "[" || e.key === "]") && !inField) {
+    e.preventDefault()
+    const size = a?.type === "text" ? a.size : activeSet().style.size
+    changeStyle({ size: clamp(e.key === "]" ? Math.floor(size) + 1 : Math.ceil(size) - 1, 5, 96) })
+    return
+  }
   if (mod && a?.type === "text" && (key === "b" || key === "i" || key === "u")) {
     e.preventDefault()
     const k = ({ b: "bold", i: "italic", u: "underline" } as const)[key]
@@ -125,11 +248,13 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     if (getState().mode) setMode(null)
     else if (inText) (active as HTMLElement).blur()
+    else if (getState().pdfImage) setState({ pdfImage: null })
     else select(null)
     return
   }
   if (inText || inField || mod || e.altKey) return
   if (!a && !e.repeat && toolKey(key)) return e.preventDefault()
+  if (!a && !(active instanceof HTMLButtonElement && e.key === " ") && scrollKey(e)) return e.preventDefault()
   if (!a) return
   if (e.key === "Delete" || e.key === "Backspace") return e.preventDefault(), removeAnno(a.id)
   const step = e.shiftKey ? 10 : 1
@@ -181,6 +306,22 @@ function installDrop() {
     endDrag()
     const files = [...(e.dataTransfer?.files || [])]
     if (!files.length) return
+    // A picture dropped on a page goes on the page, where it was dropped.
+    const pageEl = (e.target as HTMLElement).closest?.<HTMLElement>(".pdf-page")
+    const t = activeTab()
+    if (pageEl && t && t.view === "sign" && files.every((f) => f.type.startsWith("image/"))) {
+      const n = Number(pageEl.dataset.page)
+      const r = pageEl.getBoundingClientRect()
+      const at = { x: clamp((e.clientX - r.left) / t.scale, 0, t.pages[n].w), y: clamp((e.clientY - r.top) / t.scale, 0, t.pages[n].h) }
+      for (const [k, f] of files.entries()) {
+        try {
+          addPicture(await pictureFromBlob(f), n, { x: at.x + k * 14, y: at.y + k * 14 })
+        } catch {
+          toast.error(`Could not read ${f.name}.`)
+        }
+      }
+      return
+    }
     if (tile) {
       const f = files[0]
       if (!isSignatureImage(f)) {
@@ -227,6 +368,15 @@ function syncNative() {
   })
 }
 
+async function checkPdfDefault() {
+  if (!isNative) return
+  try {
+    setState({ pdfDefault: !!(await callNative<boolean>("pdfDefault")) })
+  } catch {
+    setState({ pdfDefault: null })
+  }
+}
+
 async function checkAi() {
   if (!isNative) return
   try {
@@ -240,13 +390,18 @@ export function installGlobal() {
   document.addEventListener("keydown", onKeyDown)
   document.addEventListener("mousedown", onMouseDown)
   installDrop()
+  installClipboard()
   syncNative()
   checkAi()
+  checkPdfDefault()
 
   if (isNative) {
-    // No browser menu on right-click, except where text can be edited.
+    // No browser menu on right-click, except where text can be edited or is selected on the page.
     document.addEventListener("contextmenu", (e) => {
-      if (!isEditable(e.target as Element) && !(e.target as HTMLElement).closest?.("[data-anno-text]")) e.preventDefault()
+      const target = e.target as HTMLElement
+      if (isEditable(target) || target.closest?.("[data-anno-text]")) return
+      if (target.closest?.(".textLayer") && hasTextSelection()) return
+      e.preventDefault()
     })
   } else {
     window.addEventListener("beforeunload", (e) => {
@@ -291,8 +446,13 @@ export function installGlobal() {
           return stepTab(1)
         case "prevTab":
           return stepTab(-1)
+        case "pdfDefaultChanged":
+          setState({ pdfDefault: true })
+          return toast("PDFs now open in Smart Sign")
       }
     },
+    copyHere,
+    pasteHere,
     setTheme(v: "system" | "light" | "dark") {
       applyTheme(v, true)
     },
@@ -314,17 +474,33 @@ export function installGlobal() {
       const t = activeTab()
       if (!t) return null
       const set = activeSet()
-      const lines = await collectLines(t.pages)
+      const layout = await collectLayout(t.pages)
+      const lines = layout.lines
       const kinds = fillKinds(set)
-      const show = (ms: { line: { id: string; text: string }; kind: string; blank: unknown }[]) =>
-        ms.map((m) => [m.line.id, m.line.text.trim().slice(0, 40), m.kind, m.blank])
+      const show = (ms: Match[]) => ms.map((m) => [m.line.id, m.line.text.slice(m.start, m.cellEnd), m.kind, m.colon])
       let ai: unknown
       try {
         ai = show(await aiMatches(lines, kinds, set))
       } catch (err) {
         ai = "error: " + (err as Error).message
       }
-      return { kinds, ai, rules: show(ruleMatches(lines, kinds)) }
+      const blanks = layout.h.map((r) => [r.page, Math.round(r.x0), Math.round(r.x1), Math.round(r.y * 10) / 10, r.src])
+      return { kinds, ai, rules: show(ruleMatches(layout, kinds)), blanks, v: layout.v.length }
+    },
+    /** Where each item on the active tab sits, in PDF points from the page's top left. */
+    annoBoxes() {
+      const t = activeTab()
+      if (!t) return []
+      return t.annos.map((a) => {
+        if (a.type !== "text") return { type: a.type, page: a.page, x: a.x, y: a.y, w: a.w, h: a.h, slot: a.type === "sig" ? a.slot : "kind" in a ? a.kind : a.type }
+        const w = Math.max(...a.text.split("\n").map((l) => textWidth(l, a.size, a)))
+        return { type: "text", page: a.page, x: a.x, y: a.y, w, size: a.size, baseline: a.y + baselineRatio(a) * a.size, text: a.text }
+      })
+    },
+    /** The active tab as it would be saved, base64. */
+    async signedPdf() {
+      const t = activeTab()
+      return t ? bytesToB64((await signedBytes(t)).bytes) : null
     },
   }
 }

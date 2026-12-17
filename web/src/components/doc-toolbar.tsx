@@ -1,5 +1,20 @@
-import { ChevronDownIcon, DownloadIcon, FileTextIcon, ImagesIcon, LayoutGridIcon, PenLineIcon, PencilIcon, ScissorsIcon, ShrinkIcon, TextCursorInputIcon } from "lucide-react"
-import { useState } from "react"
+import { ContextMenu } from "@base-ui/react/context-menu"
+import {
+  AlignCenterIcon,
+  AlignRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  FileTextIcon,
+  ImagesIcon,
+  LayoutGridIcon,
+  PenLineIcon,
+  PencilIcon,
+  ScissorsIcon,
+  ShrinkIcon,
+  TextCursorInputIcon,
+} from "lucide-react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -7,10 +22,12 @@ import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/tip"
+import { save } from "@/lib/persist"
 import { baseName, cleanFileName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
+import { capturePointer } from "@/lib/utils"
 import { saveActive, setView, smartFill } from "@/state/docs"
-import { setState, updateTab, useApp } from "@/state/store"
+import { getState, setState, updateTab, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
 function RenameButton({ tab }: { tab: Tab }) {
@@ -35,7 +52,7 @@ function RenameButton({ tab }: { tab: Tab }) {
     >
       <Tip label={`Saves as ${outputName(tab)}`}>
         <PopoverTrigger
-          render={<Button variant="ghost" className="group/name max-w-[min(360px,40%)] min-w-0 justify-start gap-1.5 px-2 font-semibold" />}
+          render={<Button variant="ghost" className="group/name max-w-full min-w-0 justify-start gap-1.5 px-2 font-semibold" />}
         >
           <span className="truncate">{title}</span>
           <PencilIcon className="size-3.5 opacity-0 transition-opacity group-hover/name:opacity-100 group-aria-expanded/name:opacity-100" />
@@ -86,27 +103,131 @@ function RenameButton({ tab }: { tab: Tab }) {
   )
 }
 
-function ViewSwitch({ tab }: { tab: Tab }) {
+type SwitchAt = "middle" | "right"
+
+/** Where the switch was on screen before it moved, so it can glide to its new place. */
+let glideFrom: DOMRect | null = null
+const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+function placeSwitch(at: SwitchAt, from: DOMRect | null) {
+  if (getState().switchAt === at) return
+  glideFrom = from
+  setState({ switchAt: at })
+  save("switchAt", at)
+}
+
+/**
+ * Sign or Pages. It sits in the middle of the bar; drag it to the right (or use its right-click
+ * menu) to keep it next to Smart Fill instead.
+ */
+function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
+  const el = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const moved = useRef(false)
+
+  // Glide from where it was to where it now sits.
+  useLayoutEffect(() => {
+    const from = glideFrom
+    glideFrom = null
+    const node = el.current
+    if (!from || !node || reduced()) return
+    const to = node.getBoundingClientRect()
+    const dx = from.left - to.left
+    if (Math.abs(dx) < 1) return
+    node.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" })
+  }, [at])
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    const node = el.current!
+    const bar = node.closest<HTMLElement>("[data-doc-toolbar]")!
+    const startX = e.clientX
+    const pointer = e.pointerId
+    moved.current = false
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX
+      if (!moved.current && Math.abs(dx) < 6) return
+      if (!moved.current) {
+        moved.current = true
+        capturePointer(node, pointer)
+        setDragging(true)
+      }
+      node.style.transform = `translateX(${dx}px)`
+    }
+    const up = () => {
+      node.removeEventListener("pointermove", move)
+      node.removeEventListener("pointerup", up)
+      node.removeEventListener("pointercancel", up)
+      if (!moved.current) return
+      const r = node.getBoundingClientRect()
+      const b = bar.getBoundingClientRect()
+      node.style.transform = ""
+      setDragging(false)
+      const target: SwitchAt = r.left + r.width / 2 > b.left + b.width * 0.62 ? "right" : "middle"
+      if (target === at) {
+        if (!reduced()) node.animate([{ transform: `translateX(${r.left - node.getBoundingClientRect().left}px)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)" })
+      } else placeSwitch(target, r)
+    }
+    node.addEventListener("pointermove", move)
+    node.addEventListener("pointerup", up)
+    node.addEventListener("pointercancel", up)
+  }
+
   const opts = [
     ["sign", "Sign", PenLineIcon],
     ["pages", "Pages", LayoutGridIcon],
   ] as const
   return (
-    <div role="radiogroup" aria-label="View" className="flex rounded-lg border bg-card p-0.5">
-      {opts.map(([v, label, Icon]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={tab.view === v}
-          onClick={() => setView(v)}
-          className="flex h-6 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-brand-soft"
-        >
-          <Icon className="size-3.5" />
-          {label}
-        </button>
-      ))}
-    </div>
+    <ContextMenu.Root>
+      <ContextMenu.Trigger
+        ref={el}
+        role="radiogroup"
+        aria-label="View"
+        data-dragging={dragging ? "" : undefined}
+        onPointerDown={onPointerDown}
+        // A drag that moved the switch is not a click on Sign or Pages.
+        onClickCapture={(e) => {
+          if (moved.current) {
+            e.stopPropagation()
+            e.preventDefault()
+            moved.current = false
+          }
+        }}
+        className="relative z-10 flex touch-none rounded-lg border bg-card p-0.5 transition-[box-shadow,background-color] data-[dragging]:cursor-grabbing data-[dragging]:bg-popover data-[dragging]:ring-2 data-[dragging]:ring-ring/40"
+      >
+        {opts.map(([v, label, Icon]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={tab.view === v}
+            onClick={() => setView(v)}
+            className="flex h-6 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-brand-soft"
+          >
+            <Icon className="size-3.5" />
+            {label}
+          </button>
+        ))}
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="isolate z-50 outline-none">
+          <ContextMenu.Popup className="z-50 min-w-44 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-foreground/10 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+            {(
+              [
+                ["middle", "In the middle", AlignCenterIcon],
+                ["right", "On the right", AlignRightIcon],
+              ] as const
+            ).map(([v, label, Icon]) => (
+              <DropdownMenuItem key={v} onClick={() => placeSwitch(v, el.current?.getBoundingClientRect() || null)}>
+                <Icon />
+                {label}
+                {at === v ? <CheckIcon className="ml-auto" /> : null}
+              </DropdownMenuItem>
+            ))}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   )
 }
 
@@ -173,13 +294,18 @@ function SaveButton() {
 }
 
 export function DocToolbar({ tab }: { tab: Tab }) {
+  const at = useApp((s) => s.switchAt)
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-      <RenameButton tab={tab} />
-      <ViewSwitch tab={tab} />
-      <span className="flex-1" />
-      <SmartFillButton />
-      <SaveButton />
+    <div data-doc-toolbar className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 border-b px-2">
+      <div className="flex min-w-0 items-center">
+        <RenameButton tab={tab} />
+      </div>
+      <div className="flex justify-center">{at === "middle" ? <ViewSwitch tab={tab} at={at} /> : null}</div>
+      <div className="flex items-center justify-end gap-2">
+        {at === "right" ? <ViewSwitch tab={tab} at={at} /> : null}
+        <SmartFillButton />
+        <SaveButton />
+      </div>
     </div>
   )
 }

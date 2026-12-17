@@ -7,7 +7,14 @@ A small Mac app for signing PDFs. Place your signature and initials, fill in sav
 - **Signature sets.** A set holds everything one signer uses: signature, initials, details such as name, email or employee number, the date format, and the text style (font, size, colour, bold, italic, underline). Keep one for Personal and one for Work, and pick it from the list under Signatures. Choose New set… to add one, or the pencil to change or delete it.
 - **Tabs.** Open several PDFs at once, each in its own tab. ⌘T opens another, ⌘W closes one, and ⌃Tab moves between them. Smart Sign asks before closing a tab with changes you haven't saved.
 - **PDF tools.** Under the wrench, and under the arrow beside Save: combine PDFs, convert images and Word, RTF or text files to PDF, compress, split into several files, and save pages as images or text. Pages view lets you reorder, turn, duplicate, delete and add pages by dragging thumbnails.
-- **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number.
+- **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number. It reads lines, boxes and table cells, so values land on the blank and not on its caption, and signatures are sized to the line.
+- **Typed signatures.** In the signature or initials dialog, choose Type to write your name in one of the handwriting fonts that come with macOS.
+- **Pictures and shapes.** Add a picture with Picture or by pasting or dropping it on a page. The menu beside Picture holds checkmarks, crosses, rectangles, ellipses, lines and arrows; hold Shift while drawing for a square, a circle or a straight line.
+- **Stamps.** N/A, Approved, Received and Paid stamps, in the set's colour. The last three carry today's date in the set's date format. In the saved PDF a stamp's words are real text, so they can be searched and copied.
+- **In this document.** The sidebar lists everything you've placed, page by page. Click an item to go to it and select it, or remove it from there. Under Still blank are the labelled lines and boxes nobody has filled yet; click one to jump to it. Click a section's heading to fold it away.
+- **Text and pictures in the PDF.** Select a PDF's own text and copy it. Click a picture in the PDF to copy it or save it as a PNG.
+- **Moving around.** Hover the rail on the right to see a page before you go to it, click the page number to type another, and use Space, Home and End. Drag the Sign and Pages switch to the right if you'd rather have it next to Smart Fill.
+- **Default PDF app.** Smart Sign offers to open your PDFs, once, on its start page. You can also choose Open PDFs with Smart Sign in the Smart Sign menu.
 - **File name.** Click the document's name to choose what the signed copy is called. If you leave it, the copy is saved as `name-signed.pdf`.
 - **Light and dark.** Smart Sign follows the system appearance. Choose Light or Dark at the bottom of the sidebar or in View → Appearance.
 - **Shortcuts.** Press `?` or choose Help → Keyboard Shortcuts to see them all. Each button's tooltip shows its shortcut.

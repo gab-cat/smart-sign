@@ -344,3 +344,312 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* Selectable text of the PDF, laid over the drawing (from pdf.js's text layer). */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  content-visibility: auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.textLayer span.markedContent {
+  top: 0;
+  height: 0;
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.textLayer ::selection {
+  background: rgba(39, 71, 192, 0.28);
+}
+.textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.placing .textLayer :is(span, br) {
+  cursor: crosshair;
+}
+
+/* Pictures inside the PDF, which can be picked to copy or save. */
+.pdf-pictures {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content-visibility: auto;
+}
+.pdf-pictures > div {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+  transition: outline-color 120ms ease-out;
+  outline: 1px dashed transparent;
+  outline-offset: 2px;
+}
+.pdf-pictures > div:hover {
+  outline-color: color-mix(in srgb, #2747c0 60%, transparent);
+}
+.placing .pdf-pictures > div {
+  pointer-events: none;
+}
+.pdf-picture-picked {
+  position: absolute;
+  z-index: 3;
+  outline: 1.5px solid #2747c0;
+  outline-offset: 2px;
+  border-radius: 2px;
+  background: rgba(39, 71, 192, 0.08);
+  pointer-events: none;
+  animation: fade 120ms ease-out both;
+}
+.pdf-picture-picked > [data-item-bar] {
+  pointer-events: auto;
+}
+
+/* Pictures and shapes added to the page */
+.anno-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.anno-handle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px 0 0 -5.5px;
+  border-radius: 999px;
+  border: 1.5px solid #2747c0;
+  background: #fff;
+  z-index: 1;
+}
+.anno-line:hover {
+  outline-offset: 0;
+}
+
+/* The page number in the dock: a wrong number shakes. */
+.page-field[data-bad] {
+  animation: shake 360ms ease-in-out both;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--destructive) 55%, transparent);
+}
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+/* The page rail, in place of a scrollbar. */
+.page-rail {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: 2px;
+  width: 16px;
+  z-index: 15;
+  touch-action: none;
+  transition: opacity 160ms ease-out;
+}
+.page-rail[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+}
+.page-rail-track {
+  position: absolute;
+  inset: 0 5px 0 auto;
+  width: 4px;
+  border-radius: 999px;
+  background: transparent;
+  transition:
+    background-color 160ms ease-out,
+    width 160ms var(--ease-out-soft);
+}
+.page-rail-tick {
+  position: absolute;
+  right: 0;
+  width: 100%;
+  height: 1px;
+  background: color-mix(in srgb, var(--foreground) 22%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.page-rail-thumb {
+  position: absolute;
+  top: 0;
+  right: 5px;
+  width: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 18%, transparent);
+  transition:
+    background-color 160ms ease-out,
+    width 160ms var(--ease-out-soft),
+    right 160ms var(--ease-out-soft);
+  will-change: transform;
+}
+.page-rail[data-moving] .page-rail-thumb {
+  background: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.page-rail:hover .page-rail-track,
+.page-rail[data-dragging] .page-rail-track {
+  width: 6px;
+  right: 4px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.page-rail:hover .page-rail-tick,
+.page-rail[data-dragging] .page-rail-tick {
+  opacity: 1;
+}
+.page-rail:hover .page-rail-thumb,
+.page-rail[data-dragging] .page-rail-thumb {
+  width: 6px;
+  right: 4px;
+  background: color-mix(in srgb, var(--foreground) 40%, transparent);
+}
+.page-rail[data-dragging] .page-rail-thumb {
+  background: color-mix(in srgb, var(--brand) 80%, transparent);
+}
+
+/* Night sky behind the top of the sidebar. Light mode is the sky just before dawn. */
+.night-sky {
+  --sky-top: #93a6ea;
+  --sky-mid: #c6d0f5;
+  --sky-low: #f1e5e6;
+  --sky-tint: rgba(122, 100, 214, 0.16);
+  --sky-band: #ffffff;
+  --star-1: #ffffff;
+  --star-2: #f2f5ff;
+  --star-3: #fff3e2;
+  /* Feathered: it fades out downward and toward the right edge, and stays flush with the window at the top and left. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 28%, transparent 100%), linear-gradient(to left, transparent, #000 72px);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to bottom, #000 28%, transparent 100%), linear-gradient(to left, transparent, #000 72px);
+  mask-composite: intersect;
+  animation: fade 700ms ease-out both;
+}
+.dark .night-sky {
+  --sky-top: #05081a;
+  --sky-mid: #0a1338;
+  --sky-low: #16256a;
+  --sky-tint: rgba(120, 92, 255, 0.2);
+  --sky-band: #a9b8ff;
+  --star-1: #eef2ff;
+  --star-2: #c3d0ff;
+  --star-3: #ffe4c2;
+}
+.night-sky-air {
+  background:
+    radial-gradient(70% 55% at 88% 10%, var(--sky-tint), transparent 70%),
+    linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 48%, var(--sky-low) 100%);
+}
+.night-sky-stars {
+  opacity: 0.9;
+}
+.dark .night-sky-stars {
+  opacity: 1;
+}
+.night-sky .star-faint,
+.night-sky .star-bright > circle:first-child {
+  display: none;
+}
+.dark .night-sky .star-faint,
+.dark .night-sky .star-bright > circle:first-child {
+  display: inline;
+}
+.night-sky-band {
+  opacity: 0.5;
+}
+.dark .night-sky-band {
+  opacity: 0.32;
+}
+.star-twinkle {
+  opacity: 0.85;
+  will-change: opacity;
+  animation: twinkle 5s ease-in-out infinite;
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-twinkle {
+    animation: none !important;
+  }
+}
+
+/* An empty blank pointed out from the sidebar's "Still blank" list. */
+.blank-spot {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  border-radius: 4px;
+  outline: 2px dashed #2747c0;
+  outline-offset: 0;
+  background: rgba(39, 71, 192, 0.08);
+  animation: spot 2.2s ease-out both;
+}
+@keyframes spot {
+  0% {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Folding sidebar sections: the panel eases its height open and shut. */
+.fold-panel {
+  height: var(--collapsible-panel-height);
+  overflow: hidden;
+  transition: height 180ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease;
+}
+.fold-panel[data-starting-style],
+.fold-panel[data-ending-style] {
+  height: 0;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-panel { transition: none; }
+}

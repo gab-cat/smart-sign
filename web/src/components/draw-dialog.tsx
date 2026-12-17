@@ -1,16 +1,90 @@
-import { ImageUpIcon } from "lucide-react"
+import { ImageUpIcon, KeyboardIcon, PenLineIcon } from "lucide-react"
 import { useCallback, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { clamp } from "@/lib/constants"
+import { load, save as persist } from "@/lib/persist"
 import { cleanSignature, isSignatureImage, signatureFromFile } from "@/lib/signature"
+import { availableScriptFonts, fontCss, initialsOf, nameFor, renderTyped, type ScriptFont } from "@/lib/typed-signature"
+import type { SigSet, Slot } from "@/lib/types"
 import { useLast } from "@/lib/use-last"
 import { cn } from "@/lib/utils"
 import { setSlot } from "@/state/sets"
 import { activeSet, setState, useApp } from "@/state/store"
 
 const INK = "#17224f"
+
+type How = "draw" | "type"
+
+/** Writes the name in each handwriting font; one is picked. */
+function TypePanel({
+  holder,
+  slot,
+  text,
+  setText,
+  font,
+  setFont,
+  onSubmit,
+}: {
+  holder: SigSet
+  slot: Slot
+  text: string
+  setText: (v: string) => void
+  font: ScriptFont
+  setFont: (f: ScriptFont) => void
+  onSubmit: () => void
+}) {
+  const fonts = availableScriptFonts()
+  const label = slot === "initials" ? "Your initials" : "Your name"
+  return (
+    <div className="flex flex-col gap-3">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSubmit()
+        }}
+      >
+        <Input
+          autoFocus
+          aria-label={label}
+          placeholder={slot === "initials" ? initialsOf(nameFor(holder)) || "Initials" : "Full name"}
+          spellCheck={false}
+          autoComplete="off"
+          maxLength={slot === "initials" ? 6 : 60}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="h-9"
+        />
+      </form>
+      <div role="radiogroup" aria-label="Handwriting" className="grid grid-cols-2 gap-2">
+        {fonts.map((f, i) => {
+          const on = f.family === font.family
+          return (
+            <button
+              key={f.family}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={f.family}
+              onClick={() => setFont(f)}
+              style={{ "--i": i, color: INK } as React.CSSProperties}
+              className={cn(
+                "enter flex h-[76px] items-center justify-center overflow-hidden rounded-lg border bg-card px-3 outline-none transition-[border-color,box-shadow,background-color] hover:bg-accent/60 active:bg-press focus-visible:ring-2 focus-visible:ring-ring",
+                on && "border-brand ring-1 ring-brand"
+              )}
+            >
+              <span className="sig-ink truncate leading-[1.6]" style={{ font: fontCss(f, slot === "initials" ? 34 : 28 * ("scale" in f ? f.scale : 1)) }}>
+                {text.trim() || (slot === "initials" ? "AR" : "Your name")}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 /** Drawing pad for a signature or initials, for the set in use ("active") or the set dialog's draft. */
 export function DrawDialog({ into }: { into: "active" | "draft" }) {
@@ -22,6 +96,13 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
   const stroke = useRef<{ last: { x: number; y: number; t: number }; width: number } | null>(null)
   const [inked, setInked] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const [how, setHow] = useState<How>(() => (load<string>("signHow", "draw") === "type" ? "type" : "draw"))
+  const [typed, setTyped] = useState<{ key: string; text: string } | null>(null)
+  const [font, setFont] = useState<ScriptFont>(() => {
+    const fonts = availableScriptFonts()
+    const saved = load<string>("signFont", "")
+    return fonts.find((f) => f.family === saved) || fonts[0]
+  })
 
   const close = () => setState({ draw: null })
   const clear = useCallback(() => {
@@ -42,6 +123,20 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
   const what = slot === "initials" ? "Initials" : "Signature"
   const name = holder.name.trim()
   const title = what + (name && (into === "draft" || manySets) ? `, ${name}` : "")
+  // What to type starts as the name in the set's details (or its initials); it resets for another slot or set.
+  const typeKey = `${holder.id}:${slot}`
+  const suggested = slot === "initials" ? initialsOf(nameFor(holder)) : nameFor(holder)
+  const text = typed?.key === typeKey ? typed.text : suggested
+  const setText = (v: string) => setTyped({ key: typeKey, text: v })
+  const pickHow = (v: How) => {
+    setHow(v)
+    persist("signHow", v)
+  }
+  const pickFont = (f: ScriptFont) => {
+    setFont(f)
+    persist("signFont", f.family)
+  }
+  const canSave = how === "draw" ? inked : !!text.trim()
 
   const point = (e: { clientX: number; clientY: number; timeStamp: number }) => {
     const c = canvas.current!
@@ -95,6 +190,16 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
   }
 
   const save = () => {
+    if (how === "type") {
+      const img = renderTyped(text, font, slot, INK)
+      if (!img) {
+        toast.error(`Type your ${slot === "initials" ? "initials" : "name"} first.`)
+        return
+      }
+      setSlot(target, img)
+      close()
+      return
+    }
     const c = canvas.current
     if (!c || !inked) return
     const img = cleanSignature(c, c.width, c.height)
@@ -128,10 +233,33 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
   return (
     <Dialog open={!!draw} onOpenChange={(o) => !o && close()}>
       <DialogContent className="gap-4 sm:max-w-[600px]">
-        <DialogHeader>
+        <DialogHeader className="flex-row items-center justify-between gap-3">
           <DialogTitle>{title}</DialogTitle>
+          <div role="tablist" aria-label="How to sign" className="mr-8 flex rounded-lg border bg-card p-0.5">
+            {(
+              [
+                ["draw", "Draw", PenLineIcon],
+                ["type", "Type", KeyboardIcon],
+              ] as const
+            ).map(([v, label, Icon]) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={how === v}
+                onClick={() => pickHow(v)}
+                className="flex h-6 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-brand-soft"
+              >
+                <Icon className="size-3.5" />
+                {label}
+              </button>
+            ))}
+          </div>
         </DialogHeader>
-        <div className="relative overflow-hidden rounded-lg border bg-card">
+        {how === "type" ? (
+          <TypePanel key="type" holder={holder} slot={slot} text={text} setText={setText} font={font} setFont={pickFont} onSubmit={save} />
+        ) : null}
+        <div className={cn("relative overflow-hidden rounded-lg border bg-card", how === "type" && "hidden")}>
           <canvas
             ref={setCanvas}
             width={1132}
@@ -156,13 +284,17 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
         </div>
         <DialogFooter>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => importFile(e.target.files?.[0])} />
-          <Button variant="outline" onClick={() => fileInput.current?.click()}>
-            <ImageUpIcon />
-            Import image
-          </Button>
-          <Button variant="ghost" onClick={clear} disabled={!inked}>
-            Clear
-          </Button>
+          {how === "draw" ? (
+            <>
+              <Button variant="outline" onClick={() => fileInput.current?.click()}>
+                <ImageUpIcon />
+                Import image
+              </Button>
+              <Button variant="ghost" onClick={clear} disabled={!inked}>
+                Clear
+              </Button>
+            </>
+          ) : null}
           {holder[slot] ? (
             <Button
               variant="ghost"
@@ -179,7 +311,7 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={!inked}>
+          <Button onClick={save} disabled={!canSave}>
             Save
           </Button>
         </DialogFooter>

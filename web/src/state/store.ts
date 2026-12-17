@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
-import { loadSets, loadTheme } from "@/lib/persist"
-import type { Mode, SigSet, Slot, Tab, Theme } from "@/lib/types"
+import { load, loadSets, loadTheme } from "@/lib/persist"
+import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
+import type { Mode, ShapeKind, ShapeStyle, SigSet, Slot, Tab, Theme } from "@/lib/types"
 
 export type ToolId = "combine" | "convert" | "compress" | "split" | "images" | "text"
 
@@ -32,6 +33,8 @@ export type AppState = {
   aiState: string
   updateVersion: string | null
   flash: number[]
+  /** An empty blank being pointed out, from the "Still blank" list. */
+  spot: { page: number; x0: number; x1: number; y0: number; y1: number; at: number } | null
   setDialog: { id: string | null; focus?: "name" | "details" } | null
   draft: SigSet | null
   draw: DrawTarget | null
@@ -41,6 +44,28 @@ export type AppState = {
   renameOpen: boolean
   /** Files are being dragged over the window. */
   dropping: boolean
+  /** Line width and fill for new shapes. */
+  shapeStyle: ShapeStyle
+  /** What the Shapes button shows: the shape or mark used last. */
+  lastShape: ShapeKind | "check" | "cross"
+  /** Sidebar sections folded shut, remembered between launches. */
+  folded: Record<string, boolean>
+  /** Where the Sign and Pages switch sits in the toolbar. */
+  switchAt: "middle" | "right"
+  /** Whether this app opens PDFs by default (null until the Mac app answers). */
+  pdfDefault: boolean | null
+  /** The person said not now to opening PDFs with this app. */
+  defaultAskDismissed: boolean
+  /** A picture inside the PDF that was clicked, to copy or save. */
+  pdfImage: { page: number; index: number } | null
+}
+
+function loadShapeStyle(): ShapeStyle {
+  const v = load<Partial<ShapeStyle> | null>("shapeStyle", null) || {}
+  return {
+    stroke: [1, 2, 4].includes(Number(v.stroke)) ? Number(v.stroke) : DEFAULT_SHAPE_STYLE.stroke,
+    fill: !!v.fill,
+  }
 }
 
 const { sets, activeSetId } = loadSets()
@@ -62,6 +87,7 @@ let state: AppState = {
   aiState: "none",
   updateVersion: null,
   flash: [],
+  spot: null,
   setDialog: null,
   draft: null,
   draw: null,
@@ -70,6 +96,13 @@ let state: AppState = {
   confirm: null,
   renameOpen: false,
   dropping: false,
+  shapeStyle: loadShapeStyle(),
+  lastShape: "rect",
+  folded: load<Record<string, boolean>>("folded", {}),
+  switchAt: load<string>("switchAt", "middle") === "right" ? "right" : "middle",
+  pdfDefault: null,
+  defaultAskDismissed: !!load<boolean>("defaultAskDismissed", false),
+  pdfImage: null,
 }
 
 const listeners = new Set<() => void>()

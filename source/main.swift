@@ -356,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     lazy var updater = Updater(env: env)
     var updateItem: NSMenuItem?
     var autoUpdateItem: NSMenuItem?
+    var defaultPDFItem: NSMenuItem?
     var relaunchAfterUpdate = false
     var termSource: DispatchSourceSignal?
     var shownUpdate: String?
@@ -599,6 +600,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
+    // MARK: Pasting onto the page
+
+    /// What is on the clipboard, for pasting onto a page: a picture (as PNG or JPEG bytes) or plain text.
+    func readPasteboard() -> [String: Any] {
+        let board = NSPasteboard.general
+        let pictureExts: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "gif", "tif", "tiff", "webp", "bmp"]
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           let file = urls.first(where: { pictureExts.contains($0.pathExtension.lowercased()) }),
+           let data = try? Data(contentsOf: file) {
+            return ["image": data.base64EncodedString(), "name": file.lastPathComponent]
+        }
+        if let data = board.data(forType: .png) {
+            return ["image": data.base64EncodedString(), "name": "Pasted picture.png"]
+        }
+        if let data = board.data(forType: NSPasteboard.PasteboardType("public.jpeg")) {
+            return ["image": data.base64EncodedString(), "name": "Pasted picture.jpg"]
+        }
+        if board.canReadObject(forClasses: [NSImage.self], options: nil),
+           board.types?.contains(where: { $0 == .tiff || $0.rawValue.hasPrefix("public.") && $0.rawValue.contains("image") }) == true,
+           let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+            return ["image": png.base64EncodedString(), "name": "Pasted picture.png"]
+        }
+        if let text = board.string(forType: .string), !text.isEmpty {
+            return ["text": text]
+        }
+        return [:]
+    }
+
+    /// Copy and Paste go to the page first: it copies a picked PDF picture, and pastes pictures and
+    /// text onto the page. In a text field, or with text selected, they work as usual.
+    @objc func menuCopy() { editAction("copyHere", #selector(NSText.copy(_:))) }
+    @objc func menuPaste() { editAction("pasteHere", #selector(NSText.paste(_:))) }
+    func editAction(_ hook: String, _ fallback: Selector) {
+        webView.evaluateJavaScript("!!(window.signApp && window.signApp.\(hook) && window.signApp.\(hook)())") { result, _ in
+            if (result as? Bool) == true { return }
+            NSApp.sendAction(fallback, to: nil, from: nil)
+        }
+    }
+
+    // MARK: Default app for PDFs
+
+    func isDefaultPDFApp() -> Bool {
+        guard let current = NSWorkspace.shared.urlForApplication(toOpen: .pdf) else { return false }
+        return current.standardizedFileURL.resolvingSymlinksInPath() == Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    /// Asks macOS to open PDFs with this app. macOS may ask the person to confirm.
+    func makeDefaultPDFApp(_ done: @escaping (Bool, String?) -> Void) {
+        NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: .pdf) { [weak self] error in
+            DispatchQueue.main.async {
+                let ok = self?.isDefaultPDFApp() ?? false
+                self?.defaultPDFItem?.state = ok ? .on : .off
+                done(ok, ok ? nil : (error?.localizedDescription ?? "macOS kept the current app."))
+            }
+        }
+    }
+
+    @objc func menuMakeDefault() {
+        if isDefaultPDFApp() { return }
+        makeDefaultPDFApp { [weak self] ok, _ in
+            if ok { self?.command("pdfDefaultChanged") }
+        }
+    }
+
     // MARK: Storage
 
     func loadStore() {
@@ -633,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             let kinds = body["kinds"] as? [String] ?? ["pdf", "image"]
             let panel = NSOpenPanel()
             panel.allowedContentTypes = (kinds.contains("pdf") ? [UTType.pdf] : []) + (kinds.contains("image") ? [.png, .jpeg] : [])
+                + (kinds.contains("picture") ? [.image] : [])
             panel.allowsMultipleSelection = body["multiple"] as? Bool ?? true
             panel.beginSheetModal(for: window) { [weak self] result in
                 guard result == .OK, let self else { replyHandler(nil, nil); return }
@@ -715,7 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 replyHandler(["error": "Nothing to save."], nil); return
             }
             let panel = NSSavePanel()
-            panel.allowedContentTypes = [.pdf]
+            panel.allowedContentTypes = body["type"] as? String == "png" ? [.png] : [.pdf]
             panel.canCreateDirectories = true
             panel.nameFieldStringValue = body["name"] as? String ?? "signed.pdf"
             if let dir = body["dir"] as? String, !dir.isEmpty {
@@ -730,6 +797,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     replyHandler(["error": error.localizedDescription], nil)
                 }
             }
+
+        case "copyImage":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
+                replyHandler(false, nil); return
+            }
+            let board = NSPasteboard.general
+            board.clearContents()
+            if let image = NSImage(data: data) {
+                board.writeObjects([image])
+            }
+            board.setData(data, forType: .png)
+            replyHandler(true, nil)
+
+        case "readPasteboard":
+            replyHandler(readPasteboard(), nil)
+
+        case "pdfDefault":
+            replyHandler(isDefaultPDFApp(), nil)
+
+        case "makePdfDefault":
+            makeDefaultPDFApp { ok, error in replyHandler(["ok": ok, "error": error ?? ""], nil) }
 
         case "reveal":
             if let path = body["path"] as? String {
@@ -932,6 +1020,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             refreshUpdateUI()
         }
         appMenu.addItem(.separator())
+        let makeDefault = item("Open PDFs with \(appName)", #selector(menuMakeDefault), "")
+        makeDefault.state = isDefaultPDFApp() ? .on : .off
+        appMenu.addItem(makeDefault)
+        defaultPDFItem = makeDefault
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
@@ -969,8 +1062,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         editMenu.addItem(redo)
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(item("Copy", #selector(menuCopy), "c"))
+        editMenu.addItem(item("Paste", #selector(menuPaste), "v"))
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
         editMenu.addItem(item("Smart Fill", #selector(menuAutofill), "f", [.command, .shift]))

@@ -1,6 +1,6 @@
 import { toast } from "sonner"
 import { blankSet, save } from "@/lib/persist"
-import type { Img, SigSet, TextStyle } from "@/lib/types"
+import type { Img, ShapeStyle, SigSet, TextStyle } from "@/lib/types"
 import { activeSet, activeTab, getState, setState, type DrawTarget } from "./store"
 import { updateAnno } from "./docs"
 
@@ -106,9 +106,20 @@ export function changeStyle(patch: Partial<TextStyle>) {
     updateAnno(a.id, patch, "style:" + a.id)
     return
   }
-  if (a && a.type === "mark" && patch.color) {
+  if (a && (a.type === "mark" || a.type === "shape" || a.type === "stamp") && patch.color) {
     updateAnno(a.id, { color: patch.color }, "style:" + a.id)
     return
   }
   patchActiveSet({ style: { ...activeSet(s).style, ...patch } })
+}
+
+/** Line width and fill change the selected shape, and the style of new shapes. */
+export function changeShapeStyle(patch: Partial<ShapeStyle>) {
+  const s = getState()
+  const tab = activeTab(s)
+  const a = tab && s.selected != null ? tab.annos.find((x) => x.id === s.selected) : null
+  if (a && a.type === "shape") updateAnno(a.id, patch.fill != null && (a.kind === "line" || a.kind === "arrow") ? { ...patch, fill: false } : patch, "shape:" + a.id)
+  const next = { ...s.shapeStyle, ...patch }
+  setState({ shapeStyle: next })
+  save("shapeStyle", next)
 }

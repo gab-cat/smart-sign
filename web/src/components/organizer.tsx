@@ -11,7 +11,7 @@ import {
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
-import { MarkSvg, textCss } from "@/components/anno-view"
+import { MarkSvg, ShapeSvg, StampSvg, textCss } from "@/components/anno-view"
 import { Tip } from "@/components/tip"
 import { PageRenderer } from "@/lib/renderer"
 import type { Anno, PageInfo, Tab } from "@/lib/types"
@@ -76,7 +76,19 @@ function copyCanvas(src: HTMLCanvasElement) {
 
 function StaticAnno({ a, s }: { a: Anno; s: number }) {
   const pos: React.CSSProperties = { position: "absolute", left: a.x * s, top: a.y * s }
-  if (a.type === "sig") return <img src={a.src} alt="" style={{ ...pos, width: a.w * s, height: a.h * s }} />
+  if (a.type === "sig" || a.type === "image") return <img src={a.src} alt="" style={{ ...pos, width: a.w * s, height: a.h * s }} />
+  if (a.type === "shape")
+    return (
+      <div style={pos}>
+        <ShapeSvg a={a} scale={s} />
+      </div>
+    )
+  if (a.type === "stamp")
+    return (
+      <div style={{ ...pos, width: a.w * s, height: a.h * s, color: a.color }}>
+        <StampSvg label={a.label} date={a.date} />
+      </div>
+    )
   if (a.type === "mark")
     return (
       <div style={{ ...pos, width: a.w * s, height: a.h * s, color: a.color }} className="[&_svg]:size-full">

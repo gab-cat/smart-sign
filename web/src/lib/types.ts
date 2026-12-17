@@ -31,13 +31,25 @@ type AnnoBase = { id: number; page: number; x: number; y: number }
 export type SigAnno = AnnoBase & { type: "sig"; slot: Slot; src: string; w: number; h: number }
 export type MarkAnno = AnnoBase & { type: "mark"; kind: "check" | "cross"; w: number; h: number; color: string }
 export type TextAnno = AnnoBase & TextStyle & { type: "text"; text: string; fresh?: boolean }
-export type Anno = SigAnno | MarkAnno | TextAnno
+/** A picture added from a file or the clipboard. */
+export type ImageAnno = AnnoBase & { type: "image"; src: string; w: number; h: number }
+export type ShapeKind = "rect" | "ellipse" | "line" | "arrow"
+/** Which corner of its box a line or arrow starts from; it ends at the opposite corner. */
+export type Corner = "tl" | "tr" | "bl" | "br"
+export type ShapeStyle = { stroke: number; fill: boolean }
+export type ShapeAnno = AnnoBase & ShapeStyle & { type: "shape"; kind: ShapeKind; w: number; h: number; color: string; from: Corner }
+/** A rubber stamp: `label` in capitals in a rounded box, with `date` under it for dated stamps. */
+export type StampAnno = AnnoBase & { type: "stamp"; label: string; date?: string; w: number; h: number; color: string }
+export type Anno = SigAnno | MarkAnno | TextAnno | ImageAnno | ShapeAnno | StampAnno
 export type NewAnno = Anno extends infer A ? (A extends Anno ? Omit<A, "id"> : never) : never
 
 export type Mode =
   | { id: string; type: "sig"; slot: Slot }
   | { id: string; type: "mark"; kind: "check" | "cross" }
   | { id: string; type: "text"; text?: string; label?: string }
+  | { id: string; type: "image"; src: string; w: number; h: number }
+  | { id: string; type: "shape"; kind: ShapeKind }
+  | { id: string; type: "stamp"; label: string; dated: boolean }
 
 /** pdf.js and pdf-lib are loaded as plain scripts, so they are typed loosely here. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

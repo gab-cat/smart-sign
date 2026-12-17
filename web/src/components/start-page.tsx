@@ -1,10 +1,15 @@
-import { ChevronRightIcon, FolderOpenIcon } from "lucide-react"
+import { ChevronRightIcon, FileCheck2Icon, FolderOpenIcon } from "lucide-react"
+import { useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { TOOLS } from "@/components/tools-menu"
+import { callNative } from "@/lib/native"
+import { save } from "@/lib/persist"
 import { cn } from "@/lib/utils"
 import { openDialog } from "@/state/docs"
-import { useApp } from "@/state/store"
+import { setState, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
 function Art() {
@@ -20,6 +25,51 @@ function Art() {
         d="M19 80c3-9 7-14 9-10s-4 10 0 9 6-10 9-8-1 8 3 7 6-6 9-5 3 3 6 2"
       />
     </svg>
+  )
+}
+
+/** Offers once to open PDFs with this app, until it is the default or the person says not now. */
+function DefaultAppPrompt() {
+  const isDefault = useApp((s) => s.pdfDefault)
+  const dismissed = useApp((s) => s.defaultAskDismissed)
+  const [busy, setBusy] = useState(false)
+  if (isDefault !== false || dismissed) return null
+  const makeDefault = async () => {
+    setBusy(true)
+    try {
+      const r = await callNative<{ ok: boolean; error?: string }>("makePdfDefault")
+      if (r?.ok) {
+        setState({ pdfDefault: true })
+        toast("PDFs now open in Smart Sign")
+      } else toast.error(r?.error || "macOS kept the current app.")
+    } catch {
+      toast.error("Could not change the app for PDFs.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div
+      className="enter flex w-full max-w-[420px] items-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-3.5"
+      style={{ "--i": 1 } as React.CSSProperties}
+    >
+      <span className="min-w-0 flex-1 truncate">Open PDFs with Smart Sign?</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onClick={() => {
+          setState({ defaultAskDismissed: true })
+          save("defaultAskDismissed", true)
+        }}
+      >
+        Not now
+      </Button>
+      <Button size="sm" variant="outline" disabled={busy} aria-busy={busy} onClick={makeDefault}>
+        {busy ? <Spinner /> : <FileCheck2Icon />}
+        Make default
+      </Button>
+    </div>
   )
 }
 
@@ -45,6 +95,7 @@ export function StartPage() {
           </KbdGroup>
         </Button>
       </div>
+      <DefaultAppPrompt />
       <div className="w-full max-w-[420px]">
         <h2 className="enter mb-2 px-1 text-xs font-semibold" style={{ "--i": 1 } as React.CSSProperties}>
           PDF tools

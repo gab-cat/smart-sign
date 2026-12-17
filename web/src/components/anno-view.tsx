@@ -1,9 +1,12 @@
+import { stampBorderPath, stampLayout, STAMP_BORDER } from "@/lib/stamps"
 import { CopyIcon, CopyPlusIcon, Trash2Icon } from "lucide-react"
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Tip } from "@/components/tip"
 import { clamp, FONT_CSS, LINE_HEIGHT, MARK_STROKE, MARKS } from "@/lib/constants"
-import type { Anno, PageInfo, Snap, TextAnno, TextStyle } from "@/lib/types"
+import { arrowWings, boxFromDrag, FILL_OPACITY, isLine, lineEnds, linePad } from "@/lib/shapes"
+import type { Anno, PageInfo, ShapeAnno, Snap, TextAnno, TextStyle } from "@/lib/types"
+import { capturePointer } from "@/lib/utils"
 import {
   checkpoint,
   copyToAllPages,
@@ -32,6 +35,50 @@ export function MarkSvg({ kind }: { kind: "check" | "cross" }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={MARK_STROKE} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={MARKS[kind]} />
+    </svg>
+  )
+}
+
+/** A stamp scaled to fill its box. Uses the same layout as the saved PDF. */
+export function StampSvg({ label, date }: { label: string; date?: string }) {
+  const l = stampLayout(label, date)
+  return (
+    <svg viewBox={`0 0 ${l.w} ${l.h}`} className="block size-full overflow-visible" aria-hidden="true">
+      <path d={stampBorderPath(l.w, l.h)} fill="none" stroke="currentColor" strokeWidth={STAMP_BORDER} />
+      <text x={l.w / 2} y={l.label.baseline} textAnchor="middle" fill="currentColor" fontFamily="Helvetica, Arial, sans-serif" fontWeight={700} fontSize={l.label.size}>
+        {l.label.text}
+      </text>
+      {l.date ? (
+        <text x={l.w / 2} y={l.date.baseline} textAnchor="middle" fill="currentColor" fontFamily="Helvetica, Arial, sans-serif" fontWeight={700} fontSize={l.date.size}>
+          {l.date.text}
+        </text>
+      ) : null}
+    </svg>
+  )
+}
+
+/** A shape drawn in screen pixels inside its box. Lines and arrows run corner to corner. */
+export function ShapeSvg({ a, scale }: { a: Pick<ShapeAnno, "kind" | "w" | "h" | "stroke" | "fill" | "color" | "from">; scale: number }) {
+  const w = a.w * scale
+  const h = a.h * scale
+  const sw = a.stroke * scale
+  const common = { stroke: a.color, strokeWidth: sw, fill: a.fill ? a.color : "none", fillOpacity: a.fill ? FILL_OPACITY : undefined }
+  let body: React.ReactNode
+  if (a.kind === "rect") body = <rect x={sw / 2} y={sw / 2} width={Math.max(0, w - sw)} height={Math.max(0, h - sw)} {...common} />
+  else if (a.kind === "ellipse") body = <ellipse cx={w / 2} cy={h / 2} rx={Math.max(0, w / 2 - sw / 2)} ry={Math.max(0, h / 2 - sw / 2)} {...common} />
+  else {
+    const { start, end } = lineEnds(w, h, a.from)
+    const wings = a.kind === "arrow" ? arrowWings(start, end, sw) : null
+    body = (
+      <g stroke={a.color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
+        {wings ? <polyline points={`${wings[0].x},${wings[0].y} ${end.x},${end.y} ${wings[1].x},${wings[1].y}`} /> : null}
+      </g>
+    )
+  }
+  return (
+    <svg width={Math.max(w, 1)} height={Math.max(h, 1)} className="pointer-events-none block overflow-visible" aria-hidden="true">
+      {body}
     </svg>
   )
 }
@@ -177,6 +224,8 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
   const el = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(false)
+  // A shape's size while one of its handles is dragged.
+  const [live, setLive] = useState<Partial<ShapeAnno> | null>(null)
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -190,14 +239,15 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
     select(a.id)
     if (isEditing) text!.blur()
 
-    const resize = (e.target as HTMLElement).hasAttribute("data-resize")
+    const handle = (e.target as HTMLElement).dataset.handle // "resize", "start" or "end"
+    const resize = handle === "resize"
     const sx = e.clientX
     const sy = e.clientY
-    const w0 = box.offsetWidth / scale
-    const h0 = box.offsetHeight / scale
-    let next = { x: a.x, y: a.y, w: "w" in a ? a.w : w0, h: "h" in a ? a.h : h0 }
+    const w0 = a.type === "text" ? box.offsetWidth / scale : a.w
+    const h0 = a.type === "text" ? box.offsetHeight / scale : a.h
+    let next: Partial<Anno> & { x: number; y: number; w: number; h: number } = { x: a.x, y: a.y, w: w0, h: h0 }
     let moved = false
-    box.setPointerCapture(e.pointerId)
+    capturePointer(box, e.pointerId)
 
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return
@@ -205,7 +255,25 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       moved = true
       const dx = (ev.clientX - sx) / scale
       const dy = (ev.clientY - sy) / scale
-      if (resize && a.type !== "text") {
+      if ((handle === "start" || handle === "end") && a.type === "shape") {
+        // Move one end of a line; the other stays put.
+        const { start, end } = lineEnds(a.w, a.h, a.from)
+        const fixed = handle === "start" ? end : start
+        const moving = handle === "start" ? start : end
+        const fx = a.x + fixed.x
+        const fy = a.y + fixed.y
+        const mx = clamp(a.x + moving.x + dx, 0, page.w)
+        const my = clamp(a.y + moving.y + dy, 0, page.h)
+        const b = handle === "start" ? boxFromDrag(a.kind, mx, my, fx, fy, ev.shiftKey) : boxFromDrag(a.kind, fx, fy, mx, my, ev.shiftKey)
+        next = { ...next, ...b }
+        setLive(next as Partial<ShapeAnno>)
+      } else if (resize && a.type === "shape") {
+        let w = clamp(a.w + dx, 6, page.w - a.x)
+        let h = clamp(a.h + dy, 6, page.h - a.y)
+        if (ev.shiftKey) w = h = Math.min(Math.max(w, h), page.w - a.x, page.h - a.y)
+        next = { ...next, w, h }
+        setLive({ w, h })
+      } else if (resize && a.type !== "text") {
         const w = clamp(a.w + dx, a.type === "mark" ? 6 : 16, page.w - a.x)
         next = { ...next, w, h: w * (a.h / a.w) }
         box.style.width = `${next.w * scale}px`
@@ -222,26 +290,34 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       box.removeEventListener("pointercancel", up)
       if (moved) {
         setDragging(false)
-        updateAnno(a.id, resize ? ({ w: next.w, h: next.h } as Partial<Anno>) : { x: next.x, y: next.y })
-      } else if (text && !resize) caretAt(text, ev.clientX, ev.clientY)
+        setLive(null)
+        if (handle === "start" || handle === "end") updateAnno(a.id, next as Partial<Anno>)
+        else updateAnno(a.id, resize ? ({ w: next.w, h: next.h } as Partial<Anno>) : { x: next.x, y: next.y })
+      } else if (text && !handle) caretAt(text, ev.clientX, ev.clientY)
     }
     box.addEventListener("pointermove", move)
     box.addEventListener("pointerup", up)
     box.addEventListener("pointercancel", up)
   }
 
-  const style: React.CSSProperties = { left: a.x * scale, top: a.y * scale }
-  if (a.type !== "text") {
-    style.width = a.w * scale
-    style.height = a.h * scale
+  const shape = a.type === "shape" ? ({ ...a, ...live } as ShapeAnno) : null
+  const box = shape || a
+  const style: React.CSSProperties = { left: box.x * scale, top: box.y * scale }
+  if (box.type !== "text") {
+    style.width = box.w * scale
+    style.height = box.h * scale
   }
-  if (a.type === "mark") style.color = a.color
+  if (a.type === "mark" || a.type === "stamp") style.color = a.color
+  // Lines get a margin of space around them that still counts as the line.
+  const pad = shape && isLine(shape.kind) ? linePad(shape) * scale : 0
+  if (pad) Object.assign(style, { boxSizing: "content-box", padding: pad, margin: -pad })
+  const ends = shape && isLine(shape.kind) ? lineEnds(shape.w * scale, shape.h * scale, shape.from) : null
 
   return (
     <div
       ref={el}
       data-anno={a.id}
-      className={`anno anno-${a.type}`}
+      className={`anno anno-${a.type}${shape && isLine(shape.kind) ? " anno-line" : ""}`}
       data-selected={selected ? "" : undefined}
       data-flash={flash ? "" : undefined}
       data-dragging={dragging ? "" : undefined}
@@ -250,10 +326,18 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       onPointerDown={onPointerDown}
     >
       {a.type === "sig" ? <img src={a.src} alt={a.slot === "initials" ? "Initials" : "Signature"} draggable={false} /> : null}
+      {a.type === "image" ? <img src={a.src} alt="Picture" draggable={false} /> : null}
+      {shape ? <ShapeSvg a={shape} scale={scale} /> : null}
       {a.type === "mark" ? <MarkSvg kind={a.kind} /> : null}
+      {a.type === "stamp" ? <StampSvg label={a.label} date={a.date} /> : null}
       {a.type === "text" ? <TextBody a={a} scale={scale} onEditing={setEditing} /> : null}
-      {selected && a.type !== "text" ? (
-        <div data-resize className="absolute -right-2 -bottom-2 size-[11px] cursor-nwse-resize rounded-[2px] border-[1.5px] border-[#2747c0] bg-white" />
+      {selected && ends ? (
+        <>
+          <div data-handle="start" className="anno-handle cursor-move" style={{ left: pad + ends.start.x, top: pad + ends.start.y }} />
+          <div data-handle="end" className="anno-handle cursor-move" style={{ left: pad + ends.end.x, top: pad + ends.end.y }} />
+        </>
+      ) : selected && a.type !== "text" ? (
+        <div data-handle="resize" className="absolute -right-2 -bottom-2 size-[11px] cursor-nwse-resize rounded-[2px] border-[1.5px] border-[#2747c0] bg-white" />
       ) : null}
       {selected && !dragging ? <ItemBar id={a.id} /> : null}
     </div>

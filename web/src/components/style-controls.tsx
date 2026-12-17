@@ -1,4 +1,4 @@
-import { BoldIcon, ItalicIcon, UnderlineIcon } from "lucide-react"
+import { BoldIcon, ItalicIcon, MinusIcon, PlusIcon, UnderlineIcon } from "lucide-react"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -36,7 +36,19 @@ export function StyleControls({ value, onChange }: { value: TextStyle; onChange:
             ))}
           </SelectContent>
         </Select>
-        <Tip label="Font size">
+        <div className="flex h-8 items-center rounded-lg border bg-card has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring">
+          <Tip label="Smaller" keys="⌘ [">
+            <button
+              type="button"
+              aria-label="Smaller"
+              disabled={value.size <= 5}
+              onMouseDown={keepFocus}
+              onClick={() => onChange({ size: clamp(Math.ceil(value.size) - 1, 5, 96) })}
+              className="grid h-full w-7 place-items-center rounded-l-[7px] outline-none transition-colors hover:bg-accent active:bg-press focus-visible:bg-accent disabled:opacity-40 [&_svg]:size-3.5"
+            >
+              <MinusIcon />
+            </button>
+          </Tip>
           <Input
             aria-label="Font size"
             type="number"
@@ -44,7 +56,7 @@ export function StyleControls({ value, onChange }: { value: TextStyle; onChange:
             max={96}
             step={1}
             value={size}
-            className="h-8 w-16 tabular-nums"
+            className="h-full w-9 rounded-none border-0 bg-transparent px-0 text-center tabular-nums shadow-none focus-visible:ring-0 dark:bg-transparent [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
             onFocus={() => setTyped(String(value.size))}
             onChange={(e) => {
               setTyped(e.target.value)
@@ -60,7 +72,19 @@ export function StyleControls({ value, onChange }: { value: TextStyle; onChange:
               if (e.key === "Enter") e.currentTarget.blur()
             }}
           />
-        </Tip>
+          <Tip label="Larger" keys="⌘ ]">
+            <button
+              type="button"
+              aria-label="Larger"
+              disabled={value.size >= 96}
+              onMouseDown={keepFocus}
+              onClick={() => onChange({ size: clamp(Math.floor(value.size) + 1, 5, 96) })}
+              className="grid h-full w-7 place-items-center rounded-r-[7px] outline-none transition-colors hover:bg-accent active:bg-press focus-visible:bg-accent disabled:opacity-40 [&_svg]:size-3.5"
+            >
+              <PlusIcon />
+            </button>
+          </Tip>
+        </div>
       </div>
       <div className="flex items-center gap-2">
         <div className="flex rounded-lg border bg-card p-0.5">

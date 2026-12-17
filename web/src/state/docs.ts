@@ -16,8 +16,11 @@ import {
   turnBox,
   type PagePlanItem,
 } from "@/lib/pdf"
+import { pictureFromBytes, pictureSize } from "@/lib/picture"
+import { boxFromDrag, defaultShapeSize, isLine, turnShape } from "@/lib/shapes"
+import { stampLayout } from "@/lib/stamps"
 import { baseName, defaultImageSize, outputName } from "@/lib/signature"
-import type { Anno, Mode, NewAnno, Snap, Tab } from "@/lib/types"
+import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, Snap, Tab } from "@/lib/types"
 import { activeSet, activeTab, ask, getState, setState, updateTab } from "./store"
 
 let nextAnnoId = 1
@@ -28,12 +31,103 @@ let viewerEl: HTMLElement | null = null
 export const registerViewer = (el: HTMLElement | null) => {
   viewerEl = el
 }
-/** Scroll position (share of the height) to keep across a zoom. */
-export let pendingScrollRatio: number | null = null
-export const takeScrollRatio = () => {
-  const r = pendingScrollRatio
-  pendingScrollRatio = null
-  return r
+export const getViewer = () => viewerEl
+
+/** A point on a page that should stay at the same place on screen across a zoom. */
+export type ZoomAnchor = { page: number; x: number; y: number; sx: number; sy: number }
+let pendingAnchor: ZoomAnchor | null = null
+export const takeAnchor = () => {
+  const a = pendingAnchor
+  pendingAnchor = null
+  return a
+}
+
+/** The page point under a spot in the viewer (sx, sy from its top-left), at the current zoom. */
+export function anchorAt(sx: number, sy: number, extraScale = 1): ZoomAnchor | null {
+  const t = activeTab()
+  if (!viewerEl || !t?.scale) return null
+  const r = viewerEl.getBoundingClientRect()
+  const pages = viewerEl.querySelectorAll<HTMLElement>(".pdf-page")
+  let el: HTMLElement | null = null
+  for (const p of pages) {
+    el = p
+    if (p.getBoundingClientRect().bottom >= r.top + sy) break
+  }
+  if (!el) return null
+  const b = el.getBoundingClientRect()
+  const k = t.scale * extraScale
+  return { page: Number(el.dataset.page), x: (r.left + sx - b.left) / k, y: (r.top + sy - b.top) / k, sx, sy }
+}
+
+// ---------- The page in view ----------
+let pageInView = 0
+const pageListeners = new Set<() => void>()
+export const getPageInView = () => pageInView
+export function setPageInView(i: number) {
+  if (i === pageInView) return
+  pageInView = i
+  pageListeners.forEach((l) => l())
+}
+export function onPageInView(l: () => void) {
+  pageListeners.add(l)
+  return () => {
+    pageListeners.delete(l)
+  }
+}
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+/** Scrolls the document so a page's top is in view. */
+export function goToPage(i: number, smooth = true) {
+  const t = activeTab()
+  if (!viewerEl || !t) return
+  const n = clamp(Math.round(i), 0, t.pages.length - 1)
+  const el = viewerEl.querySelector<HTMLElement>(`.pdf-page[data-page="${n}"]`)
+  if (!el) return
+  viewerEl.scrollTo({ top: Math.max(0, el.offsetTop - 16), behavior: smooth && !reducedMotion() ? "smooth" : "auto" })
+}
+
+/** Scrolls so a spot on a page sits a little above the middle of the view. */
+export function revealSpot(page: number, y: number) {
+  const t = activeTab()
+  const el = viewerEl?.querySelector<HTMLElement>(`.pdf-page[data-page="${page}"]`)
+  if (!viewerEl || !t || !el) return
+  const top = el.offsetTop + y * t.scale - viewerEl.clientHeight * 0.4
+  viewerEl.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" })
+}
+
+/** Selects an item, brings it into view and flashes it. */
+export function revealItem(id: number) {
+  const t = activeTab()
+  const a = t?.annos.find((x) => x.id === id)
+  if (!t || !a) return
+  commitEditing()
+  if (t.view !== "sign") updateTab(t.id, { view: "sign" })
+  setState({ selected: id, flash: [] })
+  requestAnimationFrame(() => {
+    revealSpot(a.page, a.y + annoHeight(a) / 2)
+    setState({ flash: [id] })
+  })
+}
+
+/** Brings an empty blank into view and outlines it for a moment. */
+let spotTimer = 0
+export function revealBlank(b: { page: number; x0: number; x1: number; y0: number; y1: number }) {
+  const t = activeTab()
+  if (!t) return
+  if (t.view !== "sign") updateTab(t.id, { view: "sign" })
+  setState({ selected: null, spot: null })
+  clearTimeout(spotTimer)
+  requestAnimationFrame(() => {
+    revealSpot(b.page, (b.y0 + b.y1) / 2)
+    setState({ spot: { page: b.page, x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, at: Date.now() } })
+    spotTimer = window.setTimeout(() => setState({ spot: null }), 2200)
+  })
+}
+
+/** Scrolls the document by an amount, smoothly. */
+export function scrollViewer(dy: number) {
+  viewerEl?.scrollBy({ top: dy, behavior: reducedMotion() ? "auto" : "smooth" })
 }
 
 /** A page to bring into view the next time the document is shown. */
@@ -53,12 +147,16 @@ export function fitScale(t: Tab) {
   return clamp(avail / maxW, 0.4, 1.75)
 }
 
-export function setScale(s: number, fit = false) {
+export const MIN_SCALE = 0.4
+export const MAX_SCALE = 3
+
+/** Zooms, keeping `anchor` (or the middle of the view) where it is on screen. */
+export function setScale(s: number, fit = false, anchor?: ZoomAnchor | null) {
   const t = activeTab()
   if (!t) return
-  const scale = clamp(s, 0.4, 3)
+  const scale = clamp(s, MIN_SCALE, MAX_SCALE)
   if (scale === t.scale && fit === t.fit) return
-  if (viewerEl) pendingScrollRatio = viewerEl.scrollTop / Math.max(1, viewerEl.scrollHeight)
+  if (viewerEl) pendingAnchor = anchor || anchorAt(viewerEl.clientWidth / 2, viewerEl.clientHeight / 2)
   updateTab(t.id, { scale, fit })
 }
 export const zoomIn = () => {
@@ -220,7 +318,7 @@ export function nudge(id: number, dx: number, dy: number) {
 
 // ---------- Placing ----------
 export function setMode(m: Mode | null) {
-  setState({ mode: m })
+  setState(m?.type === "shape" || m?.type === "mark" ? { mode: m, lastShape: m.kind } : { mode: m })
 }
 export function toggleMode(m: Mode) {
   const cur = getState().mode
@@ -228,6 +326,8 @@ export function toggleMode(m: Mode) {
 }
 
 export const markSize = () => Math.max(10, Math.round(activeSet().style.size * 1.15))
+/** Stamps follow the text size a little, so they suit the form: 1 at 11 pt text. */
+export const stampScale = () => clamp(activeSet().style.size / 11, 0.75, 1.6)
 
 /** Places what the current mode holds, centred where the person clicked (PDF points). */
 export function placeAt(page: number, x: number, y: number) {
@@ -238,11 +338,25 @@ export function placeAt(page: number, x: number, y: number) {
   const pg = t.pages[page]
   const set = activeSet(s)
   if (m.type !== "mark") setMode(null)
-  if (m.type === "sig") {
+  if (m.type === "image") {
+    const { w, h } = pictureSize(m, pg)
+    addAnnos([{ type: "image", page, src: m.src, w, h, x: clamp(x - w / 2, 0, Math.max(0, pg.w - w)), y: clamp(y - h / 2, 0, Math.max(0, pg.h - h)) }])
+  } else if (m.type === "shape") {
+    // A click without a drag: a shape of the usual size, centred on the click.
+    const { w, h } = defaultShapeSize(m.kind)
+    addAnnos([newShape(m.kind, page, clamp(x - w / 2, 0, Math.max(0, pg.w - w)), clamp(y - h / 2, 0, Math.max(0, pg.h - h)), w, h, "tl")])
+  } else if (m.type === "sig") {
     const sig = set[m.slot]
     if (!sig) return
     const { w, h } = defaultImageSize(sig, m.slot)
     addAnnos([{ type: "sig", slot: m.slot, page, src: sig.src, w, h, x: clamp(x - w / 2, 0, pg.w - w), y: clamp(y - h / 2, 0, pg.h - h) }])
+  } else if (m.type === "stamp") {
+    const date = m.dated ? formatDate(set.dateFormat) : undefined
+    const l = stampLayout(m.label, date)
+    const k = stampScale()
+    const w = l.w * k
+    const h = l.h * k
+    addAnnos([{ type: "stamp", label: m.label, date, page, w, h, color: set.style.color, x: clamp(x - w / 2, 0, Math.max(0, pg.w - w)), y: clamp(y - h / 2, 0, Math.max(0, pg.h - h)) }])
   } else if (m.type === "mark") {
     const size = markSize()
     addAnnos([
@@ -284,6 +398,92 @@ export function placeDetail(key: string, value: string, modeId: string) {
   toggleMode({ id: modeId, type: "text", text: value, label: key.toLowerCase() })
 }
 export const placeDate = () => placeDetail("Date", formatDate(activeSet().dateFormat), "detail:date")
+
+// ---------- Pictures ----------
+/** Picks a picture file, then lets the person click where it goes. */
+export async function pickPicture() {
+  if (!activeTab()) {
+    toast("Open a PDF first.")
+    return
+  }
+  try {
+    const [f] = await pickFiles({ multiple: false, kinds: ["picture"] })
+    if (!f) return
+    const pic = await pictureFromBytes(f.bytes, f.name)
+    setMode({ id: "image", type: "image", ...pic })
+  } catch (err) {
+    console.error(err)
+    toast.error("Could not read that picture.")
+  }
+}
+
+/** Adds a picture to a page, centred on a point, or in the middle of the page in view. */
+export function addPicture(pic: { src: string; w: number; h: number }, page = getPageInView(), at?: { x: number; y: number }) {
+  const t = activeTab()
+  if (!t) return
+  const n = clamp(page, 0, t.pages.length - 1)
+  const pg = t.pages[n]
+  const { w, h } = pictureSize(pic, pg)
+  const c = at || visibleCentre(n)
+  setMode(null)
+  addAnnos([{ type: "image", page: n, src: pic.src, w, h, x: clamp(c.x - w / 2, 0, Math.max(0, pg.w - w)), y: clamp(c.y - h / 2, 0, Math.max(0, pg.h - h)) }])
+}
+
+/** The middle of the part of a page that is on screen, in PDF points. */
+function visibleCentre(page: number) {
+  const t = activeTab()!
+  const pg = t.pages[page]
+  const el = viewerEl?.querySelector<HTMLElement>(`.pdf-page[data-page="${page}"]`)
+  if (!viewerEl || !el || !t.scale) return { x: pg.w / 2, y: pg.h / 2 }
+  const v = viewerEl.getBoundingClientRect()
+  const b = el.getBoundingClientRect()
+  const top = Math.max(v.top, b.top)
+  const bottom = Math.min(v.bottom, b.bottom)
+  const left = Math.max(v.left, b.left)
+  const right = Math.min(v.right, b.right)
+  if (bottom <= top || right <= left) return { x: pg.w / 2, y: pg.h / 2 }
+  return { x: ((left + right) / 2 - b.left) / t.scale, y: ((top + bottom) / 2 - b.top) / t.scale }
+}
+
+/** Adds pasted text as a text item in the middle of the page in view. */
+export function addPastedText(text: string) {
+  const t = activeTab()
+  if (!t) return
+  const page = clamp(getPageInView(), 0, t.pages.length - 1)
+  const c = visibleCentre(page)
+  addText(page, c.x, c.y, text.replace(/\r\n?/g, "\n").slice(0, 4000))
+}
+
+// ---------- Shapes ----------
+function newShape(kind: ShapeKind, page: number, x: number, y: number, w: number, h: number, from: ShapeAnno["from"]): NewAnno {
+  const st = getState().shapeStyle
+  return { type: "shape", kind, page, x, y, w, h, from, color: activeSet().style.color, stroke: st.stroke, fill: isLine(kind) ? false : st.fill }
+}
+
+/** Starts drawing a shape where the pointer went down. Returns its id so the drag can size it. */
+export function startShape(kind: ShapeKind, page: number, x: number, y: number) {
+  const [id] = addAnnos([newShape(kind, page, x, y, 0, 0, "tl")], { select: false })
+  return id
+}
+
+/** Sizes a shape being drawn from (x0, y0) to (x1, y1). */
+export function dragShape(id: number, kind: ShapeKind, x0: number, y0: number, x1: number, y1: number, square: boolean) {
+  updateAnno(id, boxFromDrag(kind, x0, y0, x1, y1, square), "none")
+}
+
+/** Ends drawing. A click with almost no drag gets a shape of the usual size. */
+export function endShape(id: number) {
+  const t = activeTab()
+  const a = t?.annos.find((x) => x.id === id)
+  if (!t || !a || a.type !== "shape") return
+  const pg = t.pages[a.page]
+  if (Math.max(a.w, a.h) < 4) {
+    const { w, h } = defaultShapeSize(a.kind)
+    updateAnno(id, { x: clamp(a.x - w / 2, 0, Math.max(0, pg.w - w)), y: clamp(a.y - h / 2, 0, Math.max(0, pg.h - h)), w, h, from: "tl" }, "none")
+  }
+  setMode(null)
+  select(id)
+}
 
 // ---------- Tabs ----------
 type Incoming = { bytes: Uint8Array; name: string; path: string }
@@ -380,7 +580,7 @@ export async function closeTab(id?: string) {
 }
 
 /** Opens the system file dialog (or a browser file picker) and returns the chosen files. */
-export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "image")[] } = {}): Promise<Incoming[]> {
+export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "image" | "picture")[] } = {}): Promise<Incoming[]> {
   const kinds = opts.kinds || ["pdf", "image"]
   if (isNative) {
     const r = await callNative<{ files: NativeFile[] } | null>("open", { multiple: opts.multiple !== false, kinds })
@@ -390,7 +590,13 @@ export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "im
     const input = document.createElement("input")
     input.type = "file"
     input.multiple = opts.multiple !== false
-    input.accept = [kinds.includes("pdf") ? "application/pdf,.pdf" : "", kinds.includes("image") ? "image/png,image/jpeg" : ""].filter(Boolean).join(",")
+    input.accept = [
+      kinds.includes("pdf") ? "application/pdf,.pdf" : "",
+      kinds.includes("image") ? "image/png,image/jpeg" : "",
+      kinds.includes("picture") ? "image/*" : "",
+    ]
+      .filter(Boolean)
+      .join(",")
     input.onchange = async () => {
       const list = Array.from(input.files || [])
       resolve(await Promise.all(list.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, path: "" }))))
@@ -432,9 +638,9 @@ export async function smartFill() {
   const set = activeSet(s)
   setState({ mode: null, filling: true, selected: null })
   try {
-    const { matches, lines } = await findMatches(t.pages, set, s.aiState === "available")
+    const { matches, layout } = await findMatches(t.pages, set, s.aiState === "available")
     const current = activeTab()?.annos || []
-    const props = placeMatches(matches, lines, t.pages, set, current)
+    const props = placeMatches(matches, layout, t.pages, set, current)
     if (!props.length) {
       const hasAny = set.signature || set.details.some((d) => d.key.trim() && d.value.trim())
       toast(hasAny ? "Found no empty fields for your details." : "Add your details first.")
@@ -502,8 +708,9 @@ export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = []
       seen.add(item.index)
       for (const a of t.annos) {
         if (a.page !== item.index) continue
-        let pos = { x: a.x, y: a.y }
-        if (item.rotate) pos = turnBox(a, annoWidth(a), annoHeight(a), t.pages[item.index], item.rotate)
+        let pos: Partial<Anno> = { x: a.x, y: a.y }
+        if (item.rotate && a.type === "shape") pos = turnShape(a, t.pages[item.index], item.rotate)
+        else if (item.rotate) pos = turnBox(a, annoWidth(a), annoHeight(a), t.pages[item.index], item.rotate)
         annos.push({ ...a, ...pos, page: newIndex, id: first ? a.id : nextAnnoId++ } as Anno)
       }
     })

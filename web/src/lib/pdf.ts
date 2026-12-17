@@ -1,5 +1,7 @@
 import { FONT_CSS, LINE_HEIGHT, MARKS, MARK_STROKE, PDF_FONTS } from "./constants"
+import { stampBorderPath, stampLayout, STAMP_BORDER } from "./stamps"
 import { dataUrlToBytes } from "./native"
+import { arrowWings, FILL_OPACITY, lineEnds } from "./shapes"
 import type { Anno, Any, PageInfo, TextAnno } from "./types"
 
 // pdf.js 3.11 (its worker runs on the main thread) and pdf-lib 1.17, loaded as plain scripts.
@@ -158,16 +160,77 @@ export async function buildPdf(bytes: Uint8Array, pages: PageInfo[], annos: Anno
     const vp = pages[a.page].vp1
     const rot = flattened ? 0 : ((page.getRotation().angle % 360) + 360) % 360
     const pt = flattened ? (x: number, y: number) => [x, vp.height - y] : (x: number, y: number) => vp.convertToPdfPoint(x, y)
-    if (a.type === "sig") {
-      const img = images[a.src] || (images[a.src] = await pdf.embedPng(dataUrlToBytes(a.src)))
+    if (a.type === "sig" || a.type === "image") {
+      const jpeg = /^data:image\/jpe?g/i.test(a.src)
+      const img = images[a.src] || (images[a.src] = await (jpeg ? pdf.embedJpg(dataUrlToBytes(a.src)) : pdf.embedPng(dataUrlToBytes(a.src))))
       const [x, y] = pt(a.x, a.y + a.h) // bottom-left corner as seen on screen
       page.drawImage(img, { x, y, width: a.w, height: a.h, rotate: degrees(rot) })
+    } else if (a.type === "shape") {
+      const color = hexToRgb(a.color)
+      const s = a.stroke
+      if (a.kind === "rect") {
+        const [x, y] = pt(a.x + s / 2, a.y + a.h - s / 2)
+        page.drawRectangle({
+          x,
+          y,
+          width: Math.max(0, a.w - s),
+          height: Math.max(0, a.h - s),
+          borderColor: color,
+          borderWidth: s,
+          color: a.fill ? color : undefined,
+          opacity: a.fill ? FILL_OPACITY : undefined,
+          rotate: degrees(rot),
+        })
+      } else if (a.kind === "ellipse") {
+        const [x, y] = pt(a.x + a.w / 2, a.y + a.h / 2)
+        const rx = Math.max(0, a.w / 2 - s / 2)
+        const ry = Math.max(0, a.h / 2 - s / 2)
+        const turned = rot === 90 || rot === 270
+        page.drawEllipse({
+          x,
+          y,
+          xScale: turned ? ry : rx,
+          yScale: turned ? rx : ry,
+          borderColor: color,
+          borderWidth: s,
+          color: a.fill ? color : undefined,
+          opacity: a.fill ? FILL_OPACITY : undefined,
+        })
+      } else {
+        const { start, end } = lineEnds(a.w, a.h, a.from)
+        const at = (q: { x: number; y: number }) => {
+          const [x, y] = pt(a.x + q.x, a.y + q.y)
+          return { x, y }
+        }
+        const opts = (p1: { x: number; y: number }, p2: { x: number; y: number }) => {
+          const o: Any = { start: at(p1), end: at(p2), thickness: s, color }
+          if (LineCapStyle) o.lineCap = LineCapStyle.Round
+          return o
+        }
+        page.drawLine(opts(start, end))
+        if (a.kind === "arrow") for (const w of arrowWings(start, end, s)) page.drawLine(opts(end, w))
+      }
     } else if (a.type === "mark") {
       const [x, y] = pt(a.x, a.y) // top-left; SVG paths draw downward from here
       const opts: Any = { x, y, scale: a.w / 24, borderColor: hexToRgb(a.color), borderWidth: MARK_STROKE, rotate: degrees(rot) }
       if (LineCapStyle) opts.borderLineCap = LineCapStyle.Round
       page.drawSvgPath(MARKS[a.kind], opts)
-    } else {
+    } else if (a.type === "stamp") {
+      const l = stampLayout(a.label, a.date)
+      const k = a.w / l.w
+      const color = hexToRgb(a.color)
+      const [x, y] = pt(a.x, a.y) // top-left; the path draws downward from here
+      page.drawSvgPath(stampBorderPath(l.w, l.h), { x, y, scale: k, borderColor: color, borderWidth: STAMP_BORDER, rotate: degrees(rot) })
+      const font = fonts.HelveticaBold || (fonts.HelveticaBold = await pdf.embedFont(StandardFonts.HelveticaBold))
+      for (const line of [l.label, l.date]) {
+        if (!line) continue
+        const text = fitToFont(line.text, font)
+        const size = line.size * k
+        const tw = font.widthOfTextAtSize(text, size)
+        const [tx, ty] = pt(a.x + (a.w - tw) / 2, a.y + line.baseline * k)
+        page.drawText(text, { x: tx, y: ty, size, font, color, rotate: degrees(rot) })
+      }
+    } else if (a.type === "text") {
       const fontName = PDF_FONTS[a.font][(a.bold ? 1 : 0) + (a.italic ? 2 : 0)]
       const font = fonts[fontName] || (fonts[fontName] = await pdf.embedFont(StandardFonts[fontName]))
       const color = hexToRgb(a.color)

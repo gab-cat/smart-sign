@@ -56,6 +56,7 @@ export async function saveFile(
       data: bytesToB64(bytes),
       name,
       dir,
+      type: type === "image/png" ? "png" : "pdf",
     })
     if (!r) return null
     if (r.error) throw new Error(r.error)
