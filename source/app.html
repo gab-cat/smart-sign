@@ -1,0 +1,2391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; connect-src data: blob:; worker-src blob:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Sign</title>
+<style>
+  :root {
+    --bg: #f3f3f1;
+    --surface: #ffffff;
+    --fg: #1a1a1a;
+    --soft: #8a8a86;
+    --border: #e2e2de;
+    --border-strong: #cdcdc8;
+    --hover: #f5f5f3;
+    --accent: #2457d6;
+    --accent-hover: #1d48b5;
+    --accent-soft: #e9effc;
+    --danger: #c0341d;
+    --radius: 6px;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  svg { flex: none; }
+
+  /* Top bar */
+  .bar {
+    height: 52px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .bar-left { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
+  .app-name { font-weight: 650; font-size: 15px; }
+  .doc-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-right { display: flex; gap: 6px; flex: 1; justify-content: flex-end; align-items: center; }
+  .zoom { display: flex; align-items: center; gap: 4px; }
+  .zoom[hidden] { display: none; }
+  .zoom-label { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+  .divider { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color .12s, border-color .12s, transform .08s, color .12s;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn:active { transform: translateY(1px); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn:disabled { opacity: .4; cursor: default; transform: none; background: var(--surface); }
+  .btn.quiet:disabled { background: transparent; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn.primary:disabled { background: var(--accent); }
+  .btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .btn.quiet { border-color: transparent; background: transparent; }
+  .btn.quiet:hover:not(:disabled) { background: var(--hover); }
+  .btn.icon { width: 34px; padding: 0; font-size: 17px; }
+  .btn.block { width: 100%; }
+  .btn.update { color: var(--accent); border-color: var(--accent); animation: rise .25s ease-out; }
+  .btn.update:hover:not(:disabled) { background: var(--accent-soft); }
+  .spinner {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid currentColor; border-right-color: transparent;
+    animation: spin .7s linear infinite;
+  }
+  .link {
+    border: 0; background: none; padding: 2px 4px; margin: 0 -4px;
+    color: var(--accent); cursor: pointer; border-radius: 4px; font-size: 13px;
+    transition: background-color .12s;
+  }
+  .link:hover { background: var(--accent-soft); }
+  .link.danger { color: var(--danger); }
+  .link.danger:hover { background: #fbecea; }
+  .link[hidden] { display: none; }
+
+  /* Layout */
+  .layout { flex: 1; display: flex; min-height: 0; }
+  .side {
+    width: 300px;
+    flex: none;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+  }
+  .panel { padding: 16px; border-bottom: 1px solid var(--border); animation: rise .3s var(--ease) both; }
+  .panel:nth-child(2) { animation-delay: 40ms; }
+  .panel:nth-child(3) { animation-delay: 80ms; }
+  .panel:nth-child(4) { animation-delay: 120ms; }
+  .panel h2 { font-size: 14px; font-weight: 650; margin: 0 0 10px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .panel-head h2 { margin: 0; }
+  .panel p { margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; }
+  .row + .field, .field + .field { margin-top: 10px; }
+  .row + .field { margin-top: 12px; }
+
+  /* Signature slots */
+  .slot + .slot { margin-top: 14px; }
+  .slot-tile {
+    width: 100%;
+    height: 78px;
+    display: grid;
+    place-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: #fff;
+    cursor: pointer;
+    transition: border-color .12s, background-color .12s;
+  }
+  .slot-tile:hover { border-color: var(--border-strong); background: var(--hover); }
+  .slot.filled .slot-tile:hover { border-color: var(--accent); background: #fff; }
+  .slot-tile.active { border-color: var(--accent); background: var(--accent-soft) !important; }
+  .slot-tile img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+  .slot-tile img[hidden], .slot-empty[hidden] { display: none; }
+  .slot-empty { font-size: 13px; }
+  .slot-actions { display: flex; gap: 14px; margin-top: 6px; padding-left: 2px; }
+  .slot-small { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; }
+  .slot-small .slot-tile { height: 56px; }
+  .slot-small .slot-actions { margin-top: 2px; }
+  .slot-label { font-weight: 600; font-size: 13px; }
+  .slot.drop .slot-tile { border-color: var(--accent); background: var(--accent-soft); }
+
+  /* Details */
+  .detail-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .detail {
+    display: flex; align-items: baseline; gap: 10px;
+    width: 100%; padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    text-align: left; cursor: pointer;
+    transition: border-color .12s, background-color .12s;
+    animation: rise .25s var(--ease) both;
+  }
+  .detail:hover { border-color: var(--border-strong); background: var(--hover); }
+  .detail.active { border-color: var(--accent); background: var(--accent-soft); }
+  .detail-k { font-weight: 600; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail-v { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .detail-edit { display: grid; grid-template-columns: 92px 1fr 26px; gap: 6px; align-items: center; }
+  .detail-edit input, .detail-edit select, .field select, .field input[type=number] {
+    width: 100%; min-width: 0; height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 0 8px;
+  }
+  .detail-edit .date-label { font-weight: 600; padding-left: 9px; }
+  .detail-edit select { grid-column: 2 / 4; }
+  .icon-x {
+    width: 26px; height: 26px; border: 0; border-radius: var(--radius);
+    background: none; cursor: pointer; font-size: 16px; line-height: 1;
+    transition: background-color .12s, color .12s;
+  }
+  .icon-x:hover { background: #fbecea; color: var(--danger); }
+  .detail-empty { font-size: 13px; margin: 0 0 4px; }
+
+  /* Text style */
+  .field { display: flex; align-items: center; gap: 10px; }
+  .field > span { width: 40px; flex: none; }
+  .field select, .field input[type=number] { flex: 1; }
+  .toggles { display: flex; gap: 6px; }
+  .toggle {
+    width: 34px; height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    cursor: pointer;
+    transition: background-color .12s, border-color .12s, color .12s;
+  }
+  .toggle:hover { background: var(--hover); }
+  .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .toggle.b { font-weight: 700; }
+  .toggle.i { font-style: italic; font-family: Georgia, serif; }
+  .toggle.u { text-decoration: underline; }
+  .swatches { display: flex; gap: 8px; align-items: center; }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid var(--surface);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    cursor: pointer; padding: 0;
+    transition: transform .1s;
+  }
+  .swatch:hover { transform: scale(1.08); }
+  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+  .swatch-custom { position: relative; overflow: hidden; background: conic-gradient(#e53935, #fdd835, #43a047, #1e88e5, #8e24aa, #e53935); }
+  .swatch-custom input { position: absolute; inset: -8px; opacity: 0; cursor: pointer; }
+  .note { font-size: 13px; margin: 12px 0 0 !important; }
+  .help { font-size: 13px; }
+  .help p { margin: 0 0 6px; }
+  kbd { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--border-strong); border-radius: 4px; padding: 0 4px; background: var(--hover); }
+
+  /* Viewer */
+  .viewer { flex: 1; overflow: auto; position: relative; }
+  .viewer.placing .page { cursor: crosshair; }
+  .pages { padding: 44px 32px 64px; }
+  .page {
+    position: relative;
+    margin: 0 auto 28px;
+    background: #fff;
+    border: 1px solid var(--border);
+    animation: rise .35s var(--ease) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  .page.loading::before {
+    content: "";
+    position: absolute; inset: 0;
+    background: linear-gradient(90deg, #f2f2f0 0%, #f9f9f8 50%, #f2f2f0 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.3s linear infinite;
+  }
+  .page-num { position: absolute; bottom: -21px; right: 0; font-size: 12px; color: var(--soft); }
+
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; }
+  .empty[hidden] { display: none; }
+  .drop-zone {
+    width: min(460px, 100%);
+    padding: 40px 32px;
+    text-align: center;
+    border: 1px dashed var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    animation: rise .35s var(--ease) both;
+    transition: border-color .15s, background-color .15s;
+  }
+  .drop-zone h1 { font-size: 19px; font-weight: 650; margin: 0 0 6px; }
+  .drop-zone p { margin: 0 0 18px; }
+  body.dragging .drop-zone { border-color: var(--accent); background: var(--accent-soft); }
+  body.dragging .viewer { box-shadow: inset 0 0 0 2px var(--accent); }
+
+  /* Items placed on the page */
+  .anno { position: absolute; touch-action: none; cursor: move; animation: pop .18s var(--ease) both; }
+  .anno:hover { outline: 1px dashed rgba(36, 87, 214, .55); outline-offset: 3px; }
+  .anno.selected { outline: 1px solid var(--accent); outline-offset: 3px; z-index: 2; }
+  .anno.dragging { opacity: .85; }
+  .anno.dragging .anno-bar { display: none !important; }
+  .anno.flash { animation: flash 1.4s ease-out both; }
+  .anno-sig img, .anno-mark svg { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+  .anno-text {
+    display: block;
+    white-space: pre;
+    outline: none;
+    min-width: 6px;
+    cursor: move;
+    user-select: none;
+    -webkit-user-select: none;
+    caret-color: var(--accent);
+  }
+  .anno.editing .anno-text { cursor: text; user-select: text; -webkit-user-select: text; }
+  .anno-text:empty::before { content: "Type here"; color: #9b9b97; font-style: normal; font-weight: 400; text-decoration: none; }
+  .anno-bar {
+    position: absolute; left: -4px; bottom: calc(100% + 9px);
+    display: none; gap: 4px;
+    font: 12px/1 system-ui, -apple-system, sans-serif; color: var(--fg);
+    font-weight: 400; font-style: normal; text-decoration: none;
+    white-space: nowrap;
+    animation: rise .15s var(--ease) both;
+  }
+  .anno.selected .anno-bar { display: flex; }
+  .anno-bar button {
+    height: 26px; padding: 0 9px;
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    background: var(--surface); cursor: pointer;
+    transition: background-color .12s, color .12s, border-color .12s;
+  }
+  .anno-bar button:hover { background: var(--hover); }
+  .anno-bar button.del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .anno-resize {
+    position: absolute; right: -8px; bottom: -8px;
+    width: 11px; height: 11px;
+    background: #fff; border: 1.5px solid var(--accent); border-radius: 2px;
+    cursor: nwse-resize; display: none;
+  }
+  .anno.selected .anno-resize { display: block; }
+
+  .ghost { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; opacity: .55; transform: translate(-50%, -50%); }
+  .ghost.ghost-text { transform: translate(0, -50%); white-space: pre; }
+  .ghost[hidden] { display: none; }
+  .ghost img, .ghost svg { display: block; }
+
+  /* Floating hint and toast */
+  .mode-hint, .toast {
+    position: fixed; left: 50%; z-index: 30;
+    transform: translateX(-50%);
+    background: var(--fg); color: #fff;
+    border-radius: var(--radius);
+    padding: 8px 14px;
+    font-size: 13px;
+    pointer-events: none;
+    max-width: calc(100vw - 48px);
+  }
+  .mode-hint { top: 64px; animation: drop .2s var(--ease) both; }
+  .mode-hint[hidden] { display: none; }
+  .toast {
+    bottom: 24px; opacity: 0; transform: translate(-50%, 8px);
+    transition: opacity .2s, transform .2s var(--ease);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .toast.error { background: var(--danger); }
+  .toast-action {
+    border: 1px solid rgba(255, 255, 255, .45); background: none; color: #fff;
+    border-radius: 4px; padding: 3px 9px; cursor: pointer; font-size: 13px;
+    transition: background-color .12s;
+  }
+  .toast-action:hover { background: rgba(255, 255, 255, .14); }
+
+  /* Draw dialog */
+  .dialog {
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 20px;
+    background: var(--surface);
+    color: var(--fg);
+    width: 604px;
+  }
+  .dialog[open] { animation: rise .2s var(--ease) both; }
+  .dialog::backdrop { background: rgba(20, 20, 18, .35); }
+  .dialog h2 { font-size: 16px; font-weight: 650; margin: 0 0 4px; }
+  .dialog p { margin: 0 0 14px; }
+  .pad { position: relative; border: 1px solid var(--border-strong); border-radius: var(--radius); background: #fff; }
+  .pad canvas { display: block; width: 562px; height: 200px; cursor: crosshair; touch-action: none; }
+  .pad::after {
+    content: ""; position: absolute; left: 28px; right: 28px; bottom: 52px;
+    border-bottom: 1px dashed var(--border-strong); pointer-events: none;
+  }
+  .dialog-foot { display: flex; gap: 8px; margin-top: 16px; }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes drop { from { opacity: 0; transform: translate(-50%, -6px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.96); } }
+  @keyframes flash {
+    0%, 55% { outline: 2px solid var(--accent); outline-offset: 3px; background: rgba(36, 87, 214, .10); }
+    100% { outline: 2px solid transparent; outline-offset: 3px; background: transparent; }
+  }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-left">
+    <span class="app-name">Smart Sign</span>
+    <span id="docName" class="doc-name"></span>
+  </div>
+  <div id="zoomGroup" class="zoom" hidden>
+    <button id="zoomOut" class="btn quiet icon" aria-label="Zoom out" title="Zoom out (⌘−)">&minus;</button>
+    <span id="zoomLabel" class="zoom-label">100%</span>
+    <button id="zoomIn" class="btn quiet icon" aria-label="Zoom in" title="Zoom in (⌘+)">+</button>
+  </div>
+  <div class="bar-right">
+    <button id="undoBtn" class="btn quiet icon" aria-label="Undo" title="Undo (⌘Z)" disabled>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+    </button>
+    <button id="redoBtn" class="btn quiet icon" aria-label="Redo" title="Redo (⇧⌘Z)" disabled>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+    </button>
+    <span class="divider"></span>
+    <button id="updateBtn" class="btn update" hidden>Restart to update</button>
+    <button id="openBtn" class="btn">Open</button>
+    <button id="saveBtn" class="btn primary" disabled>Save signed PDF</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <section class="panel" id="sigPanel">
+      <h2>Signature</h2>
+      <div class="slot" data-slot="signature">
+        <button class="slot-tile" data-act="place" data-mode="sig:signature" title="Place your signature">
+          <img alt="Your signature" hidden>
+          <span class="slot-empty">Draw or import your signature</span>
+        </button>
+        <div class="slot-actions">
+          <button class="link" data-act="draw">Draw</button>
+          <button class="link" data-act="import">Import PNG</button>
+          <button class="link danger" data-act="remove" hidden>Remove</button>
+        </div>
+      </div>
+      <div class="slot slot-small" data-slot="initials">
+        <button class="slot-tile" data-act="place" data-mode="sig:initials" title="Place your initials">
+          <img alt="Your initials" hidden>
+          <span class="slot-empty">Add</span>
+        </button>
+        <div>
+          <div class="slot-label">Initials</div>
+          <div class="slot-actions">
+            <button class="link" data-act="draw">Draw</button>
+            <button class="link" data-act="import">Import PNG</button>
+            <button class="link danger" data-act="remove" hidden>Remove</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="detailsPanel">
+      <div class="panel-head">
+        <h2>My details</h2>
+        <button class="link" id="detailsEdit">Edit</button>
+      </div>
+      <div id="detailList" class="detail-list"></div>
+      <button id="autofillBtn" class="btn block" title="Finds labels like Name:, Date: and Signature: and fills them in">Fill in this document</button>
+      <p class="note" id="autofillNote" hidden></p>
+    </section>
+
+    <section class="panel">
+      <h2>Text and marks</h2>
+      <div class="row">
+        <button id="textAdd" class="btn" data-mode="text" style="flex:1">Add text</button>
+        <button id="checkAdd" class="btn icon" data-mode="mark:check" aria-label="Add checkmark" title="Checkmark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 L9.5 18 L20 6"/></svg>
+        </button>
+        <button id="crossAdd" class="btn icon" data-mode="mark:cross" aria-label="Add cross" title="Cross">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6 L18 18 M18 6 L6 18"/></svg>
+        </button>
+      </div>
+      <label class="field">
+        <span>Font</span>
+        <select id="fFont">
+          <option value="helvetica">Helvetica</option>
+          <option value="times">Times</option>
+          <option value="courier">Courier</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Size</span>
+        <input id="fSize" type="number" min="5" max="96" step="1" value="12">
+      </label>
+      <div class="field">
+        <span>Style</span>
+        <div class="toggles">
+          <button class="toggle b" id="fBold" aria-pressed="false" title="Bold (⌘B)">B</button>
+          <button class="toggle i" id="fItalic" aria-pressed="false" title="Italic (⌘I)">I</button>
+          <button class="toggle u" id="fUnderline" aria-pressed="false" title="Underline (⌘U)">U</button>
+        </div>
+      </div>
+      <div class="field">
+        <span>Color</span>
+        <div class="swatches">
+          <button class="swatch" data-color="#111111" style="background:#111111" aria-label="Black" aria-pressed="true"></button>
+          <button class="swatch" data-color="#1f3fbf" style="background:#1f3fbf" aria-label="Blue" aria-pressed="false"></button>
+          <button class="swatch" data-color="#b3261e" style="background:#b3261e" aria-label="Red" aria-pressed="false"></button>
+          <label class="swatch swatch-custom" title="Other color" id="customSwatch">
+            <input type="color" id="fColor" value="#111111" aria-label="Other color">
+          </label>
+        </div>
+      </div>
+      <p class="note" id="styleNote">Style applies to new text.</p>
+    </section>
+
+    <section class="panel help">
+      <p>Double-click a page to type anywhere.</p>
+      <p><kbd>⌘Z</kbd> undo, <kbd>⌘D</kbd> duplicate, <kbd>Delete</kbd> remove.</p>
+      <p>Arrow keys nudge the selected item.</p>
+    </section>
+  </aside>
+
+  <main id="viewer" class="viewer">
+    <div id="empty" class="empty">
+      <div class="drop-zone">
+        <h1>Open a PDF to sign</h1>
+        <p>Drop a PDF or an image here, or choose one. Nothing leaves this computer.</p>
+        <button id="emptyOpen" class="btn primary">Choose file</button>
+      </div>
+    </div>
+    <div id="pages" class="pages"></div>
+  </main>
+</div>
+
+<dialog id="drawDialog" class="dialog">
+  <form method="dialog">
+    <h2 id="drawTitle">Draw your signature</h2>
+    <p>Draw with your trackpad or mouse.</p>
+    <div class="pad"><canvas id="drawCanvas" width="1124" height="400"></canvas></div>
+    <div class="dialog-foot">
+      <button type="button" id="drawClear" class="btn quiet">Clear</button>
+      <span style="flex:1"></span>
+      <button value="cancel" class="btn">Cancel</button>
+      <button type="button" id="drawSave" class="btn primary" disabled>Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="modeHint" class="mode-hint" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="ghost" class="ghost" hidden></div>
+<input type="file" id="fileInput" accept="application/pdf,.pdf,image/png,image/jpeg" hidden>
+<input type="file" id="sigInput" accept="image/png,image/jpeg,image/webp" hidden>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/pdf.worker.min.js"></script>
+<script src="vendor/pdf-lib.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const { PDFDocument, StandardFonts, rgb, degrees, LineCapStyle } = PDFLib;
+  const $ = (id) => document.getElementById(id);
+
+  // In the Mac app, the page talks to Swift through this handler. In a plain browser it falls back to web APIs.
+  const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sign;
+  const isNative = !!bridge;
+  const callNative = (cmd, args) => bridge.postMessage(Object.assign({ cmd }, args || {}));
+
+  const LINE_HEIGHT = 1.2;
+  const FONT_CSS = {
+    helvetica: 'Helvetica, Arial, sans-serif',
+    times: '"Times New Roman", Times, serif',
+    courier: '"Courier New", Courier, monospace',
+  };
+  // index: bold ? 1 : 0  +  italic ? 2 : 0
+  const PDF_FONTS = {
+    helvetica: ['Helvetica', 'HelveticaBold', 'HelveticaOblique', 'HelveticaBoldOblique'],
+    times: ['TimesRoman', 'TimesRomanBold', 'TimesRomanItalic', 'TimesRomanBoldItalic'],
+    courier: ['Courier', 'CourierBold', 'CourierOblique', 'CourierBoldOblique'],
+  };
+  const MARKS = {
+    check: 'M4 12.5 L9.5 18 L20 6',
+    cross: 'M6 6 L18 18 M18 6 L6 18',
+  };
+  const MARK_STROKE = 2.6; // in the 24-unit mark box
+  const SLOT_LABEL = { signature: 'signature', initials: 'initials' };
+  const DEFAULT_DETAILS = ['Name', 'Email', 'Phone', 'Address', 'Company'].map((key) => ({ key, value: '' }));
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const DATE_FORMATS = {
+    long: (d) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+    dayMonth: (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }),
+    us: (d) => `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}/${d.getFullYear()}`,
+    eu: (d) => `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`,
+    iso: (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+  };
+
+  // ---------- Storage (a JSON file in Application Support in the app, localStorage in a browser) ----------
+  const store = {
+    data: (isNative && window.__signStore) || {},
+    get(key, fallback) {
+      if (isNative) return this.data[key] != null ? this.data[key] : fallback;
+      try {
+        const v = JSON.parse(localStorage.getItem('sign.' + key));
+        return v == null ? fallback : v;
+      } catch { return fallback; }
+    },
+    set(key, value) {
+      if (isNative) {
+        this.data[key] = value;
+        callNative('set', { key, value: value == null ? null : value }).catch(() => {});
+        return true;
+      }
+      try {
+        if (value == null) localStorage.removeItem('sign.' + key);
+        else localStorage.setItem('sign.' + key, JSON.stringify(value));
+        return true;
+      } catch { return false; }
+    },
+  };
+
+  // ---------- State ----------
+  const state = {
+    doc: null, bytes: null, name: '', path: '', dir: '',
+    pages: [],        // { page, vp1, el, canvas, renderedScale }
+    scale: 1,
+    annos: [],        // positions in PDF points, top-left origin (pdf.js viewport at scale 1)
+    selected: null,
+    mode: null,
+    dirty: false,
+    sigs: { signature: store.get('signature', null), initials: store.get('initials', null) },
+    details: store.get('details', DEFAULT_DETAILS),
+    dateFormat: store.get('dateFormat', 'long'),
+    style: Object.assign(
+      { font: 'helvetica', size: 12, bold: false, italic: false, underline: false, color: '#111111' },
+      store.get('style', {})
+    ),
+  };
+  if (!isNative && !state.sigs.signature) {
+    try { state.sigs.signature = JSON.parse(localStorage.getItem('sign.signature.v1')); } catch {}
+  }
+  let nextId = 1;
+  const formatDate = (d = new Date()) => (DATE_FORMATS[state.dateFormat] || DATE_FORMATS.long)(d);
+
+  // ---------- Small helpers ----------
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function isEditable(el) { return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)); }
+  function commitEditing() {
+    const a = document.activeElement;
+    if (a && a.classList && a.classList.contains('anno-text')) a.blur();
+  }
+  function bytesToB64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function dataUrlToBytes(url) { return b64ToBytes(url.split(',')[1]); }
+  function setBusy(btn, on, label) {
+    if (on) {
+      btn.dataset.label = btn.textContent;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner" aria-hidden="true"></span>${label}`;
+    } else {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.label;
+    }
+  }
+
+  let toastTimer;
+  function toast(msg, kind, action) {
+    const t = $('toast');
+    const hide = () => { t.className = 'toast' + (kind === 'error' ? ' error' : ''); };
+    t.replaceChildren(document.createTextNode(msg));
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-action';
+      b.textContent = action.label;
+      b.onclick = () => { action.run(); hide(); };
+      t.append(b);
+    }
+    t.className = 'toast show' + (kind === 'error' ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hide, action ? 7000 : kind === 'error' ? 5000 : 2600);
+  }
+
+  function setDirty(v) {
+    if (state.dirty === v) return;
+    state.dirty = v;
+    if (isNative) callNative('dirty', { value: v }).catch(() => {});
+  }
+  const markDirty = () => setDirty(true);
+  function confirmDiscard() {
+    return !state.dirty || confirm('Discard the changes to this document? You haven’t saved a signed copy yet.');
+  }
+
+  // ---------- Undo and redo ----------
+  const history = { undo: [], redo: [], lastKey: null, lastTime: 0 };
+  function snapshot() {
+    return state.annos.map((a) => {
+      const o = {};
+      for (const k in a) if (k !== 'el' && k[0] !== '_') o[k] = a[k];
+      return o;
+    });
+  }
+  function pushUndo(snap) {
+    history.undo.push(snap);
+    if (history.undo.length > 200) history.undo.shift();
+    history.redo = [];
+    updateHistoryButtons();
+  }
+  // Call before a change. Changes with the same key in quick succession share one undo step.
+  function checkpoint(key) {
+    const now = Date.now();
+    if (key && key === history.lastKey && now - history.lastTime < 1200) { history.lastTime = now; return; }
+    history.lastKey = key || null;
+    history.lastTime = now;
+    pushUndo(snapshot());
+  }
+  function restore(snap) {
+    for (const a of state.annos) if (a.el) a.el.remove();
+    state.annos = snap.map((o) => Object.assign({}, o, { fresh: false }));
+    state.annos.forEach(mountAnno);
+    state.selected = null;
+    reflectStyle();
+    updateHistoryButtons();
+    markDirty();
+  }
+  function undo() {
+    commitEditing();
+    if (!history.undo.length) return;
+    history.redo.push(snapshot());
+    const redo = history.redo;
+    restore(history.undo.pop());
+    history.redo = redo;
+    history.lastKey = null;
+    updateHistoryButtons();
+  }
+  function redo() {
+    commitEditing();
+    if (!history.redo.length) return;
+    history.undo.push(snapshot());
+    const redoStack = history.redo;
+    const snap = redoStack.pop();
+    restore(snap);
+    history.redo = redoStack;
+    history.lastKey = null;
+    updateHistoryButtons();
+  }
+  function updateHistoryButtons() {
+    $('undoBtn').disabled = !history.undo.length;
+    $('redoBtn').disabled = !history.redo.length;
+  }
+  $('undoBtn').onclick = () => undo();
+  $('redoBtn').onclick = () => redo();
+
+  // ---------- Opening files ----------
+  $('openBtn').onclick = () => openDialog();
+  $('updateBtn').onclick = async () => {
+    const btn = $('updateBtn');
+    setBusy(btn, true, 'Restarting');
+    // The app asks about unsaved changes first. If it is still running afterwards, nothing happened.
+    try { await callNative('installUpdate'); } catch {}
+    setBusy(btn, false);
+  };
+  $('emptyOpen').onclick = () => openDialog();
+  $('fileInput').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) openFile(f, '');
+  };
+
+  async function openDialog() {
+    if (!confirmDiscard()) return;
+    if (!isNative) { $('fileInput').click(); return; }
+    try {
+      const r = await callNative('open');
+      if (r) await openBytes(b64ToBytes(r.data), r.name, r.path);
+    } catch (err) {
+      console.error(err);
+      toast('Could not open this file.', 'error');
+    }
+  }
+
+  async function openFile(file, path) {
+    const ok = /\.(pdf|png|jpe?g)$/i.test(file.name) || /^(application\/pdf|image\/(png|jpeg))$/.test(file.type);
+    if (!ok) { toast('Choose a PDF, PNG or JPG file.', 'error'); return; }
+    await openBytes(new Uint8Array(await file.arrayBuffer()), file.name, path);
+  }
+
+  async function openBytes(bytes, name, path) {
+    try {
+      if (/\.(png|jpe?g)$/i.test(name)) {
+        bytes = await imageToPdf(bytes, /\.png$/i.test(name));
+        name = name.replace(/\.[^.]+$/, '') + '.pdf';
+        path = '';
+      }
+      await loadPdf(bytes, name, path || '');
+    } catch (err) {
+      console.error(err);
+      toast('Could not open this file.', 'error');
+    }
+  }
+
+  async function imageToPdf(bytes, isPng) {
+    const pdf = await PDFDocument.create();
+    const img = isPng ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+    // Treat the image as 96 dpi, and keep pages no wider than US Letter.
+    let w = img.width * 0.75, h = img.height * 0.75;
+    if (w > 612) { h = h * 612 / w; w = 612; }
+    const page = pdf.addPage([w, h]);
+    page.drawImage(img, { x: 0, y: 0, width: w, height: h });
+    return pdf.save();
+  }
+
+  async function loadPdf(bytes, name, path) {
+    let doc;
+    try {
+      // pdf.js may detach the buffer it gets, so hand it a copy.
+      doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    } catch (err) {
+      console.error(err);
+      toast(err && err.name === 'PasswordException'
+        ? 'This PDF needs a password to open. Remove the password, then open it again.'
+        : 'Could not read this PDF.', 'error');
+      return;
+    }
+    if (state.doc) state.doc.destroy();
+    io.disconnect();
+    visible.clear();
+
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      pages.push({ page, vp1: page.getViewport({ scale: 1 }), el: null, canvas: null, renderedScale: 0 });
+    }
+    Object.assign(state, {
+      doc, bytes, name, path,
+      dir: path ? path.replace(/\/[^/]*$/, '') : state.dir,
+      pages, annos: [], selected: null,
+    });
+    history.undo = []; history.redo = []; history.lastKey = null;
+    updateHistoryButtons();
+    setDirty(false);
+    setMode(null);
+    if (isNative) callNative('doc', { name, path }).catch(() => {});
+
+    $('docName').textContent = name;
+    $('empty').hidden = true;
+    $('zoomGroup').hidden = false;
+    $('saveBtn').disabled = false;
+    reflectStyle();
+
+    state.scale = fitScale();
+    buildPages();
+    $('viewer').scrollTop = 0;
+  }
+
+  function fitScale() {
+    const avail = $('viewer').clientWidth - 64;
+    const maxW = Math.max(...state.pages.map((p) => p.vp1.width));
+    return clamp(avail / maxW, 0.4, 1.75);
+  }
+
+  // ---------- Page rendering (lazy, only near the viewport) ----------
+  const visible = new Set();
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const i = +e.target.dataset.index;
+      if (e.isIntersecting) visible.add(i);
+      else { visible.delete(i); unrenderPage(i); }
+    }
+    pump();
+  }, { root: $('viewer'), rootMargin: '1200px 0px' });
+
+  function buildPages() {
+    const wrap = $('pages');
+    wrap.innerHTML = '';
+    state.pages.forEach((p, i) => {
+      const el = document.createElement('div');
+      el.className = 'page loading';
+      el.dataset.index = i;
+      el.style.setProperty('--i', Math.min(i, 5));
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 0;
+      const num = document.createElement('span');
+      num.className = 'page-num';
+      num.textContent = `${i + 1} / ${state.pages.length}`;
+      el.append(canvas, num);
+      wrap.append(el);
+      Object.assign(p, { el, canvas, renderedScale: 0 });
+      io.observe(el);
+    });
+    layoutPages();
+  }
+
+  function layoutPages() {
+    for (const p of state.pages) {
+      p.el.style.width = p.vp1.width * state.scale + 'px';
+      p.el.style.height = p.vp1.height * state.scale + 'px';
+    }
+    state.annos.forEach(positionAnno);
+    $('zoomLabel').textContent = Math.round(state.scale * 100) + '%';
+  }
+
+  let pumping = false;
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (;;) {
+        const next = [...visible].sort((a, b) => a - b)
+          .find((i) => state.pages[i] && state.pages[i].renderedScale !== state.scale);
+        if (next === undefined) break;
+        await renderPage(next);
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+
+  async function renderPage(i) {
+    const p = state.pages[i];
+    const scale = state.scale;
+    const doc = state.doc;
+    const vp = p.page.getViewport({ scale });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(vp.width * dpr);
+    canvas.height = Math.floor(vp.height * dpr);
+    try {
+      await p.page.render({
+        canvasContext: canvas.getContext('2d'),
+        viewport: vp,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+      }).promise;
+    } catch (err) {
+      console.error(err);
+    }
+    if (doc !== state.doc) return;
+    p.canvas.replaceWith(canvas);
+    p.canvas = canvas;
+    p.renderedScale = scale;
+    p.el.classList.remove('loading');
+  }
+
+  function unrenderPage(i) {
+    const p = state.pages[i];
+    if (!p || !p.renderedScale) return;
+    p.canvas.width = p.canvas.height = 0;
+    p.renderedScale = 0;
+    p.el.classList.add('loading');
+  }
+
+  // ---------- Zoom ----------
+  function setScale(s) {
+    if (!state.doc) return;
+    const viewer = $('viewer');
+    const ratio = viewer.scrollTop / Math.max(1, viewer.scrollHeight);
+    state.scale = clamp(s, 0.4, 3);
+    layoutPages();
+    viewer.scrollTop = ratio * viewer.scrollHeight;
+    if (state.mode) buildGhost(state.mode);
+    pump();
+  }
+  $('zoomIn').onclick = () => setScale(state.scale * 1.2);
+  $('zoomOut').onclick = () => setScale(state.scale / 1.2);
+
+  // ---------- Signature and initials ----------
+  let importSlot = 'signature';
+
+  function refreshSlots() {
+    document.querySelectorAll('.slot').forEach((slotEl) => {
+      const sig = state.sigs[slotEl.dataset.slot];
+      const img = slotEl.querySelector('img');
+      img.hidden = !sig;
+      if (sig) img.src = sig.src;
+      slotEl.querySelector('.slot-empty').hidden = !!sig;
+      slotEl.querySelector('[data-act=remove]').hidden = !sig;
+      slotEl.classList.toggle('filled', !!sig);
+    });
+  }
+
+  document.querySelectorAll('.slot').forEach((slotEl) => {
+    const key = slotEl.dataset.slot;
+    slotEl.querySelector('[data-act=place]').onclick = () => {
+      if (!state.sigs[key]) { openDraw(key); return; }
+      if (!state.doc) { toast('Open a PDF first.'); return; }
+      toggleMode({ id: 'sig:' + key, type: 'sig', slot: key });
+    };
+    slotEl.querySelector('[data-act=draw]').onclick = () => openDraw(key);
+    slotEl.querySelector('[data-act=import]').onclick = () => { importSlot = key; $('sigInput').click(); };
+    slotEl.querySelector('[data-act=remove]').onclick = () => {
+      if (!confirm(`Remove your saved ${SLOT_LABEL[key]}? Copies already placed on the document stay.`)) return;
+      state.sigs[key] = null;
+      store.set(key, null);
+      refreshSlots();
+      if (state.mode && state.mode.slot === key) setMode(null);
+      toast(key === 'signature' ? 'Signature removed.' : 'Initials removed.');
+    };
+  });
+
+  $('sigInput').onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) await setSlotFromFile(importSlot, f);
+  };
+
+  async function setSlotFromFile(key, file) {
+    if (!/^image\//.test(file.type) && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+      toast('Choose a PNG image.', 'error');
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = url;
+      });
+      URL.revokeObjectURL(url);
+      setSlot(key, cleanSignature(img, img.naturalWidth, img.naturalHeight));
+    } catch (err) {
+      console.error(err);
+      toast('Could not read that image.', 'error');
+    }
+  }
+
+  function setSlot(key, sig) {
+    if (!sig) { toast('That image looks empty.', 'error'); return; }
+    state.sigs[key] = sig;
+    const saved = store.set(key, sig);
+    refreshSlots();
+    if (!saved) toast('Too large to keep for next time, but you can use it now.', 'error');
+    else toast(key === 'signature' ? 'Signature saved.' : 'Initials saved.');
+  }
+
+  // Makes a white background transparent (only for images with no transparency),
+  // trims empty margins and caps the size.
+  function cleanSignature(source, width, height) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(source, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    const d = data.data;
+    let hasAlpha = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { hasAlpha = true; break; }
+    if (!hasAlpha) {
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (lum >= 235) d[i + 3] = 0;
+        else if (lum > 175) d[i + 3] = Math.round(255 * (235 - lum) / 60);
+      }
+      ctx.putImageData(data, 0, 0);
+    }
+    let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        if (d[(y * c.width + x) * 4 + 3] > 12) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return null;
+    const pad = 2;
+    minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+    maxX = Math.min(c.width - 1, maxX + pad); maxY = Math.min(c.height - 1, maxY + pad);
+    const w = maxX - minX + 1, h = maxY - minY + 1;
+    const k = Math.min(1, 1200 / w, 600 / h);
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(w * k));
+    out.height = Math.max(1, Math.round(h * k));
+    const octx = out.getContext('2d');
+    octx.imageSmoothingQuality = 'high';
+    octx.drawImage(c, minX, minY, w, h, 0, 0, out.width, out.height);
+    return { src: out.toDataURL('image/png'), w: out.width, h: out.height };
+  }
+
+  // ---------- Draw pad ----------
+  const pad = $('drawCanvas');
+  const pctx = pad.getContext('2d');
+  let drawSlot = 'signature';
+  let padInk = false;
+  let stroke = null;
+
+  function openDraw(key) {
+    drawSlot = key;
+    $('drawTitle').textContent = key === 'initials' ? 'Draw your initials' : 'Draw your signature';
+    clearPad();
+    $('drawDialog').showModal();
+  }
+  function clearPad() {
+    pctx.clearRect(0, 0, pad.width, pad.height);
+    padInk = false;
+    $('drawSave').disabled = true;
+  }
+  function padPoint(e) {
+    const r = pad.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * pad.width / r.width, y: (e.clientY - r.top) * pad.height / r.height, t: e.timeStamp };
+  }
+  pad.addEventListener('pointerdown', (e) => {
+    pad.setPointerCapture(e.pointerId);
+    const p = padPoint(e);
+    stroke = { last: p, width: 5 };
+    pctx.fillStyle = '#17224f';
+    pctx.beginPath();
+    pctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+    pctx.fill();
+    padInk = true;
+    $('drawSave').disabled = false;
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (!stroke) return;
+    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of events.length ? events : [e]) {
+      const p = padPoint(ev);
+      const last = stroke.last;
+      const dist = Math.hypot(p.x - last.x, p.y - last.y);
+      if (dist < 1) continue;
+      const speed = dist / Math.max(1, p.t - last.t);
+      const target = clamp(7 - speed * 1.6, 2.4, 7);
+      stroke.width = stroke.width * 0.75 + target * 0.25;
+      pctx.strokeStyle = '#17224f';
+      pctx.lineCap = 'round';
+      pctx.lineJoin = 'round';
+      pctx.lineWidth = stroke.width;
+      pctx.beginPath();
+      pctx.moveTo(last.x, last.y);
+      pctx.lineTo(p.x, p.y);
+      pctx.stroke();
+      stroke.last = p;
+    }
+  });
+  const endStroke = () => { stroke = null; };
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
+  $('drawClear').onclick = clearPad;
+  $('drawSave').onclick = () => {
+    if (!padInk) return;
+    setSlot(drawSlot, cleanSignature(pad, pad.width, pad.height));
+    $('drawDialog').close();
+  };
+
+  // ---------- My details ----------
+  let editingDetails = false;
+
+  function saveDetails() { store.set('details', state.details); }
+
+  function renderDetails() {
+    const list = $('detailList');
+    list.replaceChildren();
+    $('detailsEdit').textContent = editingDetails ? 'Done' : 'Edit';
+    if (editingDetails) {
+      state.details.forEach((d, i) => {
+        const row = document.createElement('div');
+        row.className = 'detail-edit';
+        const k = document.createElement('input');
+        k.value = d.key;
+        k.placeholder = 'Label';
+        k.setAttribute('aria-label', 'Label');
+        k.oninput = () => { d.key = k.value; saveDetails(); };
+        const v = document.createElement('input');
+        v.value = d.value;
+        v.placeholder = d.key ? `Your ${d.key.toLowerCase()}` : 'Value';
+        v.setAttribute('aria-label', `${d.key || 'Detail'} value`);
+        v.oninput = () => { d.value = v.value; saveDetails(); };
+        const x = document.createElement('button');
+        x.className = 'icon-x';
+        x.textContent = '×';
+        x.title = 'Remove';
+        x.setAttribute('aria-label', `Remove ${d.key || 'detail'}`);
+        x.onclick = () => { state.details.splice(i, 1); saveDetails(); renderDetails(); };
+        row.append(k, v, x);
+        list.append(row);
+      });
+      const dateRow = document.createElement('div');
+      dateRow.className = 'detail-edit';
+      const lbl = document.createElement('span');
+      lbl.className = 'date-label';
+      lbl.textContent = 'Date';
+      const sel = document.createElement('select');
+      sel.setAttribute('aria-label', 'Date format');
+      const today = new Date();
+      for (const [key, fmt] of Object.entries(DATE_FORMATS)) {
+        const o = document.createElement('option');
+        o.value = key;
+        o.textContent = fmt(today);
+        sel.append(o);
+      }
+      sel.value = state.dateFormat;
+      sel.onchange = () => { state.dateFormat = sel.value; store.set('dateFormat', sel.value); };
+      dateRow.append(lbl, sel);
+      list.append(dateRow);
+      const add = document.createElement('button');
+      add.className = 'link';
+      add.style.alignSelf = 'flex-start';
+      add.style.marginTop = '4px';
+      add.textContent = 'Add detail';
+      add.onclick = () => {
+        state.details.push({ key: '', value: '' });
+        saveDetails();
+        renderDetails();
+        const inputs = list.querySelectorAll('.detail-edit input');
+        inputs[inputs.length - 2].focus();
+      };
+      list.append(add);
+      return;
+    }
+    const filled = state.details.map((d, i) => ({ d, i })).filter(({ d }) => d.key.trim() && d.value.trim());
+    if (!filled.length) {
+      const p = document.createElement('p');
+      p.className = 'detail-empty';
+      p.textContent = 'Add your name and other details once. Then place them with one click.';
+      list.append(p);
+    }
+    filled.forEach(({ d, i }, n) => list.append(detailButton(d.key.trim(), () => d.value.trim(), 'detail:' + i, n)));
+    list.append(detailButton('Date', () => formatDate(), 'detail:date', filled.length));
+  }
+
+  function detailButton(key, getValue, modeId, n) {
+    const b = document.createElement('button');
+    b.className = 'detail';
+    b.dataset.mode = modeId;
+    b.title = `Place ${key.toLowerCase()} on the page`;
+    b.style.animationDelay = Math.min(n, 6) * 30 + 'ms';
+    const k = document.createElement('span');
+    k.className = 'detail-k';
+    k.textContent = key;
+    const v = document.createElement('span');
+    v.className = 'detail-v';
+    v.textContent = getValue();
+    b.append(k, v);
+    b.onclick = () => {
+      if (!state.doc) { toast('Open a PDF first.'); return; }
+      toggleMode({ id: modeId, type: 'text', text: getValue(), label: key.toLowerCase() });
+    };
+    if (state.mode && state.mode.id === modeId) b.classList.add('active');
+    return b;
+  }
+
+  $('detailsEdit').onclick = () => {
+    if (editingDetails) {
+      state.details = state.details
+        .map((d) => ({ key: d.key.trim(), value: d.value.trim() }))
+        .filter((d) => d.key || d.value);
+      saveDetails();
+    }
+    editingDetails = !editingDetails;
+    renderDetails();
+  };
+  $('autofillBtn').onclick = () => autofill();
+
+  // ---------- Autofill ----------
+  // Reads the PDF's text as lines, finds labels that ask for the signer's details
+  // (with Apple Intelligence when this Mac has it, plus simple label rules) and places the values.
+  let aiState = 'none';
+  async function checkAi() {
+    if (!isNative) return;
+    try { aiState = (await callNative('aiStatus')) || 'none'; } catch { aiState = 'none'; }
+    const note = $('autofillNote');
+    if (aiState === 'available') {
+      note.textContent = 'Uses Apple Intelligence on this Mac. Nothing leaves it.';
+      note.hidden = false;
+    } else if (aiState === 'appleIntelligenceNotEnabled') {
+      note.textContent = 'Turn on Apple Intelligence in System Settings to fill in more kinds of forms.';
+      note.hidden = false;
+    }
+  }
+
+  const QUALIFIERS = /^(?:full|print|printed|your|legal|signer'?s?|signatory|signing|signature|today'?s|current)$/;
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function textWidth(str, size, s) {
+    measureCtx.font = s
+      ? `${s.italic ? 'italic ' : ''}${s.bold ? 700 : 400} ${size}px ${FONT_CSS[s.font]}`
+      : `${size}px Helvetica, Arial, sans-serif`;
+    return measureCtx.measureText(str).width;
+  }
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function labelPattern(key) { return key.trim().split(/\s+/).map(escapeRe).join('\\s+'); }
+
+  function detailFor(kind) {
+    const k = kind.toLowerCase();
+    if (k === 'date') return formatDate();
+    const exact = state.details.find((d) => d.value.trim() && d.key.trim().toLowerCase() === k);
+    if (exact) return exact.value.trim();
+    if (k === 'name') {
+      const d = state.details.find((x) => x.value.trim() && /\bname\b/i.test(x.key) && !/company|business|org/i.test(x.key));
+      return d ? d.value.trim() : '';
+    }
+    return '';
+  }
+
+  // The kinds of fields we can fill with what's saved.
+  function fillKinds() {
+    const kinds = [];
+    const name = detailFor('name');
+    if (name) kinds.push('name');
+    if (state.sigs.signature) kinds.push('signature');
+    if (name || state.sigs.signature) kinds.push('signatureOverName');
+    if (state.sigs.initials) kinds.push('initials');
+    kinds.push('date');
+    for (const d of state.details) {
+      const k = d.key.trim();
+      if (k && d.value.trim() && !kinds.some((x) => x.toLowerCase() === k.toLowerCase())) kinds.push(k);
+    }
+    return kinds;
+  }
+
+  // Groups the PDF's text into lines with positions (PDF points, top-left origin).
+  async function collectLines() {
+    const lines = [];
+    for (let i = 0; i < state.pages.length; i++) {
+      const p = state.pages[i];
+      const content = await p.page.getTextContent();
+      const items = [];
+      for (const item of content.items) {
+        if (!item.str || !item.str.trim()) continue;
+        const tx = pdfjsLib.Util.transform(p.vp1.transform, item.transform);
+        const fs = Math.hypot(tx[2], tx[3]);
+        // Only text that reads left to right on screen.
+        if (fs < 4 || tx[0] <= 0 || Math.abs(tx[1]) > 0.05 * fs || Math.abs(tx[2]) > 0.05 * fs) continue;
+        items.push({ str: item.str, x: tx[4], baseline: tx[5], fs, width: item.width });
+      }
+      items.sort((a, b) => a.baseline - b.baseline || a.x - b.x);
+      const groups = [];
+      for (const it of items) {
+        const g = groups[groups.length - 1];
+        if (g && it.baseline - g.baseline < Math.max(1.5, Math.min(g.fs, it.fs) * 0.3)) g.parts.push(it);
+        else groups.push({ baseline: it.baseline, fs: it.fs, parts: [it] });
+      }
+      for (const g of groups) {
+        g.parts.sort((a, b) => a.x - b.x);
+        let text = '';
+        const segs = [];
+        g.parts.forEach((pt, k) => {
+          if (k > 0) {
+            const prev = g.parts[k - 1];
+            const gap = pt.x - (prev.x + prev.width);
+            if (gap > pt.fs * 0.12 && !/\s$/.test(text) && !/^\s/.test(pt.str)) text += gap > pt.fs * 1.5 ? '   ' : ' ';
+          }
+          segs.push(Object.assign({ start: text.length, end: text.length + pt.str.length }, pt));
+          text += pt.str;
+        });
+        lines.push({
+          id: 'L' + (lines.length + 1), page: i, text, segs,
+          baseline: g.baseline, fs: Math.max(...g.parts.map((x) => x.fs)),
+        });
+      }
+    }
+    return lines;
+  }
+
+  // x position (PDF points) of a character index in a line.
+  function xAtChar(line, idx) {
+    for (const s of line.segs) {
+      if (idx < s.start) return s.x;
+      if (idx <= s.end) {
+        const full = textWidth(s.str, s.fs);
+        return s.x + (full > 0 ? s.width * textWidth(s.str.slice(0, idx - s.start), s.fs) / full : 0);
+      }
+    }
+    const last = line.segs[line.segs.length - 1];
+    return last.x + last.width;
+  }
+
+  // A run of underscores just above a caption, which is the line to write on.
+  function blankAbove(lines, L, x0, x1) {
+    let best = null;
+    for (const o of lines) {
+      if (o.page !== L.page || o === L) continue;
+      const dy = L.baseline - o.baseline;
+      if (dy < L.fs * 0.6 || dy > L.fs * 3.6) continue;
+      for (const s of o.segs) {
+        const re = /[_…]{3,}|\.{6,}/g;
+        let m;
+        while ((m = re.exec(s.str))) {
+          const r0 = xAtChar(o, s.start + m.index);
+          const r1 = xAtChar(o, s.start + m.index + m[0].length);
+          const overlap = Math.min(x1, r1) - Math.max(x0, r0);
+          const near = Math.abs((r0 + r1) / 2 - (x0 + x1) / 2);
+          if (overlap <= 0 && near > 40) continue;
+          const score = overlap - dy * 2 - near * 0.2;
+          if (!best || score > best.score) best = { x0: r0, x1: r1, baseline: o.baseline, score };
+        }
+      }
+    }
+    return best;
+  }
+
+  function ruleTargets(kinds) {
+    const t = [];
+    for (const kind of kinds) {
+      const k = kind.toLowerCase();
+      if (k === 'signature') t.push({ kind, pattern: 'signature|signed|sign\\s+here', len: 9 });
+      else if (k === 'initials') t.push({ kind, pattern: 'initials|initial\\s+here|initial', len: 8 });
+      else if (k === 'signatureovername') t.push({ kind, pattern: 'signature\\s+over\\s+(?:the\\s+)?printed\\s+name|printed\\s+name\\s+and\\s+signature|name\\s+and\\s+signature', len: 40 });
+      else t.push({ kind, pattern: labelPattern(kind), len: kind.length });
+    }
+    t.sort((a, b) => b.len - a.len);
+    for (const x of t) {
+      x.re = new RegExp(`(^|[^\\p{L}\\p{N}])(${x.pattern})(\\s*:)?`, 'giu');
+      x.whole = new RegExp(`^\\s*(${x.pattern})\\s*$`, 'iu');
+    }
+    return t;
+  }
+
+  function ruleMatches(lines, kinds) {
+    const targets = ruleTargets(kinds);
+    const out = [];
+    for (const L of lines) {
+      const used = [];
+      // Captions under a blank line, such as "Signature over printed name" below a row of underscores.
+      for (const s of L.segs) {
+        for (const t of targets) {
+          const m = t.whole.exec(s.str);
+          if (!m) continue;
+          const start = s.start + s.str.indexOf(m[1]);
+          const end = start + m[1].length;
+          const hasBlank = !!blankAbove(lines, L, xAtChar(L, start), xAtChar(L, end));
+          if (!hasBlank && t.kind !== 'signatureOverName') continue;
+          used.push([start, end]);
+          out.push({ line: L, kind: t.kind, start, end, labelEnd: end, blank: 'above' });
+          break;
+        }
+      }
+      // Labels followed by a blank on the same line, such as "Name: ________".
+      const str = L.text;
+      for (const t of targets) {
+        t.re.lastIndex = 0;
+        let m;
+        while ((m = t.re.exec(str))) {
+          const start = m.index + m[1].length;
+          const end = m.index + m[0].length;
+          if (used.some(([a, b]) => start < b && end > a)) continue;
+          const rest = str.slice(end);
+          const blankAfter = /^[\s_.…]*$/.test(rest);
+          const exact = str.trim().replace(/\s+/g, ' ').toLowerCase() === m[2].replace(/\s+/g, ' ').toLowerCase();
+          const leader = /^\s*(_{3,}|\.{4,}|…)/.test(rest);
+          if (!m[3] && !(blankAfter && (exact || leader))) continue;
+          const before = str.slice(0, start).split(/[:_]+|\s{2,}|\t/).pop().trim().toLowerCase();
+          if (before && !/^[\d\W]+$/u.test(before) && !QUALIFIERS.test(before)) continue;
+          used.push([start, end]);
+          out.push({ line: L, kind: t.kind, start, end, labelEnd: start + m[2].length, blank: 'right' });
+        }
+      }
+    }
+    return out;
+  }
+
+  function findLabel(text, label) {
+    const words = String(label || '').replace(/[:_]+/g, ' ').trim();
+    if (!words) return null;
+    const m = new RegExp(labelPattern(words), 'iu').exec(text);
+    return m ? { start: m.index, end: m.index + m[0].length } : null;
+  }
+
+  // The page layout decides where the blank is; the model only decides which labels to fill.
+  function blankSide(lines, L, start, labelEnd, end, modelSays) {
+    const tail = L.text.slice(end).split(/\s{3,}/)[0];
+    const hasColon = end > labelEnd;
+    if (!hasColon && !tail.trim() && blankAbove(lines, L, xAtChar(L, start), xAtChar(L, labelEnd))) return 'above';
+    if (hasColon || /^\s*([_…]{3,}|\.{4,})/.test(tail)) return 'right';
+    return modelSays === 'above' ? 'above' : 'right';
+  }
+
+  // Asks the on-device model which lines ask for the signer's details.
+  async function aiMatches(lines, kinds) {
+    const byId = new Map(lines.map((l) => [l.id, l]));
+    const chunks = [];
+    let cur = [], size = 0;
+    for (const l of lines) {
+      if (l.text.length > 100 && !/[:_]/.test(l.text)) continue; // body text, not a label
+      const text = l.text.replace(/_{4,}/g, '____').replace(/\s{3,}/g, '   ').slice(0, 110);
+      if (size + text.length > 3200 && cur.length) { chunks.push(cur); cur = []; size = 0; }
+      cur.push({ id: l.id, text });
+      size += text.length + 6;
+    }
+    if (cur.length) chunks.push(cur);
+    const signer = [detailFor('name'), detailFor('company')].filter(Boolean).join(', ');
+    const out = [];
+    for (const chunk of chunks) {
+      const r = await callNative('aiFields', { lines: chunk, kinds, signer });
+      if (!r || r.error) throw new Error((r && r.error) || 'No answer');
+      for (const f of r.fields || []) {
+        const L = byId.get(f.lineId);
+        const kind = kinds.find((k) => k.toLowerCase() === String(f.kind || '').toLowerCase());
+        if (!L || !kind) continue;
+        const span = findLabel(L.text, f.label);
+        if (!span) continue;
+        const colon = /^\s*:/.exec(L.text.slice(span.end));
+        const end = span.end + (colon ? colon[0].length : 0);
+        out.push({
+          line: L, kind, start: span.start, labelEnd: span.end, end,
+          blank: blankSide(lines, L, span.start, span.end, end, f.blank),
+        });
+      }
+    }
+    return out;
+  }
+
+  function annoHeight(a) {
+    return a.type === 'text' ? a.size * LINE_HEIGHT * Math.max(1, a.text.split('\n').length) : a.h;
+  }
+  function spotTaken(page, x, y, h) {
+    return state.annos.some((o) => o.page === page && Math.abs(o.x - x) < 14
+      && Math.abs((o.y + annoHeight(o) / 2) - (y + h / 2)) < Math.max(8, h / 2));
+  }
+
+  function placeMatch(m, lines, add) {
+    const L = m.line;
+    const fs = L.fs;
+    const pg = state.pages[L.page].vp1;
+    const size = clamp(Math.round(fs * 2) / 2, 7, 16);
+    const st = Object.assign({}, state.style, { size });
+    let cx = null, xLeft = 0, baseline;
+    if (m.blank === 'above') {
+      const x0 = xAtChar(L, m.start), x1 = xAtChar(L, m.labelEnd);
+      const b = blankAbove(lines, L, x0, x1);
+      if (b) { cx = (b.x0 + b.x1) / 2; baseline = b.baseline - 1; }
+      else { cx = (x0 + x1) / 2; baseline = L.baseline - fs * 1.5; }
+    } else {
+      xLeft = xAtChar(L, m.end) + fs * 0.45;
+      baseline = L.baseline;
+    }
+
+    const putText = (value, centerX) => {
+      const w = textWidth(value, size, st);
+      const x = centerX != null ? centerX - w / 2 : xLeft;
+      const props = Object.assign({
+        type: 'text', text: value, page: L.page,
+        x: clamp(x, 0, Math.max(0, pg.width - w)),
+        y: clamp(baseline - baselineRatio(st) * size, 0, pg.height - size),
+      }, textStyleOf(st));
+      if (spotTaken(L.page, props.x, props.y, size * LINE_HEIGHT)) return;
+      add(props);
+    };
+    const putSig = (slot, anchorY, centerX, anchor) => {
+      const sig = state.sigs[slot];
+      if (!sig) return;
+      const ratio = sig.w / sig.h;
+      let h = slot === 'signature' ? clamp(fs * 2.8, 24, 56) : clamp(fs * 2, 18, 34);
+      let w = h * ratio;
+      const maxW = slot === 'signature' ? 220 : 90;
+      if (w > maxW) { w = maxW; h = w / ratio; }
+      const x = centerX != null ? centerX - w / 2 : xLeft;
+      const y = anchor === 'center' ? anchorY - h / 2 : anchorY - h;
+      const props = {
+        type: 'sig', slot, src: sig.src, page: L.page, w, h,
+        x: clamp(x, 0, Math.max(0, pg.width - w)),
+        y: clamp(y, 0, Math.max(0, pg.height - h)),
+      };
+      if (spotTaken(L.page, props.x, props.y, h)) return;
+      add(props);
+    };
+
+    const k = m.kind.toLowerCase();
+    if (k === 'signature' || k === 'initials') {
+      putSig(k, baseline + fs * 0.35, cx);
+    } else if (k === 'signatureovername') {
+      const name = detailFor('name');
+      if (name) {
+        const centerX = cx != null ? cx : xLeft + textWidth(name, size, st) / 2;
+        putText(name, centerX);
+        // The signature goes over the printed name, as these captions ask.
+        putSig('signature', baseline - size * 0.35, centerX, 'center');
+      } else {
+        putSig('signature', baseline + fs * 0.35, cx);
+      }
+    } else {
+      const value = detailFor(m.kind);
+      if (value) putText(value, cx);
+    }
+  }
+
+  async function autofill() {
+    if (!state.doc) { toast('Open a PDF first.'); return; }
+    commitEditing();
+    setMode(null);
+    const kinds = fillKinds();
+    const btn = $('autofillBtn');
+    setBusy(btn, true, aiState === 'available' ? 'Reading with Apple Intelligence' : 'Looking for fields');
+    const added = [];
+    let usedAi = false;
+    try {
+      const lines = await collectLines();
+      let matches = [];
+      if (aiState === 'available') {
+        try {
+          matches = await aiMatches(lines, kinds);
+          usedAi = true;
+        } catch (err) {
+          console.warn('Apple Intelligence failed, using label rules only', err);
+        }
+      }
+      // Label rules catch anything the model missed. One match per label.
+      const seen = new Set(matches.map((m) => `${m.line.id}:${m.start}`));
+      const seenKind = new Set(matches.map((m) => `${m.line.id}:${m.kind.toLowerCase()}`));
+      for (const m of ruleMatches(lines, kinds)) {
+        const key = `${m.line.id}:${m.start}`;
+        if (seen.has(key) || seenKind.has(`${m.line.id}:${m.kind.toLowerCase()}`)) continue;
+        seen.add(key);
+        matches.push(m);
+      }
+      let checkpointed = false;
+      for (const m of matches) {
+        placeMatch(m, lines, (props) => {
+          if (!checkpointed) { checkpoint(); checkpointed = true; }
+          added.push(newAnno(props));
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      toast('Could not read the text in this PDF.', 'error');
+      return { added: 0, usedAi };
+    } finally {
+      setBusy(btn, false);
+    }
+    if (!added.length) {
+      toast(state.pages.length && !kinds.length ? 'Add your details first.' : 'Found no empty fields for your details.');
+      return { added: 0, usedAi };
+    }
+    markDirty();
+    select(null);
+    added.forEach((a) => {
+      a.el.classList.remove('flash');
+      void a.el.offsetWidth;
+      a.el.classList.add('flash');
+    });
+    added[0].el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    toast(`Filled ${added.length} ${added.length === 1 ? 'place' : 'places'}. Check them before saving.`);
+    return { added: added.length, usedAi };
+  }
+
+  // ---------- Text style controls ----------
+  function textStyleOf(s) {
+    return { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, color: s.color };
+  }
+
+  function reflectStyle() {
+    const s = state.style;
+    $('fFont').value = s.font;
+    if (document.activeElement !== $('fSize')) $('fSize').value = s.size;
+    $('fBold').setAttribute('aria-pressed', s.bold);
+    $('fItalic').setAttribute('aria-pressed', s.italic);
+    $('fUnderline').setAttribute('aria-pressed', s.underline);
+    let matched = false;
+    document.querySelectorAll('.swatch[data-color]').forEach((b) => {
+      const on = b.dataset.color.toLowerCase() === s.color.toLowerCase();
+      matched = matched || on;
+      b.setAttribute('aria-pressed', on);
+    });
+    $('customSwatch').style.boxShadow = matched ? '' : '0 0 0 2px var(--accent)';
+    $('fColor').value = s.color;
+    const a = selectedAnno();
+    $('styleNote').textContent = a && a.type === 'text' ? 'Style applies to the selected text.'
+      : a && a.type === 'mark' ? 'Color applies to the selected mark.'
+      : 'Style applies to new text and marks.';
+  }
+
+  function changeStyle(patch) {
+    Object.assign(state.style, patch);
+    store.set('style', state.style);
+    const a = selectedAnno();
+    if (a && a.type === 'text') {
+      checkpoint('style:' + a.id);
+      Object.assign(a, patch);
+      positionAnno(a);
+      markDirty();
+    } else if (a && a.type === 'mark' && patch.color) {
+      checkpoint('style:' + a.id);
+      a.color = patch.color;
+      positionAnno(a);
+      markDirty();
+    }
+    reflectStyle();
+  }
+
+  $('fFont').onchange = (e) => changeStyle({ font: e.target.value });
+  $('fSize').oninput = (e) => {
+    const v = parseFloat(e.target.value);
+    if (v >= 5 && v <= 96) changeStyle({ size: v });
+  };
+  $('fSize').onchange = (e) => {
+    changeStyle({ size: clamp(parseFloat(e.target.value) || 12, 5, 96) });
+    e.target.value = state.style.size;
+  };
+  $('fBold').onclick = () => changeStyle({ bold: !state.style.bold });
+  $('fItalic').onclick = () => changeStyle({ italic: !state.style.italic });
+  $('fUnderline').onclick = () => changeStyle({ underline: !state.style.underline });
+  document.querySelectorAll('.swatch[data-color]').forEach((b) => {
+    b.onclick = () => changeStyle({ color: b.dataset.color });
+  });
+  $('fColor').oninput = (e) => changeStyle({ color: e.target.value });
+
+  // Keep focus in the text being edited when using the style buttons.
+  document.querySelectorAll('.toggle, .swatch[data-color]').forEach((b) => {
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+  });
+
+  // ---------- Placement modes ----------
+  function toggleMode(m) { setMode(state.mode && state.mode.id === m.id ? null : m); }
+
+  function setMode(m) {
+    state.mode = m;
+    $('viewer').classList.toggle('placing', !!m);
+    document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', !!m && b.dataset.mode === m.id));
+    const hint = $('modeHint');
+    hint.hidden = !m;
+    if (m) {
+      hint.textContent = m.type === 'sig' ? `Click on the page where your ${SLOT_LABEL[m.slot]} ${m.slot === 'initials' ? 'go' : 'goes'}. Press Esc to cancel.`
+        : m.type === 'mark' ? `Click to add ${m.kind === 'check' ? 'checkmarks' : 'crosses'}. Press Esc when done.`
+        : m.text ? `Click where your ${m.label} goes. Press Esc to cancel.`
+        : 'Click where the text goes. Press Esc to cancel.';
+    }
+    buildGhost(m);
+  }
+
+  function markSvg(kind) {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${MARK_STROKE}" stroke-linecap="round" stroke-linejoin="round"><path d="${MARKS[kind]}"/></svg>`;
+  }
+  function markSize() { return Math.max(10, Math.round(state.style.size * 1.15)); }
+
+  function buildGhost(m) {
+    const g = $('ghost');
+    g.replaceChildren();
+    g.className = 'ghost';
+    g.hidden = true;
+    g.dataset.active = '';
+    if (!m) return;
+    const s = state.scale;
+    if (m.type === 'sig') {
+      const { w, h } = defaultImageSize(m.slot);
+      const img = new Image();
+      img.src = state.sigs[m.slot].src;
+      img.style.width = w * s + 'px';
+      img.style.height = h * s + 'px';
+      g.append(img);
+    } else if (m.type === 'mark') {
+      g.innerHTML = markSvg(m.kind);
+      const sz = markSize() * s + 'px';
+      g.firstChild.style.width = sz;
+      g.firstChild.style.height = sz;
+      g.style.color = state.style.color;
+    } else if (m.type === 'text' && m.text) {
+      const t = document.createElement('div');
+      t.textContent = m.text;
+      applyTextStyle(t, state.style, s);
+      g.append(t);
+      g.classList.add('ghost-text');
+    } else return;
+    g.dataset.active = '1';
+  }
+
+  $('textAdd').onclick = () => {
+    if (!state.doc) { toast('Open a PDF first.'); return; }
+    toggleMode({ id: 'text', type: 'text' });
+  };
+  $('checkAdd').onclick = () => {
+    if (!state.doc) { toast('Open a PDF first.'); return; }
+    toggleMode({ id: 'mark:check', type: 'mark', kind: 'check' });
+  };
+  $('crossAdd').onclick = () => {
+    if (!state.doc) { toast('Open a PDF first.'); return; }
+    toggleMode({ id: 'mark:cross', type: 'mark', kind: 'cross' });
+  };
+
+  $('viewer').addEventListener('pointermove', (e) => {
+    const g = $('ghost');
+    if (!g.dataset.active) return;
+    const onPage = e.target.closest && e.target.closest('.page');
+    g.hidden = !onPage;
+    g.style.left = e.clientX + 'px';
+    g.style.top = e.clientY + 'px';
+  });
+  $('viewer').addEventListener('pointerleave', () => { $('ghost').hidden = true; });
+
+  function defaultImageSize(slot) {
+    const sig = state.sigs[slot];
+    const ratio = sig.w / sig.h;
+    if (slot === 'initials') {
+      let h = 28, w = h * ratio;
+      if (w > 80) { w = 80; h = w / ratio; }
+      return { w, h };
+    }
+    let w = 150, h = w / ratio;
+    if (h > 60) { h = 60; w = h * ratio; }
+    return { w, h };
+  }
+
+  function pagePoint(e, pageEl) {
+    const r = pageEl.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / state.scale, y: (e.clientY - r.top) / state.scale };
+  }
+
+  $('pages').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('.anno')) return;
+    const pageEl = e.target.closest('.page');
+    if (!pageEl || !state.mode) { select(null); return; }
+    e.preventDefault();
+    const i = +pageEl.dataset.index;
+    const { x, y } = pagePoint(e, pageEl);
+    const m = state.mode;
+    if (m.type !== 'mark') setMode(null);
+    if (m.type === 'sig') addImage(i, x, y, m.slot);
+    else if (m.type === 'mark') addMark(i, x, y, m.kind);
+    else addText(i, x, y, m.text || '', !m.text);
+  });
+
+  $('pages').addEventListener('dblclick', (e) => {
+    if (e.target.closest('.anno') || state.mode) return;
+    const pageEl = e.target.closest('.page');
+    if (!pageEl) return;
+    const { x, y } = pagePoint(e, pageEl);
+    addText(+pageEl.dataset.index, x, y, '', true);
+  });
+
+  // ---------- Items on the page ----------
+  function selectedAnno() {
+    return state.annos.find((a) => a.id === state.selected) || null;
+  }
+  function pageSize(i) { return state.pages[i].vp1; }
+
+  function newAnno(props) {
+    const a = Object.assign({ id: nextId++ }, props);
+    state.annos.push(a);
+    mountAnno(a);
+    return a;
+  }
+
+  function addImage(page, cx, cy, slot) {
+    const sig = state.sigs[slot];
+    if (!sig) return;
+    checkpoint();
+    const { w, h } = defaultImageSize(slot);
+    const pg = pageSize(page);
+    const a = newAnno({
+      type: 'sig', slot, page, src: sig.src, w, h,
+      x: clamp(cx - w / 2, 0, pg.width - w),
+      y: clamp(cy - h / 2, 0, pg.height - h),
+    });
+    select(a);
+    markDirty();
+  }
+
+  function addMark(page, cx, cy, kind) {
+    checkpoint();
+    const size = markSize();
+    const pg = pageSize(page);
+    const a = newAnno({
+      type: 'mark', kind, page, w: size, h: size, color: state.style.color,
+      x: clamp(cx - size / 2, 0, pg.width - size),
+      y: clamp(cy - size / 2, 0, pg.height - size),
+    });
+    select(a);
+    markDirty();
+  }
+
+  function addText(page, x, y, text, edit) {
+    checkpoint();
+    const s = state.style;
+    const pg = pageSize(page);
+    const a = newAnno(Object.assign({
+      type: 'text', page, text, fresh: !text,
+      x: clamp(x, 0, pg.width - 10),
+      y: clamp(y - (s.size * LINE_HEIGHT) / 2, 0, pg.height - s.size * LINE_HEIGHT),
+    }, textStyleOf(s)));
+    a._undoDepth = history.undo.length;
+    select(a);
+    if (edit) requestAnimationFrame(() => startEditing(a));
+    markDirty();
+  }
+
+  function mountAnno(a) {
+    const el = document.createElement('div');
+    el.className = 'anno anno-' + a.type;
+    if (a.type === 'sig') {
+      const img = document.createElement('img');
+      img.src = a.src;
+      img.alt = a.slot === 'initials' ? 'Initials' : 'Signature';
+      img.draggable = false;
+      el.append(img);
+    } else if (a.type === 'mark') {
+      el.innerHTML = markSvg(a.kind);
+    } else {
+      const t = document.createElement('div');
+      t.className = 'anno-text';
+      try { t.contentEditable = 'plaintext-only'; } catch { t.contentEditable = 'true'; }
+      t.spellcheck = false;
+      t.textContent = a.text;
+      t.addEventListener('input', () => { a.text = readText(t); markDirty(); });
+      t.addEventListener('paste', (e) => {
+        e.preventDefault();
+        document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain'));
+      });
+      t.addEventListener('focus', () => {
+        el.classList.add('editing');
+        a._editSnap = snapshot();
+        a._editText = a.text;
+      });
+      t.addEventListener('blur', () => {
+        el.classList.remove('editing');
+        a.text = readText(t);
+        if (!a.text.trim()) {
+          // An empty new box leaves no trace in the undo history.
+          if (a.fresh && history.undo.length === a._undoDepth) { history.undo.pop(); updateHistoryButtons(); }
+          removeAnno(a, true);
+          return;
+        }
+        if (!a.fresh && a.text !== a._editText && a._editSnap) pushUndo(a._editSnap);
+        a.fresh = false;
+      });
+      el.append(t);
+    }
+    if (a.type !== 'text') {
+      const handle = document.createElement('div');
+      handle.className = 'anno-resize';
+      el.append(handle);
+    }
+    const bar = document.createElement('div');
+    bar.className = 'anno-bar';
+    const mk = (label, title, fn, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.title = title;
+      if (cls) b.className = cls;
+      b.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+      return b;
+    };
+    bar.append(
+      mk('Duplicate', 'Duplicate (⌘D)', () => duplicateAnno(a)),
+      mk('All pages', 'Put a copy on every page', () => copyToAllPages(a)),
+      mk('Delete', 'Delete', () => removeAnno(a), 'del'),
+    );
+    el.append(bar);
+    el.addEventListener('pointerdown', (e) => onAnnoPointerDown(e, a));
+    a.el = el;
+    state.pages[a.page].el.append(el);
+    positionAnno(a);
+  }
+
+  function readText(t) {
+    return t.innerText.replace(/ /g, ' ').replace(/\n+$/, '');
+  }
+
+  function applyTextStyle(t, s, scale) {
+    t.style.fontFamily = FONT_CSS[s.font];
+    t.style.fontSize = s.size * scale + 'px';
+    t.style.lineHeight = s.size * LINE_HEIGHT * scale + 'px';
+    t.style.fontWeight = s.bold ? '700' : '400';
+    t.style.fontStyle = s.italic ? 'italic' : 'normal';
+    t.style.textDecoration = s.underline ? 'underline' : 'none';
+    t.style.color = s.color;
+  }
+
+  function positionAnno(a) {
+    if (!a.el) return;
+    const s = state.scale;
+    a.el.style.left = a.x * s + 'px';
+    a.el.style.top = a.y * s + 'px';
+    if (a.type === 'text') {
+      applyTextStyle(a.el.querySelector('.anno-text'), a, s);
+    } else {
+      a.el.style.width = a.w * s + 'px';
+      a.el.style.height = a.h * s + 'px';
+      if (a.type === 'mark') a.el.style.color = a.color;
+    }
+  }
+
+  function select(a) {
+    const prev = selectedAnno();
+    if (prev && prev !== a && prev.el) prev.el.classList.remove('selected');
+    state.selected = a ? a.id : null;
+    if (a) {
+      a.el.classList.add('selected');
+      if (a.type === 'text') Object.assign(state.style, textStyleOf(a));
+      if (a.type === 'mark') state.style.color = a.color;
+    }
+    if (prev && prev !== a && prev.type === 'text' && prev.el) {
+      const t = prev.el.querySelector('.anno-text');
+      if (t && document.activeElement === t) t.blur();
+    }
+    reflectStyle();
+  }
+
+  function removeAnno(a, silent) {
+    const idx = state.annos.indexOf(a);
+    if (idx === -1) return;
+    if (!silent) checkpoint();
+    state.annos.splice(idx, 1);
+    if (state.selected === a.id) state.selected = null;
+    if (a.el) a.el.remove();
+    a.el = null;
+    reflectStyle();
+    if (!silent) markDirty();
+  }
+
+  function copyOf(a, overrides) {
+    const o = {};
+    for (const k in a) if (k !== 'el' && k !== 'id' && k[0] !== '_') o[k] = a[k];
+    o.fresh = false;
+    return Object.assign(o, overrides);
+  }
+  function annoWidth(a) { return a.type === 'text' ? (a.el ? a.el.offsetWidth / state.scale : 40) : a.w; }
+
+  function duplicateAnno(a) {
+    commitEditing();
+    if (!state.annos.includes(a)) return;
+    checkpoint();
+    const pg = pageSize(a.page);
+    const w = annoWidth(a), h = annoHeight(a);
+    const b = newAnno(copyOf(a, {
+      x: clamp(a.x + 14, 0, Math.max(0, pg.width - w)),
+      y: clamp(a.y + 14, 0, Math.max(0, pg.height - h)),
+    }));
+    select(b);
+    markDirty();
+  }
+
+  function copyToAllPages(a) {
+    commitEditing();
+    if (!state.annos.includes(a)) return;
+    if (state.pages.length < 2) { toast('This document has one page.'); return; }
+    checkpoint();
+    const w = annoWidth(a), h = annoHeight(a);
+    let n = 0;
+    state.pages.forEach((p, i) => {
+      if (i === a.page) return;
+      newAnno(copyOf(a, {
+        page: i,
+        x: clamp(a.x, 0, Math.max(0, p.vp1.width - w)),
+        y: clamp(a.y, 0, Math.max(0, p.vp1.height - h)),
+      }));
+      n++;
+    });
+    markDirty();
+    toast(`Added a copy to ${n} more ${n === 1 ? 'page' : 'pages'}.`);
+  }
+
+  function startEditing(a, cx, cy) {
+    const t = a.el && a.el.querySelector('.anno-text');
+    if (!t) return;
+    t.focus();
+    const sel = window.getSelection();
+    let range = null;
+    if (cx != null) {
+      if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(cx, cy);
+      else if (document.caretPositionFromPoint) {
+        const pos = document.caretPositionFromPoint(cx, cy);
+        if (pos) { range = document.createRange(); range.setStart(pos.offsetNode, pos.offset); }
+      }
+    }
+    if (!range || !t.contains(range.startContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(t);
+      range.collapse(false);
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function onAnnoPointerDown(e, a) {
+    if (e.button !== 0) return;
+    const el = a.el;
+    const t = a.type === 'text' ? el.querySelector('.anno-text') : null;
+    const editing = t && document.activeElement === t;
+    if (state.mode) setMode(null);
+    if (editing && t.contains(e.target)) return; // normal text selection while editing
+    e.preventDefault();
+    e.stopPropagation();
+    select(a);
+    if (editing) t.blur();
+
+    const isResize = e.target.classList.contains('anno-resize');
+    const sx = e.clientX, sy = e.clientY;
+    const o = { x: a.x, y: a.y, w: a.w, h: a.h };
+    const pg = pageSize(a.page);
+    let moved = false;
+    el.setPointerCapture(e.pointerId);
+
+    const onMove = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+      if (!moved) checkpoint();
+      moved = true;
+      el.classList.add('dragging');
+      const dx = (ev.clientX - sx) / state.scale;
+      const dy = (ev.clientY - sy) / state.scale;
+      if (isResize) {
+        const w = clamp(o.w + dx, a.type === 'mark' ? 6 : 16, pg.width - a.x);
+        a.w = w;
+        a.h = w * (o.h / o.w);
+      } else {
+        const w = el.offsetWidth / state.scale;
+        const h = el.offsetHeight / state.scale;
+        a.x = clamp(o.x + dx, 0, Math.max(0, pg.width - w));
+        a.y = clamp(o.y + dy, 0, Math.max(0, pg.height - h));
+      }
+      positionAnno(a);
+    };
+    const onUp = (ev) => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.classList.remove('dragging');
+      if (moved) markDirty();
+      else if (t && !isResize) startEditing(a, ev.clientX, ev.clientY);
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+  }
+
+  // ---------- Keyboard ----------
+  document.addEventListener('keydown', (e) => {
+    if ($('drawDialog').open) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+    const a = selectedAnno();
+    const active = document.activeElement;
+    const inText = active && active.classList && active.classList.contains('anno-text');
+    const inField = isEditable(active) && !inText;
+
+    // In the Mac app these come from the menu bar instead.
+    if (!isNative && mod) {
+      if (key === 's') { e.preventDefault(); savePdf(); return; }
+      if (key === 'o') { e.preventDefault(); openDialog(); return; }
+      if (key === 'z' && !isEditable(active)) { e.preventDefault(); (e.shiftKey ? redo : undo)(); return; }
+    }
+    if (mod && key === 'd' && a) { e.preventDefault(); duplicateAnno(a); return; }
+    if (mod && a && a.type === 'text' && ['b', 'i', 'u'].includes(key)) {
+      e.preventDefault();
+      const k = { b: 'bold', i: 'italic', u: 'underline' }[key];
+      changeStyle({ [k]: !state.style[k] });
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (state.mode) setMode(null);
+      else if (inText) active.blur();
+      else select(null);
+      return;
+    }
+    if (inText || inField || !a || mod) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      removeAnno(a);
+      return;
+    }
+    const step = e.shiftKey ? 10 : 1;
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (move) {
+      e.preventDefault();
+      checkpoint('nudge:' + a.id);
+      a.x += move[0] / state.scale;
+      a.y += move[1] / state.scale;
+      positionAnno(a);
+      markDirty();
+    }
+  });
+
+  if (isNative) {
+    document.addEventListener('contextmenu', (e) => {
+      if (!isEditable(e.target) && !e.target.closest('.anno-text')) e.preventDefault();
+    });
+  }
+
+  // ---------- Drag and drop ----------
+  let dragDepth = 0;
+  function endDrag() {
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+    document.querySelectorAll('.slot.drop').forEach((s) => s.classList.remove('drop'));
+  }
+  window.addEventListener('dragenter', (e) => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    dragDepth++;
+    document.body.classList.add('dragging');
+  });
+  window.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) endDrag();
+  });
+  window.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    const slot = e.target.closest && e.target.closest('.slot');
+    document.querySelectorAll('.slot').forEach((s) => s.classList.toggle('drop', s === slot));
+  });
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    endDrag();
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    const slot = e.target.closest && e.target.closest('.slot');
+    if (slot) { await setSlotFromFile(slot.dataset.slot, f); return; }
+    if (!confirmDiscard()) return;
+    let path = '';
+    if (isNative) {
+      try { path = (await callNative('droppedPath', { name: f.name })) || ''; } catch {}
+    }
+    openFile(f, path);
+  });
+
+  // ---------- Export ----------
+  const baselineCache = new Map();
+  // Distance from the top of a line box to the text baseline, as a share of the font size,
+  // measured from how the browser lays out the text on screen.
+  function baselineRatio(a) {
+    const key = `${a.font}|${a.bold}|${a.italic}`;
+    if (baselineCache.has(key)) return baselineCache.get(key);
+    const box = document.createElement('div');
+    box.style.cssText = `position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre;padding:0;margin:0;
+      font-family:${FONT_CSS[a.font]};font-size:100px;line-height:${100 * LINE_HEIGHT}px;
+      font-weight:${a.bold ? 700 : 400};font-style:${a.italic ? 'italic' : 'normal'}`;
+    const text = document.createElement('span');
+    text.textContent = 'Hg';
+    const mark = document.createElement('span');
+    mark.style.cssText = 'display:inline-block;width:1px;height:0;vertical-align:baseline';
+    box.append(text, mark);
+    document.body.append(box);
+    const ratio = (mark.getBoundingClientRect().top - box.getBoundingClientRect().top) / 100;
+    box.remove();
+    baselineCache.set(key, ratio);
+    return ratio;
+  }
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+  }
+
+  // The 14 standard PDF fonts only cover Latin characters, so swap anything else for a close match or "?".
+  function fitToFont(line, font) {
+    const set = font.__charset || (font.__charset = new Set(font.getCharacterSet()));
+    let out = '';
+    for (const ch of line.replace(/\t/g, '    ')) {
+      if (set.has(ch.codePointAt(0))) { out += ch; continue; }
+      const base = ch.normalize('NFKD').replace(/[̀-ͯ]/g, '');
+      out += base && [...base].every((c) => set.has(c.codePointAt(0))) ? base : '?';
+    }
+    return out;
+  }
+
+  // Protected PDFs can't be edited, so they're redrawn from page images instead.
+  async function rasterizedCopy() {
+    const out = await PDFDocument.create();
+    for (const p of state.pages) {
+      const vp = p.page.getViewport({ scale: 2 });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width);
+      c.height = Math.ceil(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await p.page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const img = await out.embedJpg(dataUrlToBytes(c.toDataURL('image/jpeg', 0.9)));
+      const page = out.addPage([p.vp1.width, p.vp1.height]);
+      page.drawImage(img, { x: 0, y: 0, width: p.vp1.width, height: p.vp1.height });
+      c.width = c.height = 0;
+    }
+    return out;
+  }
+
+  async function buildPdf() {
+    let pdf, flattened = false;
+    try {
+      pdf = await PDFDocument.load(state.bytes, { updateMetadata: false });
+    } catch (err) {
+      if (!/encrypt/i.test((err && err.message) || '')) throw err;
+      pdf = await rasterizedCopy();
+      flattened = true;
+    }
+    const pages = pdf.getPages();
+    const fonts = {};
+    const images = {};
+    for (const a of state.annos) {
+      const page = pages[a.page];
+      const vp = state.pages[a.page].vp1;
+      const rot = flattened ? 0 : ((page.getRotation().angle % 360) + 360) % 360;
+      const pt = flattened ? (x, y) => [x, vp.height - y] : (x, y) => vp.convertToPdfPoint(x, y);
+      if (a.type === 'sig') {
+        const img = images[a.src] || (images[a.src] = await pdf.embedPng(dataUrlToBytes(a.src)));
+        const [x, y] = pt(a.x, a.y + a.h); // bottom-left corner as seen on screen
+        page.drawImage(img, { x, y, width: a.w, height: a.h, rotate: degrees(rot) });
+      } else if (a.type === 'mark') {
+        const [x, y] = pt(a.x, a.y); // top-left; SVG paths draw downward from here
+        const opts = { x, y, scale: a.w / 24, borderColor: hexToRgb(a.color), borderWidth: MARK_STROKE, rotate: degrees(rot) };
+        if (LineCapStyle) opts.borderLineCap = LineCapStyle.Round;
+        page.drawSvgPath(MARKS[a.kind], opts);
+      } else {
+        const fontName = PDF_FONTS[a.font][(a.bold ? 1 : 0) + (a.italic ? 2 : 0)];
+        const font = fonts[fontName] || (fonts[fontName] = await pdf.embedFont(StandardFonts[fontName]));
+        const color = hexToRgb(a.color);
+        const ratio = baselineRatio(a);
+        a.text.split('\n').forEach((raw, i) => {
+          const line = fitToFont(raw, font);
+          if (!line.trim()) return;
+          const by = a.y + ratio * a.size + i * LINE_HEIGHT * a.size;
+          const [x, y] = pt(a.x, by);
+          page.drawText(line, { x, y, size: a.size, font, color, rotate: degrees(rot) });
+          if (a.underline) {
+            const w = font.widthOfTextAtSize(line, a.size);
+            const uy = by + a.size * 0.12;
+            const [x1, y1] = pt(a.x, uy);
+            const [x2, y2] = pt(a.x + w, uy);
+            page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: Math.max(0.5, a.size * 0.06), color });
+          }
+        });
+      }
+    }
+    return { bytes: await pdf.save(), flattened };
+  }
+
+  async function deliver(bytes, fileName, flattened) {
+    const note = flattened ? ' The original is protected, so its pages were saved as images.' : '';
+    if (isNative) {
+      const r = await callNative('save', { data: bytesToB64(bytes), name: fileName, dir: state.dir || '' });
+      if (!r) return false; // cancelled
+      if (r.error) throw new Error(r.error);
+      toast(`Saved ${r.name}.${note}`, null, { label: 'Show in Finder', run: () => callNative('reveal', { path: r.path }) });
+      return true;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 20000);
+    toast(`Saved ${fileName} to your downloads.${note}`);
+    return true;
+  }
+
+  $('saveBtn').onclick = () => savePdf();
+
+  let saving = false;
+  async function savePdf() {
+    if (saving || !state.bytes) return;
+    commitEditing();
+    if (!state.annos.length) { toast('Nothing added yet. Place a signature or some text first.'); return; }
+    saving = true;
+    const btn = $('saveBtn');
+    setBusy(btn, true, 'Saving');
+    try {
+      const { bytes, flattened } = await buildPdf();
+      const fileName = state.name.replace(/\.pdf$/i, '') + '-signed.pdf';
+      if (await deliver(bytes, fileName, flattened)) setDirty(false);
+    } catch (err) {
+      console.error(err);
+      toast('Could not save the PDF. ' + ((err && err.message) || ''), 'error');
+    } finally {
+      saving = false;
+      setBusy(btn, false);
+    }
+  }
+
+  // ---------- Entry points for the Mac app ----------
+  window.signApp = {
+    openPayload(p) {
+      if (!confirmDiscard()) return;
+      openBytes(b64ToBytes(p.data), p.name, p.path);
+    },
+    command(cmd) {
+      const editing = isEditable(document.activeElement);
+      switch (cmd) {
+        case 'open': return openDialog();
+        case 'save': return savePdf();
+        case 'undo': return editing ? document.execCommand('undo') : undo();
+        case 'redo': return editing ? document.execCommand('redo') : redo();
+        case 'zoomIn': return setScale(state.scale * 1.2);
+        case 'zoomOut': return setScale(state.scale / 1.2);
+        case 'zoomFit': return state.doc && setScale(fitScale());
+        case 'autofill': return autofill();
+      }
+    },
+    endDrag,
+    updateReady(info) {
+      const btn = $('updateBtn');
+      btn.title = `Smart Sign ${info.version} is downloaded. Restart to start using it.`;
+      btn.hidden = false;
+    },
+  };
+
+  if (!isNative) {
+    window.addEventListener('beforeunload', (e) => {
+      if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+  window.addEventListener('resize', () => { if (state.mode) buildGhost(state.mode); });
+
+  refreshSlots();
+  renderDetails();
+  reflectStyle();
+  checkAi();
+
+  // For testing from the console.
+  window.__sign = {
+    state, loadPdf, buildPdf, savePdf, autofill, bytesToB64,
+    async debugMatches() {
+      const lines = await collectLines();
+      const kinds = fillKinds();
+      const show = (ms) => ms.map((m) => [m.line.id, m.line.text.trim().slice(0, 40), m.kind, m.blank]);
+      let ai;
+      try { ai = show(await aiMatches(lines, kinds)); } catch (err) { ai = 'error: ' + err.message; }
+      return { kinds, ai, rules: show(ruleMatches(lines, kinds)) };
+    },
+  };
+})();
+</script>
+</body>
+</html>

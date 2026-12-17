@@ -1,0 +1,51 @@
+name: Release
+
+# Pushing a tag like v1.2.0 builds Smart Sign and publishes it as a GitHub release.
+# Tags with a hyphen (v1.3.0-beta.1) become pre-releases, which the in-app updater skips.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version from the tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tags must look like v1.2.3 or v1.2.3-beta.1"
+            exit 1
+          fi
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          BUILD: ${{ github.run_number }}
+          UPDATE_REPO: ${{ github.repository }}
+          RELEASE: "1"
+        run: ./source/build.sh
+
+      - name: Package and sign the update
+        env:
+          SIGN_UPDATE_PRIVATE_KEY: ${{ secrets.SIGN_UPDATE_PRIVATE_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: ./source/package.sh
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--title "Smart Sign $VERSION" --generate-notes --verify-tag)
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" \
+            dist/SmartSign.zip dist/SmartSign.dmg dist/install.sh dist/latest.json "${flags[@]}"

@@ -1,0 +1,888 @@
+// Smart Sign: a small native Mac app around the signing page (Sign.html).
+// Documents stay on this Mac: the page is bundled, network navigation is blocked,
+// and saved signatures and details live in ~/Library/Application Support/Smart Sign/store.json.
+// The only network request is the update check against the app's GitHub releases.
+
+import Cocoa
+import CryptoKit
+import UniformTypeIdentifiers
+import WebKit
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+// MARK: Apple Intelligence (on-device model, macOS 26+)
+
+#if canImport(FoundationModels)
+@available(macOS 26.0, *)
+enum FieldFinder {
+    static var status: String {
+        switch SystemLanguageModel.default.availability {
+        case .available: return "available"
+        case .unavailable(let reason): return "\(reason)"
+        }
+    }
+
+    static let instructions = """
+    You find the places in a document where the person signing it must fill in their own details. \
+    You get the document's short lines, each with an id. A line of underscores is a blank to write on. \
+    Return one field for each label that asks the signer for one of the listed kinds. \
+    Use the kind signatureOverName for captions such as "Signature over printed name". \
+    Use blank "above" when the label is a caption under a blank line, and "right" when the blank follows the label. \
+    Skip labels meant for someone else, such as a witness, a notary or the other party. \
+    Only use line ids that appear in the document. If nothing matches, return an empty list.
+    """
+
+    /// lines: (id, text) pairs. Returns [lineId, label, kind, blank] dictionaries.
+    static func find(lines: [(String, String)], kinds: [String], signer: String) async throws -> [[String: String]] {
+        let field = DynamicGenerationSchema(
+            name: "Field",
+            description: "A place where the signer writes something",
+            properties: [
+                .init(name: "lineId", description: "Id of the line that holds the label, such as L12",
+                      schema: DynamicGenerationSchema(type: String.self)),
+                .init(name: "label", description: "The label words, copied exactly from that line",
+                      schema: DynamicGenerationSchema(type: String.self)),
+                .init(name: "kind", description: "What the signer should put there",
+                      schema: DynamicGenerationSchema(name: "Kind", anyOf: kinds)),
+                .init(name: "blank", description: "right: the blank follows the label. above: the label is a caption under a blank line.",
+                      schema: DynamicGenerationSchema(name: "Blank", anyOf: ["right", "above"])),
+            ]
+        )
+        let root = DynamicGenerationSchema(name: "Fields", properties: [
+            .init(name: "fields", schema: DynamicGenerationSchema(arrayOf: DynamicGenerationSchema(referenceTo: "Field"), maximumElements: 40)),
+        ])
+        let schema = try GenerationSchema(root: root, dependencies: [field])
+        let session = LanguageModelSession(instructions: instructions)
+        let doc = lines.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+        let prompt = (signer.isEmpty ? "" : "The signer is \(signer).\n")
+            + "Kinds: \(kinds.joined(separator: ", "))\n\nDocument lines:\n\(doc)"
+        let response = try await session.respond(
+            to: prompt, schema: schema,
+            options: GenerationOptions(sampling: .greedy)
+        )
+        guard case .structure(let props, _) = response.content.kind,
+              let list = props["fields"], case .array(let items) = list.kind else { return [] }
+        return items.compactMap { item -> [String: String]? in
+            guard case .structure(let p, _) = item.kind else { return nil }
+            func text(_ key: String) -> String? {
+                if case .string(let s)? = p[key]?.kind { return s }
+                return nil
+            }
+            guard let id = text("lineId"), let label = text("label"), let kind = text("kind") else { return nil }
+            return ["lineId": id, "label": label, "kind": kind, "blank": text("blank") ?? "right"]
+        }
+    }
+}
+#endif
+
+/// The name people see: "Smart Sign".
+let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Smart Sign"
+
+// MARK: Updates
+//
+// Reads latest.json from the newest GitHub release, downloads a newer Sign.zip in the background,
+// checks its Ed25519 signature against the public key built into this app, and swaps the new
+// build in when Sign quits or restarts. Builds without SignUpdateRepo in Info.plist never check.
+
+struct UpdateManifest: Decodable {
+    let version: String
+    let url: String
+    let signature: String
+}
+
+struct ReadyUpdate {
+    let version: String
+    let app: URL // the unpacked new Sign.app, in Caches
+}
+
+enum UpdateOutcome {
+    case upToDate(String)
+    case ready(ReadyUpdate)
+    case manualOnly(String) // newer version exists, but this copy can't replace itself
+}
+
+enum UpdateError: LocalizedError {
+    case badFeed, badSignature, badDownload(String)
+    var errorDescription: String? {
+        switch self {
+        case .badFeed: return "The release information couldn’t be read."
+        case .badSignature: return "The download didn’t carry \(appName)’s signature, so it was deleted."
+        case .badDownload(let why): return why
+        }
+    }
+}
+
+@MainActor
+final class Updater {
+    let repo: String?
+    let feedURL: URL?
+    let publicKey: Curve25519.Signing.PublicKey?
+    let currentVersion: String
+    private(set) var ready: ReadyUpdate?
+    private var inFlight: Task<UpdateOutcome, Error>?
+    private var timer: Timer?
+    private let session: URLSession
+    var onChange: (() -> Void)?
+
+    var isEnabled: Bool { feedURL != nil && publicKey != nil }
+    var isChecking: Bool { inFlight != nil }
+    var releasesPage: URL? { repo.flatMap { URL(string: "https://github.com/\($0)/releases/latest") } }
+    var automatic: Bool {
+        get { UserDefaults.standard.object(forKey: "UpdateAutomatically") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "UpdateAutomatically"); schedule() }
+    }
+
+    static var cacheDir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("\(Bundle.main.bundleIdentifier ?? "SmartSign")/Updates", isDirectory: true)
+    }
+
+    init(env: [String: String]) {
+        let info = Bundle.main.infoDictionary ?? [:]
+        currentVersion = info["CFBundleShortVersionString"] as? String ?? "0"
+        let repo = (info["SignUpdateRepo"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        self.repo = repo
+        var feed = repo.flatMap { URL(string: "https://github.com/\($0)/releases/latest/download/latest.json") }
+        #if SIGN_DEV
+        if let override = env["SIGN_UPDATE_FEED"] { feed = URL(string: override) }
+        #endif
+        feedURL = feed
+        publicKey = (info["SignUpdatePublicKey"] as? String)
+            .flatMap { Data(base64Encoded: $0) }
+            .flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.httpAdditionalHeaders = ["User-Agent": "SmartSign/\(currentVersion)"]
+        session = URLSession(configuration: config)
+    }
+
+    func start() {
+        guard isEnabled else { return }
+        removeLeftovers()
+        schedule()
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = nil
+        guard isEnabled, automatic else { return }
+        // Check shortly after launch, then every 6 hours while Sign stays open.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.backgroundCheck() }
+        timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.backgroundCheck() }
+        }
+    }
+
+    private func backgroundCheck() {
+        guard automatic, ready == nil, inFlight == nil else { return }
+        Task { _ = try? await check() }
+    }
+
+    func check() async throws -> UpdateOutcome {
+        if let ready { return .ready(ready) }
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await self.fetchNewer() }
+        inFlight = task
+        onChange?()
+        defer {
+            inFlight = nil
+            onChange?()
+        }
+        return try await task.value
+    }
+
+    private func fetchNewer() async throws -> UpdateOutcome {
+        guard let feedURL, let publicKey else { throw UpdateError.badFeed }
+        let (data, response) = try await session.data(from: feedURL)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if status == 404 { return .upToDate(currentVersion) } // no release published yet
+        guard (200..<300).contains(status),
+              let manifest = try? JSONDecoder().decode(UpdateManifest.self, from: data)
+        else { throw UpdateError.badFeed }
+        guard Self.compare(manifest.version, currentVersion) == .orderedDescending else {
+            return .upToDate(currentVersion)
+        }
+        let target = Bundle.main.bundleURL
+        guard FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path) else {
+            return .manualOnly(manifest.version)
+        }
+        guard let zipURL = URL(string: manifest.url, relativeTo: feedURL)?.absoluteURL,
+              zipURL.scheme == "https" || zipURL.scheme == feedURL.scheme
+        else { throw UpdateError.badFeed }
+
+        let (downloaded, zipResponse) = try await session.download(from: zipURL)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: downloaded) }
+        guard ((zipResponse as? HTTPURLResponse)?.statusCode ?? 200) == 200 else {
+            throw UpdateError.badDownload("The new version couldn’t be downloaded.")
+        }
+        let zip = try Data(contentsOf: downloaded, options: .mappedIfSafe)
+        guard let signature = Data(base64Encoded: manifest.signature),
+              publicKey.isValidSignature(signature, for: zip)
+        else { throw UpdateError.badSignature }
+
+        try? fm.removeItem(at: Self.cacheDir)
+        let dir = Self.cacheDir.appendingPathComponent(manifest.version, isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try await Self.run("/usr/bin/ditto", ["-x", "-k", downloaded.path, dir.path])
+        guard let app = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .first(where: { $0.pathExtension == "app" })
+        else { throw UpdateError.badDownload("The download has no app in it.") }
+        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+              info?["CFBundleShortVersionString"] as? String == manifest.version
+        else { throw UpdateError.badDownload("The download isn’t a \(appName) \(manifest.version) build.") }
+        try await Self.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+
+        let update = ReadyUpdate(version: manifest.version, app: app)
+        ready = update
+        return .ready(update)
+    }
+
+    /// Puts the downloaded build where this copy of Sign lives. Runs as Sign quits.
+    @discardableResult
+    func installReady() -> Bool {
+        guard let ready else { return false }
+        let fm = FileManager.default
+        let target = Bundle.main.bundleURL
+        // Skip if a newer build is already in place, for example from the install script.
+        let onDisk = NSDictionary(contentsOf: target.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
+        if let onDisk, Self.compare(ready.version, onDisk) != .orderedDescending { return false }
+        // Rename the running copy aside (its open files stay valid), then move the new one in.
+        let aside = target.deletingLastPathComponent()
+            .appendingPathComponent(".SmartSign-replaced-\(UUID().uuidString).app")
+        do {
+            try fm.moveItem(at: target, to: aside)
+            do {
+                try fm.moveItem(at: ready.app, to: target)
+            } catch {
+                try? fm.moveItem(at: aside, to: target)
+                throw error
+            }
+        } catch {
+            NSLog("Sign: couldn’t install update %@: %@", ready.version, error.localizedDescription)
+            return false
+        }
+        try? fm.removeItem(at: aside)
+        try? fm.removeItem(at: Self.cacheDir)
+        self.ready = nil
+        return true
+    }
+
+    /// Opens the app at `app` once this process has exited.
+    static func relaunch(_ app: URL) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while /bin/kill -0 \(getpid()) 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open \"$0\"", app.path]
+        try? p.run()
+    }
+
+    private func removeLeftovers() {
+        let parent = Bundle.main.bundleURL.deletingLastPathComponent()
+        let items = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        for name in items where name.hasPrefix(".SmartSign-replaced-") {
+            try? FileManager.default.removeItem(at: parent.appendingPathComponent(name))
+        }
+    }
+
+    nonisolated static func run(_ tool: String, _ args: [String]) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: tool)
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            p.terminationHandler = { p in
+                if p.terminationStatus == 0 { done.resume() }
+                else { done.resume(throwing: UpdateError.badDownload("The new version didn’t pass its checks.")) }
+            }
+            do { try p.run() } catch { done.resume(throwing: error) }
+        }
+    }
+
+    /// Compares versions like 1.2.0 and 1.3.0-beta.1. A pre-release sorts before its release.
+    nonisolated static func compare(_ a: String, _ b: String) -> ComparisonResult {
+        func split(_ v: String) -> ([Int], Bool) {
+            let parts = v.split(separator: "-", maxSplits: 1)
+            let nums = (parts.first ?? "").split(separator: ".").map { Int($0) ?? 0 }
+            return (nums, parts.count > 1)
+        }
+        let (x, xPre) = split(a), (y, yPre) = split(b)
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l < r ? .orderedAscending : .orderedDescending }
+        }
+        if xPre != yPre { return xPre ? .orderedAscending : .orderedDescending }
+        return .orderedSame
+    }
+}
+
+final class DropWebView: WKWebView {
+    var onDrop: (([URL]) -> Void)?
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+        if !urls.isEmpty { onDrop?(urls) }
+        return super.performDragOperation(sender)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
+    WKScriptMessageHandlerWithReply, WKUIDelegate, WKNavigationDelegate
+{
+    var window: NSWindow!
+    var webView: DropWebView!
+    var pageLoaded = false
+    var pendingOpen: [URL] = []
+    var droppedPaths: [String: String] = [:]
+    var dirty = false
+    var store: [String: Any] = [:]
+    let env = ProcessInfo.processInfo.environment
+    lazy var updater = Updater(env: env)
+    var updateItem: NSMenuItem?
+    var autoUpdateItem: NSMenuItem?
+    var relaunchAfterUpdate = false
+    var termSource: DispatchSourceSignal?
+    var shownUpdate: String?
+
+    #if SIGN_DEV
+    var debugMode: Bool { env["SIGN_DEBUG_SNAPSHOT"] != nil }
+    #else
+    let debugMode = false
+    #endif
+
+    lazy var storeURL: URL = {
+        #if SIGN_DEV
+        if let dir = env["SIGN_DEBUG_STORE"] { return URL(fileURLWithPath: dir).appendingPathComponent("store.json") }
+        #endif
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Smart Sign", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("store.json")
+    }()
+
+    // MARK: Launch
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        loadStore()
+        buildMenu()
+        updater.onChange = { [weak self] in self?.refreshUpdateUI() }
+        updater.start()
+
+        // `kill` quits like ⌘Q (unsaved-changes prompt, pending update installed).
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        termSource = term
+
+        let content = WKUserContentController()
+        content.addScriptMessageHandler(self, contentWorld: .page, name: "sign")
+        let json = (try? JSONSerialization.data(withJSONObject: store)) ?? Data("{}".utf8)
+        let boot = "window.__signStore = \(String(data: json, encoding: .utf8) ?? "{}");"
+        content.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = content
+        config.websiteDataStore = .nonPersistent() // WebKit keeps nothing on disk
+
+        webView = DropWebView(frame: .zero, configuration: config)
+        webView.uiDelegate = self
+        webView.navigationDelegate = self
+        webView.onDrop = { [weak self] urls in
+            for url in urls { self?.droppedPaths[url.lastPathComponent] = url.path }
+        }
+
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1240, height: 840),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false
+        )
+        window.title = appName
+        window.minSize = NSSize(width: 860, height: 560)
+        window.contentView = webView
+        window.delegate = self
+        window.tabbingMode = .disallowed
+        if !window.setFrameUsingName("SignMain") { window.center() }
+        window.setFrameAutosaveName("SignMain")
+        window.makeKeyAndOrderFront(nil)
+
+        for arg in CommandLine.arguments.dropFirst() where !arg.hasPrefix("-") {
+            if FileManager.default.fileExists(atPath: arg) { pendingOpen.append(URL(fileURLWithPath: arg)) }
+        }
+
+        if let page = Bundle.main.url(forResource: "Sign", withExtension: "html") {
+            webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if pageLoaded { urls.prefix(1).forEach(openInPage) } else { pendingOpen.append(contentsOf: urls) }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if confirmDiscard() { return .terminateNow }
+        relaunchAfterUpdate = false
+        return .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // A downloaded update goes in as Sign quits, so the next launch is the new version.
+        if updater.installReady(), relaunchAfterUpdate { Updater.relaunch(Bundle.main.bundleURL) }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { confirmDiscard() }
+
+    func confirmDiscard() -> Bool {
+        guard dirty, !debugMode else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Discard the changes to this document?"
+        alert.informativeText = "You haven’t saved a signed copy yet."
+        alert.addButton(withTitle: "Discard")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        let ok = alert.runModal() == .alertFirstButtonReturn
+        if ok { dirty = false }
+        return ok
+    }
+
+    // MARK: Storage
+
+    func loadStore() {
+        guard let data = try? Data(contentsOf: storeURL),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        store = obj
+    }
+
+    func saveStore() {
+        guard let data = try? JSONSerialization.data(withJSONObject: store, options: [.prettyPrinted]) else { return }
+        try? data.write(to: storeURL, options: .atomic)
+    }
+
+    // MARK: Messages from the page
+
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else {
+            replyHandler(nil, "Bad message"); return
+        }
+        switch cmd {
+        case "set":
+            guard let key = body["key"] as? String else { replyHandler(nil, "Missing key"); return }
+            if let value = body["value"], !(value is NSNull) { store[key] = value } else { store.removeValue(forKey: key) }
+            saveStore()
+            replyHandler(true, nil)
+
+        case "open":
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.pdf, .png, .jpeg]
+            panel.allowsMultipleSelection = false
+            panel.beginSheetModal(for: window) { [weak self] result in
+                guard result == .OK, let url = panel.url else { replyHandler(nil, nil); return }
+                replyHandler(self?.payload(for: url), nil)
+            }
+
+        case "save":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
+                replyHandler(["error": "Nothing to save."], nil); return
+            }
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.pdf]
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = body["name"] as? String ?? "signed.pdf"
+            if let dir = body["dir"] as? String, !dir.isEmpty {
+                panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true)
+            }
+            panel.beginSheetModal(for: window) { result in
+                guard result == .OK, let url = panel.url else { replyHandler(nil, nil); return }
+                do {
+                    try data.write(to: url, options: .atomic)
+                    replyHandler(["path": url.path, "name": url.lastPathComponent], nil)
+                } catch {
+                    replyHandler(["error": error.localizedDescription], nil)
+                }
+            }
+
+        case "reveal":
+            if let path = body["path"] as? String {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+            replyHandler(true, nil)
+
+        case "droppedPath":
+            let name = body["name"] as? String ?? ""
+            replyHandler(droppedPaths[name], nil)
+
+        case "dirty":
+            dirty = body["value"] as? Bool ?? false
+            window.isDocumentEdited = dirty
+            replyHandler(true, nil)
+
+        case "doc":
+            let name = body["name"] as? String ?? ""
+            let path = body["path"] as? String ?? ""
+            window.title = name.isEmpty ? appName : name
+            window.representedURL = path.isEmpty ? nil : URL(fileURLWithPath: path)
+            if !path.isEmpty { NSDocumentController.shared.noteNewRecentDocumentURL(URL(fileURLWithPath: path)) }
+            replyHandler(true, nil)
+
+        case "aiStatus":
+            #if canImport(FoundationModels)
+            if #available(macOS 26.0, *) { replyHandler(FieldFinder.status, nil); return }
+            #endif
+            replyHandler("unsupported", nil)
+
+        case "aiFields":
+            #if canImport(FoundationModels)
+            if #available(macOS 26.0, *) {
+                let raw = body["lines"] as? [[String: Any]] ?? []
+                let lines = raw.compactMap { l -> (String, String)? in
+                    guard let id = l["id"] as? String, let text = l["text"] as? String else { return nil }
+                    return (id, text)
+                }
+                let kinds = body["kinds"] as? [String] ?? []
+                let signer = body["signer"] as? String ?? ""
+                Task { @MainActor in
+                    do {
+                        let fields = try await FieldFinder.find(lines: lines, kinds: kinds, signer: signer)
+                        replyHandler(["fields": fields], nil)
+                    } catch {
+                        replyHandler(["error": error.localizedDescription], nil)
+                    }
+                }
+                return
+            }
+            #endif
+            replyHandler(["error": "Apple Intelligence isn’t available on this Mac."], nil)
+
+        case "installUpdate":
+            DispatchQueue.main.async { [self] in
+                restartToUpdate()
+                replyHandler(false, nil) // still running: the person kept their unsaved changes
+            }
+
+        #if SIGN_DEV
+        case "debugWrite":
+            if let out = env["SIGN_DEBUG_OUT"], let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) {
+                try? data.write(to: URL(fileURLWithPath: out))
+            }
+            replyHandler(true, nil)
+
+        case "debugCheckUpdate":
+            Task { @MainActor in
+                do {
+                    switch try await updater.check() {
+                    case .upToDate(let v): replyHandler("upToDate \(v)", nil)
+                    case .ready(let u): replyHandler("ready \(u.version)", nil)
+                    case .manualOnly(let v): replyHandler("manualOnly \(v)", nil)
+                    }
+                } catch {
+                    replyHandler("error \(error.localizedDescription)", nil)
+                }
+            }
+
+        case "debugQuit":
+            relaunchAfterUpdate = body["relaunch"] as? Bool ?? false
+            dirty = false
+            replyHandler(true, nil)
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        #endif
+
+        default:
+            replyHandler(nil, "Unknown command")
+        }
+    }
+
+    func payload(for url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return ["data": data.base64EncodedString(), "name": url.lastPathComponent, "path": url.path]
+    }
+
+    func openInPage(_ url: URL) {
+        guard let p = payload(for: url),
+              let json = try? JSONSerialization.data(withJSONObject: p),
+              let str = String(data: json, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.signApp && window.signApp.openPayload(\(str))")
+    }
+
+    func command(_ name: String) {
+        webView.evaluateJavaScript("window.signApp && window.signApp.command('\(name)')")
+    }
+
+    // MARK: Web view
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageLoaded = true
+        if let first = pendingOpen.first { openInPage(first) }
+        pendingOpen.removeAll()
+        refreshUpdateUI()
+        if debugMode { runDebug() }
+    }
+
+    // Local only: the page may load bundled files, never anything from the network.
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        let scheme = navigationAction.request.url?.scheme ?? ""
+        decisionHandler(["file", "about", "blob", "data"].contains(scheme) ? .allow : .cancel)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        completionHandler(alert.runModal() == .alertFirstButtonReturn)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+        completionHandler()
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg, .webP, .pdf]
+        panel.beginSheetModal(for: window) { result in
+            completionHandler(result == .OK ? panel.urls : nil)
+        }
+    }
+
+    // MARK: Menu bar
+
+    func buildMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About \(appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        if updater.isEnabled {
+            let check = item("Check for Updates…", #selector(menuCheckUpdates), "")
+            let auto = item("Update Automatically", #selector(menuToggleAutoUpdate), "")
+            appMenu.addItem(check)
+            appMenu.addItem(auto)
+            updateItem = check
+            autoUpdateItem = auto
+            refreshUpdateUI()
+        }
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(item("Open…", #selector(menuOpen), "o"))
+        let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: "Open Recent")
+        let setName = NSSelectorFromString("_setMenuName:")
+        if recentMenu.responds(to: setName) { recentMenu.perform(setName, with: "NSRecentDocumentsMenu") }
+        recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
+        recentItem.submenu = recentMenu
+        fileMenu.addItem(recentItem)
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(item("Save Signed PDF…", #selector(menuSave), "s"))
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = fileMenu
+        main.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(item("Undo", #selector(menuUndo), "z"))
+        let redo = item("Redo", #selector(menuRedo), "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redo)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        editMenu.addItem(item("Fill In My Details", #selector(menuAutofill), "f", [.command, .shift]))
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(item("Zoom In", #selector(menuZoomIn), "="))
+        viewMenu.addItem(item("Zoom Out", #selector(menuZoomOut), "-"))
+        viewMenu.addItem(item("Fit Width", #selector(menuZoomFit), "0"))
+        viewItem.submenu = viewMenu
+        main.addItem(viewItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+        NSApp.windowsMenu = windowMenu
+
+        NSApp.mainMenu = main
+    }
+
+    func item(_ title: String, _ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.keyEquivalentModifierMask = mods
+        i.target = self
+        return i
+    }
+
+    @objc func menuOpen() { command("open") }
+    @objc func menuSave() { command("save") }
+    @objc func menuUndo() { command("undo") }
+    @objc func menuRedo() { command("redo") }
+    @objc func menuAutofill() { command("autofill") }
+    @objc func menuZoomIn() { command("zoomIn") }
+    @objc func menuZoomOut() { command("zoomOut") }
+    @objc func menuZoomFit() { command("zoomFit") }
+
+    // MARK: Updates UI
+
+    func refreshUpdateUI() {
+        if let ready = updater.ready {
+            updateItem?.title = "Restart to Update to \(ready.version)"
+        } else {
+            updateItem?.title = updater.isChecking ? "Checking for Updates…" : "Check for Updates…"
+        }
+        autoUpdateItem?.state = updater.automatic ? .on : .off
+        // Tell the page once, so it can show its "Restart to update" button.
+        if let ready = updater.ready, pageLoaded, shownUpdate != ready.version {
+            shownUpdate = ready.version
+            webView.evaluateJavaScript("window.signApp && window.signApp.updateReady && window.signApp.updateReady({version: '\(ready.version)'})")
+        }
+    }
+
+    @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(menuCheckUpdates) { return !updater.isChecking }
+        return true
+    }
+
+    @objc func menuToggleAutoUpdate() {
+        updater.automatic.toggle()
+        refreshUpdateUI()
+    }
+
+    @objc func menuCheckUpdates() {
+        if updater.ready != nil { restartToUpdate(); return }
+        Task { @MainActor in
+            do {
+                switch try await updater.check() {
+                case .upToDate(let version):
+                    showAlert("\(appName) is up to date.", "You have version \(version).")
+                case .ready(let update):
+                    let alert = NSAlert()
+                    alert.messageText = "\(appName) \(update.version) is ready."
+                    alert.informativeText = "Restart now to start using it. Otherwise it installs the next time you quit \(appName)."
+                    alert.addButton(withTitle: "Restart Now")
+                    alert.addButton(withTitle: "Later")
+                    alert.beginSheetModal(for: window) { [weak self] response in
+                        if response == .alertFirstButtonReturn { self?.restartToUpdate() }
+                    }
+                case .manualOnly(let version):
+                    let alert = NSAlert()
+                    alert.messageText = "\(appName) \(version) is out."
+                    alert.informativeText = "\(appName) can’t replace itself in this folder. Move it to Applications, or download the new version."
+                    alert.addButton(withTitle: "Download")
+                    alert.addButton(withTitle: "Later")
+                    alert.beginSheetModal(for: window) { [weak self] response in
+                        if response == .alertFirstButtonReturn, let page = self?.updater.releasesPage {
+                            NSWorkspace.shared.open(page)
+                        }
+                    }
+                }
+            } catch {
+                showAlert("Couldn’t check for updates.", error.localizedDescription)
+            }
+        }
+    }
+
+    func restartToUpdate() {
+        guard updater.ready != nil else { return }
+        relaunchAfterUpdate = true
+        NSApp.terminate(nil) // asks about unsaved changes first; a cancel clears relaunchAfterUpdate
+    }
+
+    func showAlert(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.beginSheetModal(for: window)
+    }
+
+    // MARK: Self-test (dev builds, only when SIGN_DEBUG_SNAPSHOT is set)
+
+    func runDebug() {
+        #if SIGN_DEV
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [self] in
+            // The script may await promises; its return value is written to SIGN_DEBUG_RESULT.
+            let js = env["SIGN_DEBUG_JS"] ?? "return 0"
+            webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { [self] result in
+                if let out = env["SIGN_DEBUG_RESULT"] {
+                    let text: String
+                    switch result {
+                    case .success(let value): text = "\(value)"
+                    case .failure(let error): text = "error: \(error)"
+                    }
+                    try? text.write(toFile: out, atomically: true, encoding: .utf8)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                    webView.takeSnapshot(with: nil) { [self] image, _ in
+                        if let image, let tiff = image.tiffRepresentation,
+                           let rep = NSBitmapImageRep(data: tiff),
+                           let png = rep.representation(using: .png, properties: [:]),
+                           let out = env["SIGN_DEBUG_SNAPSHOT"] {
+                            try? png.write(to: URL(fileURLWithPath: out))
+                        }
+                        dirty = false
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+        }
+        #endif
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()
