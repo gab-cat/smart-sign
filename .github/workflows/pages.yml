@@ -9,6 +9,8 @@ on:
       - "site/**"
       - "web/**"
       - "source/build.py"
+      - "source/build-site.sh"
+      - "source/web.sh"
       - "source/vendor/**"
       - "source/fonts/**"
       - ".github/workflows/pages.yml"
@@ -33,11 +35,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          bun-version-file: web/package.json
+
+      # Bun's package cache plus node_modules, so an unchanged lockfile installs nothing.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            web/node_modules
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - name: Install the web app's packages
+        run: cd web && bun install --frozen-lockfile
 
       - name: Build the app's page for the live demo
         run: ./source/build-site.sh

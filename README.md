@@ -54,9 +54,9 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 ./source/build.sh
 ```
 
-This needs the Xcode command line tools and Node.js, and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
+This needs the Xcode command line tools and [Bun](https://bun.sh) (Node.js works too), and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
 
-The interface is a React app in `web/`. To work on it in a browser, run `npm install` and `npm run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents.
+The interface is a React app in `web/`. To work on it in a browser, run `bun install` and `bun run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents.
 
 ## Website
 

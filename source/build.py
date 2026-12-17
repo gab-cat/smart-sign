@@ -13,7 +13,7 @@ here = Path(__file__).resolve().parent
 dist = here.parent / "web" / "dist"
 page = dist / "index.html"
 if not page.exists():
-    sys.exit("build.py: web/dist/index.html is missing. Run `npm run build` in web/ first.")
+    sys.exit("build.py: web/dist/index.html is missing. Run `bun run build` in web/ first.")
 html = page.read_text(encoding="utf-8")
 
 

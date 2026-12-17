@@ -28,20 +28,35 @@ jobs:
           fi
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          bun-version-file: web/package.json
+
+      # Bun's package cache plus node_modules, so an unchanged lockfile installs nothing.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            web/node_modules
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
 
       - name: Install the web app's packages
-        run: npm --prefix web ci --no-audit --no-fund
+        run: cd web && bun install --frozen-lockfile
+
+      # Compiled Swift binaries and the icon, reused when their sources haven't changed.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/swift
+          key: swift-${{ runner.os }}-${{ hashFiles('source/*.swift') }}
+          restore-keys: swift-${{ runner.os }}-
 
       - name: Build
         env:
           BUILD: ${{ github.run_number }}
           UPDATE_REPO: ${{ github.repository }}
           RELEASE: "1"
+          SWIFT_CACHE: ${{ github.workspace }}/.cache/swift
         run: ./source/build.sh
 
       - name: Package and sign the update

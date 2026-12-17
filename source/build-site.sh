@@ -5,8 +5,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 web="$here/../web"
 site="$here/../site"
-[ -d "$web/node_modules" ] || npm --prefix "$web" ci --no-audit --no-fund
-npm --prefix "$web" run build
+source "$here/web.sh"
+build_web "$web"
 mkdir -p "$site/app"
 python3 "$here/build.py" "$site/app/Sign.html"
 cp "$here/fonts/OFL-Inter.txt" "$site/app/OFL-Inter.txt"
