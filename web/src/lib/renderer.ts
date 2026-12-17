@@ -237,6 +237,7 @@ export class PageRenderer {
         ...boxes.map((b, k) => {
           const d = document.createElement("div")
           d.dataset.pdfImage = String(k)
+          if (b.liftable) d.dataset.movable = ""
           d.style.cssText = `left:${(100 * b.x) / p.w}%;top:${(100 * b.y) / p.h}%;width:${(100 * b.w) / p.w}%;height:${(100 * b.h) / p.h}%`
           return d
         })

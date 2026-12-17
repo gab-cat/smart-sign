@@ -2,25 +2,28 @@
 
 Website: [gab-cat.github.io/smart-sign](https://gab-cat.github.io/smart-sign/). Download the [latest release](https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg).
 
-A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then save a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
+A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then export a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
 
+- **Save and Export.** Save (⌘S) keeps your work in Smart Sign, so everything you placed can still be moved, changed or removed later. Export (⌘E) writes the signed PDF for sending. Opening the same PDF again, or the PDF you exported from it, brings back your saved items, still editable. To start over from the file itself, choose Open the file as is in the message that appears.
+- **Recent.** The start page lists the documents you opened lately. Ones you saved show how many items they hold. Remove one with the × beside it; that deletes Smart Sign's saved copy, not your PDF.
 - **Signature sets.** A set holds everything one signer uses: signature, initials, details such as name, email or employee number, the date format, and the text style (font, size, colour, bold, italic, underline). Keep one for Personal and one for Work, and pick it from the list under Signatures. Choose New set… to add one, or the pencil to change or delete it.
 - **Drag and drop.** Drag your signature, initials, a detail, Text or a stamp from the sidebar onto the page, and it lands where you let go. Clicking an item and then the page works too. Press Esc to cancel a drag.
-- **Tabs.** Open several PDFs at once, each in its own tab. ⌘T opens another, ⌘W closes one, and ⌃Tab moves between them. Smart Sign asks before closing a tab with changes you haven't saved.
-- **PDF tools.** Under the wrench, and under the arrow beside Save: combine PDFs, convert images and Word, RTF or text files to PDF, compress, split into several files, and save pages as images or text. Pages view lets you reorder, turn, duplicate, delete and add pages by dragging thumbnails.
+- **Tabs.** Open several PDFs at once, each in its own tab. ⌘T opens another, ⌘W closes one, and ⌃Tab moves between them. Closing a tab or quitting with unsaved changes asks whether to save them.
+- **PDF tools.** Under the wrench, and under the arrow beside Export: combine PDFs, convert images and Word, RTF or text files to PDF, compress, split into several files, and save pages as images or text. Pages view lets you reorder, turn, duplicate, delete and add pages by dragging thumbnails.
 - **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number. It reads lines, boxes and table cells, so values land on the blank and not on its caption, and signatures are sized to the line.
 - **Typed signatures.** In the signature or initials dialog, choose Type to write your name in one of the handwriting fonts that come with macOS.
 - **Pictures and shapes.** Add a picture with Picture or by pasting or dropping it on a page. The menu beside Picture holds checkmarks, crosses, rectangles, ellipses, lines and arrows; hold Shift while drawing for a square, a circle or a straight line.
 - **Stamps.** N/A, Approved, Received and Paid stamps, in the set's colour. The last three carry today's date in the set's date format. In the saved PDF a stamp's words are real text, so they can be searched and copied.
 - **In this document.** The sidebar lists everything you've placed, page by page. Click an item to go to it and select it, or remove it from there. Under Still blank are the labelled lines and boxes nobody has filled yet; click one to jump to it. Click a section's heading to fold it away.
-- **Text and pictures in the PDF.** Select a PDF's own text and copy it. Click a picture in the PDF to copy it or save it as a PNG.
+- **Text and pictures in the PDF.** Select a PDF's own text and copy it. Click a picture in the PDF to copy it or save it as a PNG. To move or resize one of the PDF's pictures, drag it, double-click it, or click it and choose Move; it becomes an item like any you placed, and undo puts it back. Pictures inside a form field or a drawing stay where they are.
 - **Moving around.** Hover the rail on the right to see a page before you go to it, click the page number to type another, and use Space, Home and End. Drag the Sign and Pages switch to the right if you'd rather have it next to Smart Fill.
 - **Default PDF app.** Smart Sign offers to open your PDFs, once, on its start page. You can also choose Open PDFs with Smart Sign in the Smart Sign menu.
-- **File name.** Click the document's name to choose what the signed copy is called. If you leave it, the copy is saved as `name-signed.pdf`.
+- **File name.** Click the document's name to choose what the exported copy is called. If you leave it, the copy is saved as `name-signed.pdf`.
 - **Light and dark.** Smart Sign follows the system appearance. Choose Light or Dark at the bottom of the sidebar or in View → Appearance.
+- **Version.** The version number at the bottom of the sidebar shows which version you have. Click it to check for a newer one.
 - **Shortcuts.** Press `?` or choose Help → Keyboard Shortcuts to see them all. Each button's tooltip shows its shortcut.
 
-Documents, your signature and your details stay on your Mac. The only network request Smart Sign makes is its update check against this repo's releases.
+Documents, your signature and your details stay on your Mac. Saved work lives in `~/Library/Application Support/Smart Sign/Documents`. The only network request Smart Sign makes is its update check against this repo's releases.
 
 ## Install
 
@@ -32,7 +35,7 @@ This puts Smart Sign in Applications and opens it. You can also download `SmartS
 
 ## Updates
 
-Smart Sign checks for a new release when it opens and every 6 hours. It downloads the new version in the background and checks its signature against the key built into the app. The update installs when you quit, or right away when you click Restart to update. Turn this off with Smart Sign → Update Automatically.
+Smart Sign checks for a new release when it opens and every 6 hours. It downloads the new version in the background and checks its signature against the key built into the app. The update installs when you quit, or right away when you click Restart to update, in the sidebar or in the version menu. If a document has unsaved changes, Smart Sign asks whether to save them first. Turn this off with Smart Sign → Update Automatically.
 
 ## Release a version
 

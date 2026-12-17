@@ -661,7 +661,7 @@
 		$("#mini-fill").addEventListener("click", runFill);
 		$("#mini-save").addEventListener("click", () => {
 			showToast(
-				`${icon("download")}<span class="toast-text">The live demo saves a real signed PDF</span><a href="#demo" data-demo-link>Open it</a>`,
+				`${icon("download")}<span class="toast-text">The live demo exports a real signed PDF</span><a href="#demo" data-demo-link>Open it</a>`,
 			);
 		});
 		$("#mini-toast").addEventListener("click", (e) => {
@@ -1175,7 +1175,7 @@
 		box.classList.add("ui");
 		const KEYS = [
 			["Smart Fill", ["⇧", "⌘", "F"]],
-			["Save signed PDF", ["⌘", "S"]],
+			["Export signed PDF", ["⌘", "E"]],
 			["Signature", ["S"]],
 			["Date", ["D"]],
 		];

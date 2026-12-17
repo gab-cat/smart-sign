@@ -1,30 +1,34 @@
-import { CopyIcon, DownloadIcon, MinusIcon, PlusIcon, Redo2Icon, Undo2Icon } from "lucide-react"
+import { CopyIcon, DownloadIcon, MinusIcon, MoveIcon, PlusIcon, Redo2Icon, Undo2Icon } from "lucide-react"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { Spinner } from "@/components/ui/spinner"
 import { AnnoView, MarkSvg, StampSvg, textCss } from "@/components/anno-view"
 import { stampLayout } from "@/lib/stamps"
 import { PageRail } from "@/components/page-rail"
 import { Tip } from "@/components/tip"
 import { clamp, formatDate } from "@/lib/constants"
 import { bytesToB64, callNative, isNative, saveFile } from "@/lib/native"
-import { cropPage, imageBoxes, type Box } from "@/lib/page-objects"
+import { cropPage, imageBoxes, type Pic } from "@/lib/page-objects"
 import { pictureSize } from "@/lib/picture"
 import { PageRenderer } from "@/lib/renderer"
 import { SHAPES } from "@/lib/shapes"
 import { baseName, defaultImageSize } from "@/lib/signature"
 import type { Anno, Mode, PageInfo, ShapeKind, Tab } from "@/lib/types"
 import { capturePointer, cn } from "@/lib/utils"
+import { useLeaving } from "@/lib/leaving"
 import {
   addText,
   anchorAt,
+  carryPages,
   commitEditing,
   dragShape,
   endShape,
   fitScale,
   getPageInView,
   goToPage,
+  liftPicture,
   markSize,
   stampScale,
   MAX_SCALE,
@@ -40,6 +44,7 @@ import {
   takeAnchor,
   takePendingPage,
   undo,
+  updateAnno,
   zoomFit,
   zoomIn,
   zoomOut,
@@ -88,8 +93,9 @@ async function savePdfPicture() {
   }
 }
 
-function PictureSelection({ p, index, scale }: { p: PageInfo; index: number; scale: number }) {
-  const [box, setBox] = useState<Box | null>(null)
+function PictureSelection({ p, page, index, scale, leaving }: { p: PageInfo; page: number; index: number; scale: number; leaving: boolean }) {
+  const [box, setBox] = useState<Pic | null>(null)
+  const busy = useApp((s) => s.pageBusy)
   useEffect(() => {
     let live = true
     imageBoxes(p).then((list) => live && setBox(list[index] || null))
@@ -99,7 +105,7 @@ function PictureSelection({ p, index, scale }: { p: PageInfo; index: number; sca
   }, [p, index])
   if (!box) return null
   return (
-    <div className="pdf-picture-picked" style={{ left: box.x * scale, top: box.y * scale, width: box.w * scale, height: box.h * scale }}>
+    <div className="pdf-picture-picked" data-leaving={leaving ? "" : undefined} style={{ left: box.x * scale, top: box.y * scale, width: box.w * scale, height: box.h * scale }}>
       <div
         data-item-bar
         onPointerDown={(e) => {
@@ -108,6 +114,12 @@ function PictureSelection({ p, index, scale }: { p: PageInfo; index: number; sca
         }}
         className="enter-pop absolute bottom-[calc(100%+9px)] -left-[5px] z-10 flex gap-px rounded-md border bg-popover p-0.5 text-[13px] leading-none text-popover-foreground"
       >
+        <Tip label={box.liftable ? "Move and resize it. Or drag it, or double-click it." : "Part of a form or drawing, so it stays in place"} side="top">
+          <Button variant="ghost" size="xs" className="gap-1.5" disabled={busy} aria-busy={busy} onClick={() => liftPicture(page, index)}>
+            {busy ? <Spinner /> : <MoveIcon />}
+            Move
+          </Button>
+        </Tip>
         <Tip label="Copy picture" keys="⌘ C" side="top">
           <Button variant="ghost" size="xs" className="gap-1.5" onClick={copyPdfPicture}>
             <CopyIcon />
@@ -143,7 +155,8 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
   const text = useRef<HTMLDivElement>(null)
   const pictures = useRef<HTMLDivElement>(null)
   const spot = useApp((s) => (s.spot?.page === i ? s.spot : null))
-  useEffect(() => renderer.observe(i, el.current!, holder.current!, { text: text.current, images: pictures.current }), [renderer, i])
+  const [shownPick, pickLeaving] = useLeaving(picked)
+  useLayoutEffect(() => renderer.observe(i, el.current!, holder.current!, { text: text.current, images: pictures.current }), [renderer, i])
 
   const point = (e: { clientX: number; clientY: number }) => {
     const r = el.current!.getBoundingClientRect()
@@ -188,8 +201,56 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
     if (pic) {
       e.preventDefault()
       window.getSelection()?.removeAllRanges()
-      setState({ pdfImage: { page: i, index: Number(pic.dataset.pdfImage) } })
+      const index = Number(pic.dataset.pdfImage)
+      setState({ pdfImage: { page: i, index } })
+      dragPicture(e, index)
     } else if (getState().pdfImage) setState({ pdfImage: null })
+  }
+
+  // Dragging one of the PDF's own pictures takes it off the page as an item that follows the pointer.
+  const dragPicture = (e: React.PointerEvent, index: number) => {
+    // Taking the picture off redraws the page, so positions come from whichever element is
+    // page i at the time, and the pointer is held by the document rather than the page.
+    const at = (ev: { clientX: number; clientY: number }) => {
+      const node = el.current?.isConnected ? el.current : document.querySelector<HTMLElement>(`[data-pages] .pdf-page[data-page="${i}"]`)
+      if (!node) return last
+      const r = node.getBoundingClientRect()
+      return { x: (ev.clientX - r.left) / scale, y: (ev.clientY - r.top) / scale }
+    }
+    const start = point(e)
+    let last = start
+    const follow = () => {
+      if (id == null) return
+      const a = activeTab()?.annos.find((x) => x.id === id)
+      if (!a || a.type !== "image") return
+      origin ||= { x: a.x, y: a.y }
+      updateAnno(id, { x: clamp(origin.x + last.x - start.x, 0, Math.max(0, p.w - a.w)), y: clamp(origin.y + last.y - start.y, 0, Math.max(0, p.h - a.h)) }, "none")
+    }
+    let id: number | null = null
+    let origin: { x: number; y: number } | null = null
+    let lifting = false
+    const move = (ev: PointerEvent) => {
+      last = at(ev)
+      if (!lifting && Math.hypot(last.x - start.x, last.y - start.y) * scale > 4) {
+        lifting = true
+        capturePointer(document.documentElement, e.pointerId)
+        document.documentElement.classList.add("grabbing")
+        liftPicture(i, index).then((n) => {
+          id = n
+          follow()
+        })
+      }
+      follow()
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointercancel", up)
+      document.documentElement.classList.remove("grabbing")
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", up)
   }
   // A double-click adds text, so it should not also select a word of the page's own text.
   const onMouseDown = (e: React.MouseEvent) => {
@@ -198,6 +259,11 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
   const onDoubleClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("[data-anno], [data-item-bar]") || getState().mode) return
     window.getSelection()?.removeAllRanges()
+    const pic = document.elementsFromPoint(e.clientX, e.clientY).find((n): n is HTMLElement => n instanceof HTMLElement && n.matches("[data-pdf-image]"))
+    if (pic && el.current?.contains(pic)) {
+      liftPicture(i, Number(pic.dataset.pdfImage))
+      return
+    }
     setState({ pdfImage: null })
     const { x, y } = point(e)
     addText(i, x, y, "")
@@ -217,7 +283,7 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
       <div ref={holder} className="pdf-canvas" />
       <div ref={text} className="textLayer" />
       <div ref={pictures} className="pdf-pictures" />
-      {picked != null ? <PictureSelection p={p} index={picked} scale={scale} /> : null}
+      {shownPick != null ? <PictureSelection p={p} page={i} index={shownPick} scale={scale} leaving={pickLeaving} /> : null}
       {spot ? (
         <div
           key={spot.at}
@@ -290,12 +356,14 @@ function hintFor(m: Mode) {
 }
 
 function PlaceHint() {
-  const mode = useApp((s) => s.mode)
+  const live = useApp((s) => s.mode)
   const dragging = useApp((s) => s.dragging)
+  const [mode, leaving] = useLeaving(live)
   if (!mode) return null
   return (
     <div
       key={mode.id}
+      data-leaving={leaving ? "" : undefined}
       className="enter pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-2 rounded-md bg-foreground pr-1.5 pl-3 whitespace-nowrap text-background"
     >
       {dragging ? "Drop it on the page" : hintFor(mode)}
@@ -422,7 +490,27 @@ export function Viewer({ tab }: { tab: Tab }) {
     tabRef.current = tab
   })
 
-  const renderer = useMemo(() => new PageRenderer(tab.pages), [tab.pages])
+  // When the new bytes draw the same as the old (a picture became an item), the old drawings
+  // stay on screen until the new ones are ready, so nothing blinks.
+  const carried = useRef<Map<number, HTMLCanvasElement> | null>(null)
+  const renderer = useMemo(() => {
+    const c = carryPages
+    if (c && c.tabId === tab.id && c.version === tab.version && scroller.current) {
+      const m = new Map<number, HTMLCanvasElement>()
+      for (const pg of scroller.current.querySelectorAll<HTMLElement>(".pdf-page")) {
+        const cv = pg.querySelector<HTMLCanvasElement>(".pdf-canvas > canvas")
+        if (cv) m.set(Number(pg.dataset.page), cv)
+      }
+      carried.current = m
+    }
+    return new PageRenderer(tab.pages)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.pages])
+  useLayoutEffect(() => {
+    const m = carried.current
+    carried.current = null
+    if (m) for (const [i, cv] of m) renderer.placeholder(i, cv)
+  }, [renderer])
   const byPage = useMemo(() => {
     const m = new Map<number, Anno[]>()
     for (const a of tab.annos) {

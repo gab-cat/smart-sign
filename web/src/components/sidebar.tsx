@@ -1,5 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible"
 import { NightSky } from "@/components/night-sky"
+import { VersionButton } from "@/components/version-button"
 import {
   AlignLeftIcon,
   ArrowUpRightIcon,
@@ -42,7 +43,6 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Kbd } from "@/components/ui/kbd"
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
@@ -616,14 +616,15 @@ export function Sidebar() {
       </div>
       <footer className="flex shrink-0 flex-col gap-2 border-t px-3.5 py-2.5">
         <UpdateRow />
-        <div className="flex items-center justify-between">
+        <div className="flex items-center gap-0.5">
           <Tip label="Keyboard shortcuts" keys="?" side="top">
             <Button variant="ghost" size="sm" className="-ml-1.5 gap-2" onClick={() => setState({ keysOpen: true })}>
               <KeyboardIcon />
               Shortcuts
-              <Kbd className={cn("ml-0.5")}>?</Kbd>
             </Button>
           </Tip>
+          <VersionButton />
+          <div className="flex-1" />
           <ThemeSwitch />
         </div>
       </footer>

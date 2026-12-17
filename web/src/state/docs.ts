@@ -21,7 +21,11 @@ import { boxFromDrag, defaultShapeSize, isLine, turnShape } from "@/lib/shapes"
 import { stampLayout } from "@/lib/stamps"
 import { baseName, defaultImageSize, outputName } from "@/lib/signature"
 import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, Snap, Tab } from "@/lib/types"
-import { activeSet, activeTab, ask, getState, setState, updateTab } from "./store"
+import { hashBytes } from "@/lib/library"
+import { LiftError, picturePixels, removePicture } from "@/lib/lift"
+import { imageBoxes } from "@/lib/page-objects"
+import { afterExport, noteOpened, openSaved, saveCopy } from "./library"
+import { activeSet, activeTab, choose, getState, setState, updateTab } from "./store"
 
 let nextAnnoId = 1
 const hist = new Map<string, { key: string | null; time: number }>()
@@ -192,10 +196,17 @@ export function checkpoint(tabId: string, key?: string, snap?: Snap) {
   updateTab(tabId, (t) => ({ undo: [...t.undo.slice(-199), snap || { annos: t.annos }], redo: [] }))
 }
 
+/**
+ * Set when a document's new bytes draw the same as the old ones (a picture became an item), so
+ * the page view can keep showing the old drawing until the new one is ready.
+ */
+export let carryPages: { tabId: string; version: number } | null = null
+
 async function restore(t: Tab, snap: Snap) {
   if (snap.bytes && snap.bytes !== t.bytes) {
     const { doc, pages } = await openPdf(snap.bytes)
     const old = t.doc
+    if (snap.same) carryPages = { tabId: t.id, version: t.version + 1 }
     updateTab(t.id, (x) => ({ bytes: snap.bytes!, doc, pages, annos: snap.annos, version: x.version + 1, dirty: true }))
     old.destroy()
   } else {
@@ -209,7 +220,7 @@ export async function undo() {
   const t = activeTab()
   if (!t || !t.undo.length || getState().pageBusy) return
   const snap = t.undo[t.undo.length - 1]
-  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined }
+  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined, same: snap.same }
   hist.set(t.id, { key: null, time: 0 })
   updateTab(t.id, (x) => ({ undo: x.undo.slice(0, -1), redo: [...x.redo, current] }))
   await restore(t, snap)
@@ -220,7 +231,7 @@ export async function redo() {
   const t = activeTab()
   if (!t || !t.redo.length || getState().pageBusy) return
   const snap = t.redo[t.redo.length - 1]
-  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined }
+  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined, same: snap.same }
   hist.set(t.id, { key: null, time: 0 })
   updateTab(t.id, (x) => ({ redo: x.redo.slice(0, -1), undo: [...x.undo, current] }))
   await restore(t, snap)
@@ -486,12 +497,16 @@ export function endShape(id: number) {
 }
 
 // ---------- Tabs ----------
-type Incoming = { bytes: Uint8Array; name: string; path: string }
+export type Incoming = { bytes: Uint8Array; name: string; path: string }
 
-function makeTab(bytes: Uint8Array, name: string, path: string, kind: Tab["kind"], doc: Tab["doc"], pages: Tab["pages"]): Tab {
+/** Items from a saved copy, with ids that can't clash with ones already in use. */
+export const freshIds = (annos: Anno[]) => annos.map((a) => ({ ...a, id: nextAnnoId++ }))
+
+export function makeTab(bytes: Uint8Array, name: string, path: string, kind: Tab["kind"], doc: Tab["doc"], pages: Tab["pages"]): Tab {
   const lastDir = activeTab()?.dir || ""
   return {
     id: newId("t"),
+    docId: newId("d"),
     name,
     path,
     dir: path ? path.replace(/\/[^/]*$/, "") : lastDir,
@@ -513,11 +528,14 @@ function makeTab(bytes: Uint8Array, name: string, path: string, kind: Tab["kind"
   }
 }
 
-/** Opens files in new tabs. A file that's already open comes to the front instead. */
-export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file", view: Tab["view"] = "sign") {
+/**
+ * Opens files in new tabs. A file that's already open comes to the front instead, and a file
+ * with a saved copy opens the copy, items and all. `fresh` opens the file as it is.
+ */
+export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file", view: Tab["view"] = "sign", opts: { fresh?: boolean } = {}) {
   let last: string | null = null
   for (const f of files) {
-    const open = f.path && getState().tabs.find((t) => t.path === f.path)
+    const open = !opts.fresh && f.path && getState().tabs.find((t) => t.path === f.path)
     if (open) {
       last = open.id
       continue
@@ -527,10 +545,17 @@ export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file"
       continue
     }
     try {
+      const hash = await hashBytes(f.bytes)
+      const saved = opts.fresh || kind === "new" ? null : await openSaved(hash, f)
+      if (saved) {
+        last = saved
+        continue
+      }
       const conv = await asPdfBytes(f.bytes, f.name)
       const { doc, pages } = await openPdf(conv.bytes)
       const tab = makeTab(conv.bytes, conv.name, conv.name === f.name ? f.path : "", kind, doc, pages)
       tab.view = view
+      tab.docId = noteOpened(tab, hash, f.path, opts.fresh)
       setState((s) => ({ tabs: [...s.tabs, tab] }))
       last = tab.id
     } catch (err) {
@@ -562,13 +587,22 @@ export async function closeTab(id?: string) {
     return
   }
   if (t.dirty) {
-    const ok = await ask({
-      title: "Close without saving?",
-      body: `Your changes to ${baseName(t.name)} haven’t been saved.`,
-      action: "Close",
-      destructive: true,
+    const answer = await choose({
+      title: `Save your changes to ${baseName(t.name)}?`,
+      body: "If you don’t save, the changes since you last saved are lost.",
+      action: "Save",
+      alt: "Don’t save",
     })
-    if (!ok) return
+    if (answer === "cancel") return
+    if (answer === "ok") {
+      try {
+        await saveCopy(t.id)
+      } catch (err) {
+        console.error(err)
+        toast.error("Could not save, so the tab stayed open. " + ((err as Error)?.message || ""))
+        return
+      }
+    }
   }
   const tabs = getState().tabs
   const i = tabs.findIndex((x) => x.id === t.id)
@@ -662,29 +696,31 @@ export async function signedBytes(t: Tab) {
   return buildPdf(t.bytes, t.pages, t.annos)
 }
 
-export async function saveActive() {
+/** Export: writes the signed PDF where the person picks, and keeps the editable copy. */
+export async function exportActive() {
   const s = getState()
   const t = activeTab(s)
-  if (!t || s.saving) return
+  if (!t || s.exporting) return
   commitEditing()
   const tab = activeTab()!
   if (!tab.annos.length && !tab.pagesChanged && tab.kind !== "new") {
     toast("Nothing added yet. Place a signature or some text first.")
     return
   }
-  setState({ saving: true })
+  setState({ exporting: true })
   try {
     const { bytes, flattened } = await signedBytes(tab)
     const r = await saveFile(bytes, outputName(tab), tab.dir)
     if (!r) return
-    updateTab(tab.id, { dirty: false, dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
+    updateTab(tab.id, { dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
+    await afterExport(tab.id, bytes)
     const note = flattened ? " The original is protected, so its pages were saved as images." : ""
-    toast(`Saved ${r.name}.${note}`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
+    toast(`Exported ${r.name}.${note}`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
   } catch (err) {
     console.error(err)
-    toast.error("Could not save the PDF. " + ((err as Error)?.message || ""))
+    toast.error("Could not export the PDF. " + ((err as Error)?.message || ""))
   } finally {
-    setState({ saving: false })
+    setState({ exporting: false })
   }
 }
 
@@ -726,6 +762,46 @@ export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = []
     console.error(err)
     toast.error("Could not change the pages. " + ((err as Error)?.message || ""))
     return false
+  } finally {
+    setState({ pageBusy: false })
+  }
+}
+
+/**
+ * Takes one of the PDF's own pictures off its page and puts it back as an item in the same
+ * place, so it can be moved, resized or deleted. One undo step puts the page back as it was.
+ */
+export async function liftPicture(page: number, index: number): Promise<number | null> {
+  const t = activeTab()
+  if (!t || getState().pageBusy) return null
+  const p = t.pages[page]
+  const pic = p && (await imageBoxes(p))[index]
+  if (!pic) return null
+  if (!pic.liftable) {
+    toast("This picture is part of a form or drawing, so it stays in place. You can still copy it.")
+    return null
+  }
+  setState({ pageBusy: true })
+  try {
+    const [src, bytes] = await Promise.all([picturePixels(p, pic), removePicture(t.bytes, page, p, pic)])
+    const { doc, pages } = await openPdf(bytes)
+    const now = activeTab()
+    if (now?.id !== t.id || now.bytes !== t.bytes) {
+      doc.destroy()
+      return null
+    }
+    checkpoint(t.id, undefined, { annos: t.annos, bytes: t.bytes, same: true })
+    const anno = { id: nextAnnoId++, type: "image", page, src, x: pic.x, y: pic.y, w: pic.w, h: pic.h } as Anno
+    const old = t.doc
+    carryPages = { tabId: t.id, version: t.version + 1 }
+    updateTab(t.id, (x) => ({ bytes, doc, pages, annos: [...x.annos, anno], version: x.version + 1, dirty: true, pagesChanged: true }))
+    setState({ pdfImage: null, selected: anno.id })
+    setTimeout(() => old.destroy(), 300)
+    return anno.id
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof LiftError ? err.message : "Could not move this picture.")
+    return null
   } finally {
     setState({ pageBusy: false })
   }

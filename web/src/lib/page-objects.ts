@@ -4,13 +4,19 @@ import type { PageInfo } from "./types"
 /** A box on a page in PDF points, from the top-left corner as the page is shown. */
 export type Box = { x: number; y: number; w: number; h: number }
 
-const cache = new WeakMap<object, Promise<Box[]>>()
+/**
+ * A picture on a page. `liftable` when it is drawn by the page itself (not inside a drawing
+ * or a form field), so it can be taken off the page and placed again as an item.
+ */
+export type Pic = Box & { full: Box; id: string | null; inline: unknown; ctm: number[]; liftable: boolean }
+
+const cache = new WeakMap<object, Promise<Pic[]>>()
 
 /**
  * Pictures painted on a page, from its drawing instructions. Tiny ones (bullets, rules) and
  * ones that fill the page (scans, backgrounds) are left out: those are not what people pick.
  */
-export function imageBoxes(p: PageInfo): Promise<Box[]> {
+export function imageBoxes(p: PageInfo): Promise<Pic[]> {
   let hit = cache.get(p.page)
   if (!hit) {
     hit = findImages(p).catch(() => [])
@@ -19,45 +25,98 @@ export function imageBoxes(p: PageInfo): Promise<Box[]> {
   return hit
 }
 
-async function findImages(p: PageInfo): Promise<Box[]> {
+/** Where a picture drawn with this transform lands on the page as shown, clipped to the page. */
+export function boxOf(p: PageInfo, ctm: number[]): Box {
+  const U = pdfjsLib.Util
+  const pts = [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ].map(([x, y]) => U.applyTransform(U.applyTransform([x, y], ctm), p.vp1.transform))
+  const xs = pts.map((q: number[]) => q[0])
+  const ys = pts.map((q: number[]) => q[1])
+  const x0 = Math.max(0, Math.min(...xs))
+  const y0 = Math.max(0, Math.min(...ys))
+  return { x: x0, y: y0, w: Math.min(p.w, Math.max(...xs)) - x0, h: Math.min(p.h, Math.max(...ys)) - y0 }
+}
+
+/** The box around a rectangle in user space, as shown on the page. */
+function shownBox(p: PageInfo, ctm: number[], r: number[]): Box {
+  const U = pdfjsLib.Util
+  const pts = [
+    [r[0], r[1]],
+    [r[2], r[1]],
+    [r[0], r[3]],
+    [r[2], r[3]],
+  ].map(([x, y]) => U.applyTransform(U.applyTransform([x, y], ctm), p.vp1.transform))
+  const xs = pts.map((q: number[]) => q[0])
+  const ys = pts.map((q: number[]) => q[1])
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
+}
+
+function overlap(a: Box, b: Box): Box {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) }
+}
+
+export const sameBox = (a: Box, b: Box) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1
+
+async function findImages(p: PageInfo): Promise<Pic[]> {
   const list = await p.page.getOperatorList()
   const OPS = pdfjsLib.OPS
   const U = pdfjsLib.Util
   const paints = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObject, OPS.paintJpegXObject].filter((x) => x != null))
   let ctm = [1, 0, 0, 1, 0, 0]
   const stack: number[][] = []
-  const out: Box[] = []
+  // A picture cropped in its source app is stored whole and clipped on the page; the clip's
+  // bounding box (as shown) says what part of it is visible.
+  let clip: Box | null = null
+  let path: Box | null = null
+  const clips: (Box | null)[] = []
+  const out: Pic[] = []
+  let forms = 0
+  let annots = 0
   const { fnArray, argsArray } = list
   for (let i = 0; i < fnArray.length; i++) {
     const fn = fnArray[i]
     const args = argsArray[i]
-    if (fn === OPS.save) stack.push(ctm)
-    else if (fn === OPS.restore) ctm = stack.pop() || ctm
-    else if (fn === OPS.transform) ctm = U.transform(ctm, args)
-    else if (fn === OPS.paintFormXObjectBegin) {
+    if (fn === OPS.save) {
       stack.push(ctm)
+      clips.push(clip)
+    } else if (fn === OPS.restore) {
+      ctm = stack.pop() || ctm
+      clip = clips.length ? clips.pop()! : clip
+    } else if (fn === OPS.transform) ctm = U.transform(ctm, args)
+    else if (fn === OPS.constructPath) {
+      // pdf.js gives a path's bounds as [minX, maxX, minY, maxY], or infinities for curves.
+      const mm = args?.[2]
+      path = mm && mm.length === 4 && Array.from(mm as number[]).every(Number.isFinite) ? shownBox(p, ctm, [mm[0], mm[2], mm[1], mm[3]]) : null
+    } else if (fn === OPS.clip || fn === OPS.eoClip) {
+      if (path) clip = clip ? overlap(clip, path) : path
+    } else if (fn === OPS.paintFormXObjectBegin) {
+      stack.push(ctm)
+      clips.push(clip)
+      forms++
       if (Array.isArray(args?.[0]) && args[0].length === 6) ctm = U.transform(ctm, args[0])
-    } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm
+    } else if (fn === OPS.paintFormXObjectEnd) {
+      ctm = stack.pop() || ctm
+      clip = clips.length ? clips.pop()! : clip
+      forms--
+    } else if (fn === OPS.beginAnnotation) annots++
+    else if (fn === OPS.endAnnotation) annots--
     else if (paints.has(fn)) {
       // An image fills the unit square of the current transform.
-      const pts = [
-        [0, 0],
-        [1, 0],
-        [0, 1],
-        [1, 1],
-      ].map(([x, y]) => U.applyTransform(U.applyTransform([x, y], ctm), p.vp1.transform))
-      const xs = pts.map((q) => q[0])
-      const ys = pts.map((q) => q[1])
-      const x0 = Math.max(0, Math.min(...xs))
-      const y0 = Math.max(0, Math.min(...ys))
-      const x1 = Math.min(p.w, Math.max(...xs))
-      const y1 = Math.min(p.h, Math.max(...ys))
-      const w = x1 - x0
-      const h = y1 - y0
-      if (w < 18 || h < 18) continue
-      if (w * h > p.w * p.h * 0.8) continue
-      if (out.some((b) => Math.abs(b.x - x0) < 1 && Math.abs(b.y - y0) < 1 && Math.abs(b.w - w) < 1 && Math.abs(b.h - h) < 1)) continue
-      out.push({ x: x0, y: y0, w, h })
+      const full = boxOf(p, ctm)
+      const b = clip ? overlap(full, clip) : full
+      if (b.w < 18 || b.h < 18) continue
+      if (b.w * b.h > p.w * p.h * 0.8) continue
+      if (out.some((o) => sameBox(o, b))) continue
+      const own = forms === 0 && annots === 0
+      const xobject = fn === OPS.paintImageXObject && typeof args?.[0] === "string"
+      const inline = fn === OPS.paintInlineImageXObject ? args?.[0] : null
+      out.push({ ...b, full, id: xobject ? args[0] : null, inline, ctm, liftable: own && (xobject || !!inline) })
     }
   }
   return out

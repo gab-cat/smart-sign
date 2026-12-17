@@ -9,7 +9,8 @@ const GROUPS: [string, Row[]][] = [
     "Document",
     [
       ["Open", "⌘ O"],
-      ["Save signed PDF", "⌘ S"],
+      ["Save, to keep editing later", "⌘ S"],
+      ["Export the signed PDF", "⌘ E"],
       ["Smart Fill", "⇧ ⌘ F"],
       ["Undo", "⌘ Z"],
       ["Redo", "⇧ ⌘ Z"],
@@ -26,6 +27,7 @@ const GROUPS: [string, Row[]][] = [
       ["Cross", "X"],
       ["Picture", "P"],
       ["Text anywhere", "@Double-click"],
+      ["Move a picture in the PDF", "@Drag or double-click it"],
       ["Paste a picture or text", "⌘ V"],
     ],
   ],

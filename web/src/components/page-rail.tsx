@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useLeaving } from "@/lib/leaving"
 import { clamp } from "@/lib/constants"
 import type { PageInfo, Tab } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
@@ -158,7 +159,8 @@ export function PageRail({ tab, scroller, tops }: { tab: Tab; scroller: React.Re
     r.addEventListener("pointercancel", up)
   }
 
-  const p = peek ? tab.pages[peek.page] : null
+  const [shownPeek, peekLeaving] = useLeaving(peek)
+  const p = shownPeek ? tab.pages[shownPeek.page] : null
   const peekH = p ? (PEEK_W * p.h) / p.w + 30 : 0
 
   return (
@@ -183,14 +185,15 @@ export function PageRail({ tab, scroller, tops }: { tab: Tab; scroller: React.Re
         {ticks.map((y, i) => (i ? <span key={i} className="page-rail-tick" style={{ top: y }} /> : null))}
       </div>
       <div ref={thumbEl} className="page-rail-thumb" />
-      {p && peek ? (
+      {p && shownPeek ? (
         <div
+          data-leaving={peekLeaving ? "" : undefined}
           className="peek enter-pop pointer-events-none absolute right-[22px] flex flex-col gap-1.5 rounded-lg border bg-popover p-1.5"
-          style={{ top: clamp(peek.y - peekH / 2, 0, Math.max(0, peek.h - peekH)) }}
+          style={{ top: clamp(shownPeek.y - peekH / 2, 0, Math.max(0, shownPeek.h - peekH)) }}
         >
           <PeekPicture p={p} />
           <span className="px-0.5 pb-0.5 text-xs font-medium tabular-nums">
-            Page {peek.page + 1} of {tab.pages.length}
+            Page {shownPeek.page + 1} of {tab.pages.length}
           </span>
         </div>
       ) : null}

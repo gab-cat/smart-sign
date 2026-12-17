@@ -25,7 +25,7 @@ import {
   placeSlot,
   redo,
   removeAnno,
-  saveActive,
+  exportActive,
   scrollViewer,
   selectedAnno,
   signedBytes,
@@ -39,6 +39,7 @@ import {
   zoomIn,
   zoomOut,
 } from "./docs"
+import { saveActive, saveAll } from "./library"
 import { changeStyle, setSlot } from "./sets"
 import { activeSet, activeTab, getState, setState, subscribe } from "./store"
 import { applyTheme } from "./theme"
@@ -197,6 +198,7 @@ function onKeyDown(e: KeyboardEvent) {
   // In the Mac app these come from the menu bar instead.
   if (!isNative && mod) {
     if (key === "s") return e.preventDefault(), void saveActive()
+    if (key === "e") return e.preventDefault(), void exportActive()
     if (key === "o") return e.preventDefault(), void openDialog()
     if (key === "f" && e.shiftKey) return e.preventDefault(), void smartFill()
     if (key === "z" && !isEditable(active)) return e.preventDefault(), void (e.shiftKey ? redo() : undo())
@@ -392,6 +394,7 @@ export function installGlobal() {
   installDrop()
   installClipboard()
   syncNative()
+  if (isNative) callNative<{ version: string; updates: boolean }>("appInfo").then((appInfo) => setState({ appInfo }), () => {})
   checkAi()
   checkPdfDefault()
 
@@ -425,6 +428,8 @@ export function installGlobal() {
           return openDialog()
         case "save":
           return saveActive()
+        case "export":
+          return exportActive()
         case "undo":
           return editing ? document.execCommand("undo") : undo()
         case "redo":
@@ -460,6 +465,8 @@ export function installGlobal() {
     updateReady(info: { version: string }) {
       setState({ updateVersion: info.version })
     },
+    /** For quitting: saves every tab with changes. */
+    saveAll,
     /** For quitting: are there unsaved changes in any tab? */
     dirtyNames() {
       return getState().tabs.filter((t) => t.dirty).map((t) => t.name)

@@ -136,7 +136,13 @@ final class Updater {
     }
 
     static var cacheDir: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        #if SIGN_DEV
+        // Test runs keep downloads beside their own store, away from the installed app's.
+        if let dir = ProcessInfo.processInfo.environment["SIGN_DEBUG_STORE"] {
+            return URL(fileURLWithPath: dir).appendingPathComponent("Updates", isDirectory: true)
+        }
+        #endif
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("\(Bundle.main.bundleIdentifier ?? "SmartSign")/Updates", isDirectory: true)
     }
 
@@ -358,13 +364,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var autoUpdateItem: NSMenuItem?
     var defaultPDFItem: NSMenuItem?
     var relaunchAfterUpdate = false
+    /** The person answered the save question, so closing goes ahead without asking again. */
+    var closeApproved = false
     var termSource: DispatchSourceSignal?
     var shownUpdate: String?
 
     #if SIGN_DEV
     var debugMode: Bool { env["SIGN_DEBUG_SNAPSHOT"] != nil }
+    /** Test runs skip the unsaved-changes questions, unless SIGN_DEBUG_PROMPTS asks for them. */
+    var promptsOff: Bool { debugMode && env["SIGN_DEBUG_PROMPTS"] == nil }
+    var shownAlert: NSAlert?
     #else
     let debugMode = false
+    let promptsOff = false
     #endif
 
     lazy var storeURL: URL = {
@@ -473,12 +485,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard dirty, !debugMode else { return .terminateNow }
-        askToDiscard { [self] ok in
-            if !ok { relaunchAfterUpdate = false }
-            NSApp.reply(toApplicationShouldTerminate: ok)
+        guard dirty, !promptsOff, !closeApproved else { return .terminateNow }
+        // Say no to this request and ask on the next turn of the run loop, then quit again once
+        // the question is answered. Asking from inside this callback, or from inside another
+        // dialog's button (the update dialog's Restart Now), can leave the app stuck mid-quit.
+        let relaunch = relaunchAfterUpdate
+        relaunchAfterUpdate = false
+        DispatchQueue.main.async { [self] in
+            askToSave { [self] ok in
+                guard ok else { return }
+                closeApproved = true
+                relaunchAfterUpdate = relaunch
+                NSApp.terminate(nil)
+            }
         }
-        return .terminateLater
+        return .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -487,8 +508,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard dirty, !debugMode else { return true }
-        askToDiscard { [self] ok in if ok { window.close() } }
+        guard dirty, !promptsOff, !closeApproved else { return true }
+        DispatchQueue.main.async { [self] in
+            askToSave { [self] ok in
+                guard ok else { return }
+                closeApproved = true
+                window.close()
+            }
+        }
         return false
     }
 
@@ -578,26 +605,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     /// Asks before unsaved tabs are lost, naming them. Calls back with true to go ahead.
-    func askToDiscard(_ done: @escaping (Bool) -> Void) {
+    /// Asks whether to save changes before closing. `done(true)` means go ahead and close.
+    func askToSave(_ done: @escaping (Bool) -> Void) {
         webView.evaluateJavaScript("window.signApp ? window.signApp.dirtyNames() : []") { [self] result, _ in
             let names = result as? [String] ?? []
             let alert = NSAlert()
             if names.count > 1 {
-                alert.messageText = "Discard the changes to \(names.count) documents?"
-                alert.informativeText = "You haven’t saved signed copies of:\n" + names.joined(separator: "\n")
+                alert.messageText = "Save your changes to \(names.count) documents?"
+                alert.informativeText = names.joined(separator: "\n")
             } else {
-                alert.messageText = "Discard the changes to \(names.first ?? "this document")?"
-                alert.informativeText = "You haven’t saved a signed copy yet."
+                alert.messageText = "Save your changes to \(names.first ?? "this document")?"
+                alert.informativeText = "If you don’t save, the changes since you last saved are lost."
             }
-            alert.addButton(withTitle: "Discard")
+            alert.addButton(withTitle: "Save")
+            let dont = alert.addButton(withTitle: "Don’t Save")
+            dont.keyEquivalent = "d"
+            dont.keyEquivalentModifierMask = [.command]
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
+            #if SIGN_DEV
+            shownAlert = alert
+            #endif
             alert.beginSheetModal(for: window) { [self] response in
-                let ok = response == .alertFirstButtonReturn
-                if ok { dirty = false }
-                done(ok)
+                switch response {
+                case .alertFirstButtonReturn:
+                    saveAllInPage(done)
+                case .alertSecondButtonReturn:
+                    dirty = false
+                    done(true)
+                default:
+                    done(false)
+                }
             }
         }
+    }
+
+    /// Saves every changed tab in the page. The page shows what went wrong if it can't.
+    func saveAllInPage(_ done: @escaping (Bool) -> Void) {
+        webView.callAsyncJavaScript(
+            "return window.signApp ? await window.signApp.saveAll() : true",
+            arguments: [:], in: nil, in: .page
+        ) { [self] result in
+            let ok = (try? result.get()) as? Bool ?? false
+            if ok { dirty = false }
+            done(ok)
+        }
+    }
+
+    /// Where the app keeps its copy of a document. Ids are made by the page; anything else is refused.
+    func docDir(_ id: Any?) -> URL? {
+        guard let id = id as? String, id.range(of: "^[a-z0-9-]{4,64}$", options: .regularExpression) != nil else { return nil }
+        return storeURL.deletingLastPathComponent()
+            .appendingPathComponent("Documents", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
     }
 
     // MARK: Pasting onto the page
@@ -781,6 +841,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
                 replyHandler(["error": "Nothing to save."], nil); return
             }
+            #if SIGN_DEV
+            // Test runs write into a folder instead of asking where.
+            if let dir = env["SIGN_DEBUG_SAVE_DIR"] {
+                let url = URL(fileURLWithPath: dir).appendingPathComponent(body["name"] as? String ?? "signed.pdf")
+                do {
+                    try data.write(to: url, options: .atomic)
+                    replyHandler(["path": url.path, "name": url.lastPathComponent], nil)
+                } catch {
+                    replyHandler(["error": error.localizedDescription], nil)
+                }
+                return
+            }
+            #endif
             let panel = NSSavePanel()
             panel.allowedContentTypes = body["type"] as? String == "png" ? [.png] : [.pdf]
             panel.canCreateDirectories = true
@@ -887,6 +960,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             #endif
             replyHandler(["error": "Apple Intelligence isn’t available on this Mac."], nil)
 
+        case "appInfo":
+            replyHandler(["version": updater.currentVersion, "updates": updater.isEnabled], nil)
+
+        case "checkUpdates":
+            Task { @MainActor in
+                do {
+                    switch try await updater.check() {
+                    case .upToDate(let v): replyHandler(["status": "upToDate", "version": v], nil)
+                    case .ready(let u): replyHandler(["status": "ready", "version": u.version], nil)
+                    case .manualOnly(let v): replyHandler(["status": "manual", "version": v], nil)
+                    }
+                } catch {
+                    replyHandler(["status": "error", "error": error.localizedDescription], nil)
+                }
+            }
+
+        case "openReleases":
+            if let page = updater.releasesPage { NSWorkspace.shared.open(page) }
+            replyHandler(true, nil)
+
+        // The app keeps its own copy of each document it opens, with the items placed on it, so a
+        // document can be opened again with everything still editable.
+        case "docWrite":
+            guard let dir = docDir(body["id"]), let state = body["state"] as? String else {
+                replyHandler(["error": "Bad document."], nil); return
+            }
+            let pdf = (body["pdf"] as? String).flatMap { Data(base64Encoded: $0) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    if let pdf { try pdf.write(to: dir.appendingPathComponent("document.pdf"), options: .atomic) }
+                    try Data(state.utf8).write(to: dir.appendingPathComponent("state.json"), options: .atomic)
+                    DispatchQueue.main.async { replyHandler(true, nil) }
+                } catch {
+                    DispatchQueue.main.async { replyHandler(["error": error.localizedDescription], nil) }
+                }
+            }
+
+        case "docRead":
+            guard let dir = docDir(body["id"]) else { replyHandler(nil, nil); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let pdf = try? Data(contentsOf: dir.appendingPathComponent("document.pdf"))
+                let state = (try? Data(contentsOf: dir.appendingPathComponent("state.json"))).flatMap { String(data: $0, encoding: .utf8) }
+                DispatchQueue.main.async {
+                    guard let pdf, let state else { replyHandler(nil, nil); return }
+                    replyHandler(["pdf": pdf.base64EncodedString(), "state": state], nil)
+                }
+            }
+
+        // A file from Recent. Only PDFs and pictures, the kinds the app opens.
+        case "readFile":
+            let path = body["path"] as? String ?? ""
+            let url = URL(fileURLWithPath: path)
+            guard !path.isEmpty, ["pdf", "png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()),
+                  FileManager.default.isReadableFile(atPath: path) else { replyHandler(nil, nil); return }
+            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            replyHandler(payload(for: url), nil)
+
+        case "docDelete":
+            if let dir = docDir(body["id"]) { try? FileManager.default.removeItem(at: dir) }
+            replyHandler(true, nil)
+
         case "installUpdate":
             DispatchQueue.main.async { [self] in
                 restartToUpdate()
@@ -911,6 +1046,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 } catch {
                     replyHandler("error \(error.localizedDescription)", nil)
                 }
+            }
+
+        // Quitting with unsaved changes, the way ⌘Q does, or from a dialog's button the way the
+        // update dialog's Restart Now does.
+        case "debugTerminate":
+            if body["fromSheet"] as? Bool == true {
+                let alert = NSAlert()
+                alert.messageText = "Test update dialog"
+                alert.addButton(withTitle: "Restart Now")
+                alert.addButton(withTitle: "Later")
+                shownAlert = alert
+                alert.beginSheetModal(for: window) { response in
+                    if response == .alertFirstButtonReturn { NSApp.terminate(nil) }
+                }
+            } else {
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+            replyHandler(true, nil)
+
+        // A real mouse click on the page at (x, y) in page pixels, through AppKit like a person's.
+        // A drag from (x, y) to (x2, y2) with real mouse events, over about 400 ms.
+        case "debugDrag":
+            func spot(_ x: Double, _ y: Double) -> NSPoint {
+                webView.convert(NSPoint(x: x, y: webView.isFlipped ? y : webView.bounds.height - y), to: nil)
+            }
+            let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
+            let x2 = body["x2"] as? Double ?? 0, y2 = body["y2"] as? Double ?? 0
+            func event(_ type: NSEvent.EventType, _ at: NSPoint) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            }
+            if let down = event(.leftMouseDown, spot(x, y)) { webView.mouseDown(with: down) }
+            let steps = 12
+            for k in 1...steps {
+                let t = Double(k) / Double(steps)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03 * Double(k)) { [self] in
+                    if let e = event(.leftMouseDragged, spot(x + (x2 - x) * t, y + (y2 - y) * t)) { webView.mouseDragged(with: e) }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03 * Double(steps) + 0.05) { [self] in
+                if let up = event(.leftMouseUp, spot(x2, y2)) { webView.mouseUp(with: up) }
+                replyHandler(true, nil)
+            }
+
+        case "debugClick":
+            let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
+            let clicks = body["clicks"] as? Int ?? 1
+            let local = NSPoint(x: x, y: webView.isFlipped ? y : webView.bounds.height - y)
+            let at = webView.convert(local, to: nil)
+            func event(_ type: NSEvent.EventType, _ count: Int = 1) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)
+            }
+            if clicks == 2 {
+                if let d = event(.leftMouseDown, 1) { webView.mouseDown(with: d) }
+                if let u = event(.leftMouseUp, 1) { webView.mouseUp(with: u) }
+                if let d = event(.leftMouseDown, 2) { webView.mouseDown(with: d) }
+                if let u = event(.leftMouseUp, 2) { webView.mouseUp(with: u) }
+                replyHandler(true, nil)
+                return
+            }
+            if let move = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                webView.mouseMoved(with: move)
+            }
+            if let down = event(.leftMouseDown) { webView.mouseDown(with: down) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) { [self] in
+                if let up = event(.leftMouseUp) { webView.mouseUp(with: up) }
+                replyHandler(true, nil)
+            }
+
+        case "debugSheet":
+            if let sheet = window.attachedSheet, let alert = shownAlert, alert.window == sheet {
+                replyHandler(["title": alert.messageText, "buttons": alert.buttons.map(\.title)], nil)
+            } else {
+                replyHandler(window.attachedSheet == nil ? nil : ["title": "(another sheet)"], nil)
+            }
+
+        case "debugPress":
+            let title = body["title"] as? String ?? ""
+            if let sheet = window.attachedSheet, let alert = shownAlert, alert.window == sheet,
+               let button = alert.buttons.first(where: { $0.title == title }) {
+                button.performClick(nil)
+                replyHandler(true, nil)
+            } else {
+                replyHandler(false, nil)
             }
 
         case "debugQuit":
@@ -1046,7 +1267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         recentItem.submenu = recentMenu
         fileMenu.addItem(recentItem)
         fileMenu.addItem(.separator())
-        fileMenu.addItem(item("Save Signed PDF…", #selector(menuSave), "s"))
+        fileMenu.addItem(item("Save", #selector(menuSave), "s"))
+        fileMenu.addItem(item("Export PDF…", #selector(menuExport), "e"))
         fileMenu.addItem(.separator())
         fileMenu.addItem(item("Close Tab", #selector(menuCloseTab), "w"))
         let closeWindow = fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -1123,6 +1345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     @objc func menuNextTab() { command("nextTab") }
     @objc func menuPrevTab() { command("prevTab") }
     @objc func menuSave() { command("save") }
+    @objc func menuExport() { command("export") }
     @objc func menuUndo() { command("undo") }
     @objc func menuRedo() { command("redo") }
     @objc func menuAutofill() { command("autofill") }
@@ -1199,7 +1422,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func restartToUpdate() {
         guard updater.ready != nil else { return }
         relaunchAfterUpdate = true
-        NSApp.terminate(nil) // asks about unsaved changes first; a cancel clears relaunchAfterUpdate
+        // On the next turn, so a dialog whose button asked for this has closed. Unsaved changes
+        // are asked about first; Cancel clears relaunchAfterUpdate.
+        DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
     func showAlert(_ title: String, _ detail: String) {

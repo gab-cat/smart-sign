@@ -7,6 +7,7 @@ import { clamp, FONT_CSS, LINE_HEIGHT, MARK_STROKE, MARKS } from "@/lib/constant
 import { arrowWings, boxFromDrag, FILL_OPACITY, isLine, lineEnds, linePad } from "@/lib/shapes"
 import type { Anno, PageInfo, ShapeAnno, Snap, TextAnno, TextStyle } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
+import { useLeaving } from "@/lib/leaving"
 import {
   checkpoint,
   copyToAllPages,
@@ -110,7 +111,7 @@ function caretAt(el: HTMLElement, x?: number, y?: number) {
   sel.addRange(range)
 }
 
-function ItemBar({ id }: { id: number }) {
+function ItemBar({ id, leaving }: { id: number; leaving: boolean }) {
   const stop = (e: React.PointerEvent) => {
     e.stopPropagation()
     e.preventDefault()
@@ -118,6 +119,7 @@ function ItemBar({ id }: { id: number }) {
   return (
     <div
       data-item-bar
+      data-leaving={leaving ? "" : undefined}
       onPointerDown={stop}
       className="enter-pop absolute bottom-[calc(100%+9px)] -left-[5px] z-10 flex gap-px rounded-md border bg-popover p-0.5 font-sans text-[13px] leading-none font-normal not-italic no-underline text-popover-foreground"
     >
@@ -224,6 +226,7 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
   const el = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [barFor, barLeaving] = useLeaving(selected && !dragging ? a.id : null)
   // A shape's size while one of its handles is dragged.
   const [live, setLive] = useState<Partial<ShapeAnno> | null>(null)
 
@@ -339,7 +342,7 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       ) : selected && a.type !== "text" ? (
         <div data-handle="resize" className="absolute -right-2 -bottom-2 size-[11px] cursor-nwse-resize rounded-[2px] border-[1.5px] border-[#2747c0] bg-white" />
       ) : null}
-      {selected && !dragging ? <ItemBar id={a.id} /> : null}
+      {barFor != null ? <ItemBar id={barFor} leaving={barLeaving} /> : null}
     </div>
   )
 })

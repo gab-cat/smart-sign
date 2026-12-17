@@ -58,10 +58,13 @@ export type Any = any
 /** A page and its size at 100% in PDF points, as shown (after the page's own rotation). */
 export type PageInfo = { page: Any; vp1: Any; w: number; h: number }
 
-export type Snap = { annos: Anno[]; bytes?: Uint8Array }
+/** An undo step. `same` when its bytes look the same on screen as the ones it replaces, apart from items. */
+export type Snap = { annos: Anno[]; bytes?: Uint8Array; same?: boolean }
 
 export type Tab = {
   id: string
+  /** The app's own copy of this document (see lib/library). */
+  docId: string
   name: string
   path: string
   dir: string

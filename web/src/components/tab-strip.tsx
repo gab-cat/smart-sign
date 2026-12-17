@@ -6,8 +6,31 @@ import type { Tab } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { activateTab, closeTab, openDialog } from "@/state/docs"
 import { useApp } from "@/state/store"
+import { useEffect, useRef, useState } from "react"
 
-function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
+/** The open tabs, plus ones just closed, kept in place for a moment so they can fold away. */
+function useTabsWithClosing(tabs: Tab[]) {
+  const [gone, setGone] = useState<{ tab: Tab; after: string | null }[]>([])
+  const prev = useRef(tabs)
+  useEffect(() => {
+    const before = prev.current
+    prev.current = tabs
+    const ids = new Set(tabs.map((t) => t.id))
+    const closed = before.flatMap((t, i): { tab: Tab; after: string | null }[] => (ids.has(t.id) ? [] : [{ tab: t, after: before[i - 1]?.id ?? null }]))
+    if (!closed.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return
+    setGone((g) => [...g, ...closed])
+    setTimeout(() => setGone((g) => g.filter((x) => !closed.includes(x))), 170)
+  }, [tabs])
+  const out = tabs.map((tab) => ({ tab, leaving: false }))
+  for (const g of gone) {
+    if (out.some((x) => x.tab.id === g.tab.id)) continue
+    const i = g.after ? out.findIndex((x) => x.tab.id === g.after) + 1 : 0
+    out.splice(i, 0, { tab: g.tab, leaving: true })
+  }
+  return out
+}
+
+function TabItem({ tab, active, leaving }: { tab: Tab; active: boolean; leaving?: boolean }) {
   const title = baseName(tab.name)
   return (
     <div
@@ -15,6 +38,8 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
       tabIndex={0}
       aria-selected={active}
       data-active={active ? "" : undefined}
+      data-leaving={leaving ? "" : undefined}
+      aria-hidden={leaving || undefined}
       onPointerDown={(e) => {
         if (e.button === 0) activateTab(tab.id)
       }}
@@ -49,12 +74,12 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
 }
 
 export function TabStrip() {
-  const tabs = useApp((s) => s.tabs)
+  const tabs = useTabsWithClosing(useApp((s) => s.tabs))
   const activeId = useApp((s) => s.activeTabId)
   return (
     <div data-drag role="tablist" aria-label="Open documents" className="flex h-10 min-w-0 shrink-0 items-center gap-1 pr-1">
-      {tabs.map((t) => (
-        <TabItem key={t.id} tab={t} active={t.id === activeId} />
+      {tabs.map(({ tab, leaving }) => (
+        <TabItem key={tab.id} tab={tab} active={!leaving && tab.id === activeId} leaving={leaving} />
       ))}
       <Tip label="Open" keys="⌘ T">
         <Button variant="ghost" size="icon-sm" aria-label="Open in a new tab" onClick={openDialog} className="shrink-0">

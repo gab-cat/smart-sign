@@ -1,15 +1,19 @@
-import { ChevronRightIcon, FileCheck2Icon, FolderOpenIcon } from "lucide-react"
+import { ChevronRightIcon, FileCheck2Icon, FileTextIcon, FolderOpenIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
+import { Tip } from "@/components/tip"
 import { TOOLS } from "@/components/tools-menu"
-import { callNative } from "@/lib/native"
+import type { LibEntry } from "@/lib/library"
+import { callNative, isNative } from "@/lib/native"
+import { baseName } from "@/lib/signature"
 import { save } from "@/lib/persist"
 import { cn } from "@/lib/utils"
 import { openDialog } from "@/state/docs"
 import { setState, useApp } from "@/state/store"
+import { openRecent, removeRecent } from "@/state/library"
 import { runTool } from "@/state/tools"
 
 function Art() {
@@ -73,6 +77,79 @@ function DefaultAppPrompt() {
   )
 }
 
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
+
+/** "2:14 PM" today, "Yesterday", "Dec 16" this year, "Dec 16, 2025" before. */
+function when(ms: number) {
+  const d = new Date(ms)
+  const now = new Date()
+  if (sameDay(d, now)) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+  if (sameDay(d, new Date(now.getTime() - 86_400_000))) return "Yesterday"
+  return d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })
+}
+
+function RecentRow({ e, i }: { e: LibEntry; i: number }) {
+  const [busy, setBusy] = useState(false)
+  const name = baseName(e.name)
+  const items = e.items === 1 ? "1 item" : `${e.items} items`
+  return (
+    <div
+      style={{ "--i": i + 2 } as React.CSSProperties}
+      className="enter group/recent relative flex h-11 items-center border-b transition-colors last:border-b-0 hover:bg-accent has-[button:active]:bg-press"
+    >
+      <button
+        type="button"
+        disabled={busy}
+        aria-busy={busy}
+        onClick={async () => {
+          setBusy(true)
+          await openRecent(e)
+          setBusy(false)
+        }}
+        title={e.source || e.name}
+        className="flex h-full min-w-0 flex-1 items-center gap-3 pr-10 pl-3.5 text-left outline-none focus-visible:bg-accent"
+      >
+        {busy ? <Spinner className="size-4 shrink-0" /> : <FileTextIcon className="size-4 shrink-0" />}
+        <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">
+          {e.savedAt ? `${e.items ? `${items}, saved` : "Saved"} ${when(e.savedAt)}` : `Opened ${when(e.openedAt)}`}
+        </span>
+      </button>
+      <Tip label="Remove from Recent" side="left">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`Remove ${name} from Recent`}
+          onClick={() => removeRecent(e.id, true)}
+          className="absolute right-2 opacity-0 transition-opacity group-hover/recent:opacity-100 focus-visible:opacity-100"
+        >
+          <XIcon />
+        </Button>
+      </Tip>
+    </div>
+  )
+}
+
+/** Documents opened before. The ones with saved items reopen with them, still editable. */
+function RecentList() {
+  const library = useApp((s) => s.library)
+  // A browser can only reopen what was saved here; the Mac app can also read the file again.
+  const list = library.filter((e) => e.savedAt > 0 || (isNative && e.source)).slice(0, 8)
+  if (!list.length) return null
+  return (
+    <div className="w-full max-w-[420px]">
+      <h2 className="enter mb-2 px-1 text-xs font-semibold" style={{ "--i": 1 } as React.CSSProperties}>
+        Recent
+      </h2>
+      <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+        {list.map((e, i) => (
+          <RecentRow key={e.id} e={e} i={i} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function StartPage() {
   const dropping = useApp((s) => s.dropping)
   return (
@@ -96,6 +173,7 @@ export function StartPage() {
         </Button>
       </div>
       <DefaultAppPrompt />
+      <RecentList />
       <div className="w-full max-w-[420px]">
         <h2 className="enter mb-2 px-1 text-xs font-semibold" style={{ "--i": 1 } as React.CSSProperties}>
           PDF tools

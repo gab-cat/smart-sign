@@ -10,6 +10,7 @@ import {
   LayoutGridIcon,
   PenLineIcon,
   PencilIcon,
+  SaveIcon,
   ScissorsIcon,
   ShrinkIcon,
   TextCursorInputIcon,
@@ -26,7 +27,8 @@ import { save } from "@/lib/persist"
 import { baseName, cleanFileName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
-import { saveActive, setView, smartFill } from "@/state/docs"
+import { exportActive, setView, smartFill } from "@/state/docs"
+import { saveActive } from "@/state/library"
 import { getState, setState, updateTab, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
@@ -50,7 +52,7 @@ function RenameButton({ tab }: { tab: Tab }) {
         setState({ renameOpen: o })
       }}
     >
-      <Tip label={`Saves as ${outputName(tab)}`}>
+      <Tip label={`Exports as ${outputName(tab)}`}>
         <PopoverTrigger
           render={<Button variant="ghost" className="group/name max-w-full min-w-0 justify-start gap-1.5 px-2 font-semibold" />}
         >
@@ -67,7 +69,7 @@ function RenameButton({ tab }: { tab: Tab }) {
             setState({ renameOpen: false })
           }}
         >
-          <Label htmlFor="rename-input">Name of the saved copy</Label>
+          <Label htmlFor="rename-input">Name of the exported PDF</Label>
           <Input
             id="rename-input"
             autoFocus
@@ -78,7 +80,7 @@ function RenameButton({ tab }: { tab: Tab }) {
             onChange={(e) => setValue(e.target.value)}
             className="h-8"
           />
-          <p className="truncate text-xs">Saves as {outputName(tab, value)}</p>
+          <p className="truncate text-xs">Exports as {outputName(tab, value)}</p>
           <div className="flex justify-end gap-2 pt-1">
             {tab.outName ? (
               <Button
@@ -211,7 +213,7 @@ function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Positioner className="isolate z-50 outline-none">
-          <ContextMenu.Popup className="z-50 min-w-44 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-foreground/10 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+          <ContextMenu.Popup className="popup-motion z-50 min-w-44 rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-foreground/10 outline-none">
             {(
               [
                 ["middle", "In the middle", AlignCenterIcon],
@@ -248,32 +250,54 @@ function SmartFillButton() {
   )
 }
 
-function SaveButton() {
+/** Save keeps the work in the app, still editable. Its label says whether anything is unsaved. */
+function SaveButton({ tab }: { tab: Tab }) {
   const saving = useApp((s) => s.saving)
+  const hasCopy = useApp((s) => s.library.some((e) => e.id === tab.docId && e.savedAt > 0))
+  const saved = !tab.dirty && hasCopy
+  return (
+    <Tip label={saved ? "Your changes are saved" : "Save to keep editing later"} keys="⌘ S">
+      <Button
+        variant="outline"
+        className="w-[84px] data-[saved]:opacity-100"
+        data-saved={saved ? "" : undefined}
+        disabled={saving || !tab.dirty}
+        aria-busy={saving}
+        onClick={saveActive}
+      >
+        {saving ? <Spinner /> : saved ? <CheckIcon className="text-brand" /> : <SaveIcon />}
+        {saving ? "Saving" : saved ? "Saved" : "Save"}
+      </Button>
+    </Tip>
+  )
+}
+
+function ExportButton() {
+  const exporting = useApp((s) => s.exporting)
   return (
     <div className="flex">
-      <Tip label="Save signed PDF" keys="⌘ S">
-        <Button className="w-[88px] rounded-r-none" disabled={saving} aria-busy={saving} onClick={saveActive}>
-          {saving ? <Spinner /> : <DownloadIcon />}
-          {saving ? "Saving" : "Save"}
+      <Tip label="Export the signed PDF" keys="⌘ E">
+        <Button className="w-[96px] rounded-r-none" disabled={exporting} aria-busy={exporting} onClick={exportActive}>
+          {exporting ? <Spinner /> : <DownloadIcon />}
+          {exporting ? "Exporting" : "Export"}
         </Button>
       </Tip>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button className="rounded-l-none border-l border-l-white/20 px-1.5" aria-label="More ways to save" />}
+          render={<Button className="rounded-l-none border-l border-l-white/20 px-1.5" aria-label="More ways to export" />}
         >
           <ChevronDownIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onClick={saveActive}>
+          <DropdownMenuItem onClick={exportActive}>
             <DownloadIcon />
-            Save signed PDF
-            <DropdownMenuShortcut>⌘S</DropdownMenuShortcut>
+            Signed PDF
+            <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => runTool("compress")}>
             <ShrinkIcon />
-            Save a compressed copy…
+            A compressed copy…
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => runTool("split")}>
             <ScissorsIcon />
@@ -281,11 +305,11 @@ function SaveButton() {
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => runTool("images")}>
             <ImagesIcon />
-            Save pages as images…
+            Pages as images…
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => runTool("text")}>
             <FileTextIcon />
-            Save text…
+            Text only…
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -304,7 +328,8 @@ export function DocToolbar({ tab }: { tab: Tab }) {
       <div className="flex items-center justify-end gap-2">
         {at === "right" ? <ViewSwitch tab={tab} at={at} /> : null}
         <SmartFillButton />
-        <SaveButton />
+        <SaveButton tab={tab} />
+        <ExportButton />
       </div>
     </div>
   )

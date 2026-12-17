@@ -216,6 +216,85 @@
   animation: pop 160ms var(--ease-out-soft) both;
 }
 
+/* Menus, popovers, pickers and tips grow out of their button and shrink back into it.
+   Unlayered, so it wins over animation utilities. Closing keeps its last frame until the
+   popup is removed, so it never flashes back before it goes. */
+.popup-motion {
+  transform-origin: var(--transform-origin);
+  --popup-dx: 0px;
+  --popup-dy: 0px;
+  --popup-scale: 0.96;
+}
+.popup-motion[data-side="bottom"] {
+  --popup-dy: -4px;
+}
+.popup-motion[data-side="top"] {
+  --popup-dy: 4px;
+}
+.popup-motion:is([data-side="left"], [data-side="inline-start"]) {
+  --popup-dx: 4px;
+}
+.popup-motion:is([data-side="right"], [data-side="inline-end"]) {
+  --popup-dx: -4px;
+}
+/* A picker that opens over its own button only fades. */
+.popup-motion:is([data-align-trigger="true"], [data-side="none"]) {
+  --popup-dx: 0px;
+  --popup-dy: 0px;
+  --popup-scale: 1;
+}
+.popup-motion[data-open] {
+  animation: popup-in 150ms var(--ease-out-soft) both;
+}
+.popup-motion[data-closed] {
+  animation: popup-out 130ms cubic-bezier(0.4, 0, 0.7, 1) forwards;
+  pointer-events: none;
+}
+/* Moving from one tip to the next swaps them at once. */
+.popup-motion[data-slot="tooltip-content"][data-instant] {
+  animation: none;
+}
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--popup-dx), var(--popup-dy)) scale(var(--popup-scale));
+  }
+}
+@keyframes popup-out {
+  to {
+    opacity: 0;
+    transform: translate(var(--popup-dx), var(--popup-dy)) scale(var(--popup-scale));
+  }
+}
+/* Dialogs and anything else Base UI closes: hold the last frame, no flash at the end. */
+[data-closed] {
+  animation-fill-mode: forwards;
+}
+/* Bars and hints the app draws itself, on their way out (see useLeaving). */
+[data-leaving] {
+  animation: leave 120ms cubic-bezier(0.4, 0, 0.7, 1) forwards;
+  pointer-events: none;
+}
+/* A closed tab folds away so the others slide over instead of jumping. */
+[role="tab"][data-leaving] {
+  animation: tab-out 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes tab-out {
+  to {
+    opacity: 0;
+    min-width: 0;
+    flex-basis: 0;
+    padding-inline: 0;
+    margin-inline-end: -4px;
+  }
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -440,6 +519,13 @@ html[data-dragging] * {
 }
 .pdf-picture-picked > [data-item-bar] {
   pointer-events: auto;
+}
+.pdf-pictures > div[data-movable] {
+  cursor: grab;
+}
+html.grabbing,
+html.grabbing * {
+  cursor: grabbing !important;
 }
 
 /* Pictures and shapes added to the page */

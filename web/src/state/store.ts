@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { cleanLibrary, type LibEntry } from "@/lib/library"
 import { load, loadSets, loadTheme } from "@/lib/persist"
 import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
 import type { Mode, ShapeKind, ShapeStyle, SigSet, Slot, Tab, Theme } from "@/lib/types"
@@ -9,9 +10,12 @@ export type Confirm = {
   title: string
   body: string
   action: string
+  /** A third answer between Cancel and the action, such as "Don’t save". */
+  alt?: string
   destructive?: boolean
-  resolve: (ok: boolean) => void
+  resolve: (answer: Answer) => void
 }
+export type Answer = "ok" | "alt" | "cancel"
 
 /** Where a drawn or imported signature goes: the set in use, or the set dialog's draft. */
 export type DrawTarget = { slot: Slot; into: "active" | "draft" }
@@ -28,10 +32,16 @@ export type AppState = {
   editingText: number | null
   pageSel: number[]
   filling: boolean
+  /** Saving the editable copy (Save) and writing the signed PDF (Export). */
   saving: boolean
+  exporting: boolean
+  /** Documents opened before, newest first, and which of them have a saved copy. */
+  library: LibEntry[]
   pageBusy: boolean
   aiState: string
   updateVersion: string | null
+  /** This app's version, and whether it can update itself. Only in the Mac app. */
+  appInfo: { version: string; updates: boolean } | null
   flash: number[]
   /** An empty blank being pointed out, from the "Still blank" list. */
   spot: { page: number; x0: number; x1: number; y0: number; y1: number; at: number } | null
@@ -85,9 +95,12 @@ let state: AppState = {
   pageSel: [],
   filling: false,
   saving: false,
+  exporting: false,
+  library: cleanLibrary(load("library", [])),
   pageBusy: false,
   aiState: "none",
   updateVersion: null,
+  appInfo: null,
   flash: [],
   spot: null,
   setDialog: null,
@@ -139,9 +152,12 @@ export function updateTab(id: string, update: Partial<Tab> | ((t: Tab) => Partia
   }))
 }
 
-/** Asks a yes-or-no question in a dialog. */
-export function ask(q: Omit<Confirm, "resolve">): Promise<boolean> {
+/** Asks a question in a dialog with up to three answers. */
+export function choose(q: Omit<Confirm, "resolve">): Promise<Answer> {
   return new Promise((resolve) => {
     setState({ confirm: { ...q, resolve } })
   })
 }
+
+/** Asks a yes-or-no question in a dialog. */
+export const ask = (q: Omit<Confirm, "resolve" | "alt">) => choose(q).then((a) => a === "ok")
