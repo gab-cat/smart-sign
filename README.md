@@ -1,5 +1,7 @@
 # Smart Sign
 
+Website: [gab-cat.github.io/smart-sign](https://gab-cat.github.io/smart-sign/). Download the [latest release](https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg).
+
 A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then save a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
 
 - **Signature sets.** A set holds everything one signer uses: signature, initials, details such as name, email or employee number, the date format, and the text style (font, size, colour, bold, italic, underline). Keep one for Personal and one for Work, and pick it from the list under Signatures. Choose New set… to add one, or the pencil to change or delete it.
@@ -44,6 +46,10 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 This needs the Xcode command line tools and Node.js, and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
 
 The interface is a React app in `web/`. To work on it in a browser, run `npm install` and `npm run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents.
+
+## Website
+
+The site lives in `site/` (plain HTML, CSS and JS) and deploys to GitHub Pages from `.github/workflows/pages.yml` on every push to `main` that touches it or the app's interface. Its live demo is the app's own page: `./source/build-site.sh` builds it into `site/app/Sign.html` (ignored by git), and the workflow does the same before publishing. Preview the site with `python3 -m http.server 5176 -d site`. `./source/build-og.sh` re-renders the social card from the hero.
 
 ## Credits
 
