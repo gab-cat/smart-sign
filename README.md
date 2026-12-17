@@ -31,7 +31,9 @@ Documents, your signature and your details stay on your Mac. Saved work lives in
 curl -fsSL https://github.com/gab-cat/smart-sign/releases/latest/download/install.sh | sh
 ```
 
-This puts Smart Sign in Applications and opens it. You can also download `SmartSign.dmg` from the [latest release](https://github.com/gab-cat/smart-sign/releases/latest) and drag the app to Applications. Smart Sign isn't notarized by Apple, so the first time you open a copy from the DMG, macOS blocks it. Open System Settings, go to Privacy & Security, and click Open Anyway.
+Paste it in Terminal. It puts Smart Sign in Applications and opens it, and macOS doesn't ask you to approve the app first, because files `curl` downloads aren't quarantined. You can also download `SmartSign.dmg` from the [latest release](https://github.com/gab-cat/smart-sign/releases/latest) and drag the app to Applications. Smart Sign isn't notarized by Apple, so the first time you open a copy from the DMG, macOS blocks it. Open System Settings, go to Privacy & Security, and click Open Anyway.
+
+Smart Sign runs on Apple silicon and Intel Macs with macOS 12.3 or later and Safari 16.4 or later. Any Mac with its updates installed has that. On an older Safari, Smart Sign shows a message with a button to Software Update instead of the app.
 
 ## Updates
 

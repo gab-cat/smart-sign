@@ -681,7 +681,7 @@ code {
 
 .hero-copy {
 	text-align: center;
-	max-width: 1120px;
+	max-width: min(1120px, 100%);
 }
 
 .hero h1 {
@@ -716,6 +716,49 @@ code {
 	justify-content: center;
 	gap: 12px;
 	margin-top: 32px;
+}
+
+/* The install command, under the download buttons in the hero and the final call. */
+.hero-install {
+	width: 100%;
+	max-width: 720px;
+	margin: 20px auto 0;
+	text-align: left;
+	/* Its width comes from the page, never from the long one-line command inside. */
+	contain: inline-size;
+}
+
+.hero-install .snippet {
+	margin: 0;
+	background: rgb(var(--bg) / 0.7);
+	box-shadow: inset 0 0 0 1px rgb(var(--line));
+	backdrop-filter: blur(8px);
+}
+
+/* One line; on narrow screens it scrolls sideways instead of wrapping mid-URL. */
+.hero-install .snippet code {
+	font-size: 12.5px;
+	white-space: nowrap;
+	overflow-x: auto;
+	overflow-wrap: normal;
+	scrollbar-width: none;
+}
+
+.hero-install .snippet code::-webkit-scrollbar {
+	display: none;
+}
+
+.snip-prompt {
+	flex-shrink: 0;
+	font-size: 12.5px;
+	color: rgb(var(--ink-2));
+	user-select: none;
+}
+
+.hero-install p {
+	margin: 8px 0 0;
+	font-size: 13px;
+	text-align: center;
 }
 
 .hero-status {
@@ -2578,7 +2621,8 @@ code {
 .og .nav,
 .og .hero-status,
 .og .hero-sub,
-.og .hero-ctas {
+.og .hero-ctas,
+.og .hero-install {
 	display: none;
 }
 

@@ -976,6 +976,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 }
             }
 
+        // From the page shown when this Mac's WebKit is too old to draw the app (web/index.html).
+        case "softwareUpdate":
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preferences.softwareupdate") {
+                NSWorkspace.shared.open(url)
+            }
+            replyHandler(true, nil)
+
         case "openReleases":
             if let page = updater.releasesPage { NSWorkspace.shared.open(page) }
             replyHandler(true, nil)

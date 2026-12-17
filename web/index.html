@@ -7,6 +7,54 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- The interface needs Safari 16.4 / Chrome 111 / Firefox 128 (Tailwind v4 uses color-mix()
+         and @property). On an older engine it would draw broken, so say what to update instead.
+         Old syntax on purpose: this has to run where the app's own script can't. -->
+    <script>
+      (function () {
+        var css = window.CSS
+        var ok = !!(css && css.supports && typeof css.registerProperty === "function" &&
+          css.supports("color", "color-mix(in srgb, red, red)"))
+        if (ok) return
+        var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.sign
+        var root = document.getElementById("root")
+        if (root) root.parentNode.removeChild(root)
+        var style = document.createElement("style")
+        style.textContent =
+          "html,body{height:100%;margin:0}" +
+          "body{font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#16181d;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}" +
+          ".old{max-width:380px;animation:old-in .24s ease-out both}" +
+          ".old h1{font-size:18px;font-weight:600;margin:0 0 8px}" +
+          ".old p{margin:0 0 20px}" +
+          ".old button{font:inherit;font-weight:500;color:#fff;background:#1e3a8a;border:0;border-radius:6px;padding:7px 14px;cursor:pointer;transition:background .12s,transform .08s}" +
+          ".old button:hover{background:#2a4aa6}.old button:active{transform:scale(.97)}" +
+          ".old button:focus-visible{outline:2px solid #5b7fe0;outline-offset:2px}" +
+          "@keyframes old-in{from{opacity:0;transform:translateY(4px)}}" +
+          "@media (prefers-color-scheme:dark){body{background:#111317;color:#eceef2}.old button:focus-visible{outline-color:#8aa6f0}}" +
+          "@media (prefers-reduced-motion:reduce){.old{animation:none}.old button{transition:none}}"
+        document.head.appendChild(style)
+        var box = document.createElement("div")
+        box.className = "old"
+        box.setAttribute("role", "alert")
+        var h = document.createElement("h1")
+        var p = document.createElement("p")
+        box.appendChild(h)
+        box.appendChild(p)
+        if (bridge) {
+          h.textContent = "Update macOS to use Smart Sign"
+          p.textContent = "This Mac’s Safari is too old for Smart Sign. Install the latest updates in Software Update, then open Smart Sign again."
+          var b = document.createElement("button")
+          b.type = "button"
+          b.textContent = "Open Software Update"
+          b.onclick = function () { bridge.postMessage({ cmd: "softwareUpdate" }) }
+          box.appendChild(b)
+        } else {
+          h.textContent = "Update your browser to use Smart Sign"
+          p.textContent = "Smart Sign needs Safari 16.4, Chrome 111 or Firefox 128, or newer."
+        }
+        document.body.appendChild(box)
+      })()
+    </script>
     <!-- pdf.js (with its worker on the main thread) and pdf-lib, as globals. The build inlines them. -->
     <script src="/vendor/pdf.min.js"></script>
     <script src="/vendor/pdf.worker.min.js"></script>
