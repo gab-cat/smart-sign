@@ -263,7 +263,10 @@ function GhostContent({ mode, scale, page }: { mode: Mode; scale: number; page: 
       </div>
     )
   }
-  if (mode.type === "text" && mode.text) return <div style={{ ...textCss(set.style, scale), whiteSpace: "pre" }}>{mode.text}</div>
+  if (mode.type === "text") {
+    if (mode.text) return <div style={{ ...textCss(set.style, scale), whiteSpace: "pre" }}>{mode.text}</div>
+    return <div style={{ ...textCss(set.style, scale), whiteSpace: "pre", fontStyle: "normal", fontWeight: 400, textDecoration: "none", color: "#9b9ba3" }}>Type here</div>
+  }
   return null
 }
 
@@ -288,13 +291,14 @@ function hintFor(m: Mode) {
 
 function PlaceHint() {
   const mode = useApp((s) => s.mode)
+  const dragging = useApp((s) => s.dragging)
   if (!mode) return null
   return (
     <div
       key={mode.id}
       className="enter pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-2 rounded-md bg-foreground pr-1.5 pl-3 whitespace-nowrap text-background"
     >
-      {hintFor(mode)}
+      {dragging ? "Drop it on the page" : hintFor(mode)}
       <Kbd className="bg-background/15 text-background">Esc</Kbd>
     </div>
   )
@@ -596,9 +600,26 @@ export function Viewer({ tab }: { tab: Tab }) {
     }
   }, [tab.id, tab.version])
 
+  // While a sidebar item is dragged, its preview follows the pointer everywhere, and fades
+  // where letting go wouldn't place it.
+  const dragging = useApp((s) => s.dragging)
+  useEffect(() => {
+    if (!dragging) return
+    const move = (e: PointerEvent) => {
+      const g = ghost.current
+      if (!g) return
+      const onPage = !!(document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest(".pdf-page")
+      g.hidden = false
+      g.toggleAttribute("data-off", !onPage)
+      g.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(${g.dataset.left ? "0" : "-50%"}, -50%)`
+    }
+    window.addEventListener("pointermove", move)
+    return () => window.removeEventListener("pointermove", move)
+  }, [dragging])
+
   const onPointerMove = (e: React.PointerEvent) => {
     const g = ghost.current
-    if (!g || !getState().mode) return
+    if (!g || !getState().mode || getState().dragging) return
     const onPage = !!(e.target as HTMLElement).closest(".pdf-page") && !(e.target as HTMLElement).closest("[data-anno]")
     g.hidden = !onPage
     g.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(${g.dataset.left ? "0" : "-50%"}, -50%)`
@@ -611,7 +632,8 @@ export function Viewer({ tab }: { tab: Tab }) {
         className={cn("absolute inset-0 overflow-auto", mode && "placing", filling && "scanning")}
         onScroll={onScroll}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => ghost.current && (ghost.current.hidden = true)}
+        data-scroller
+        onPointerLeave={() => ghost.current && !getState().dragging && (ghost.current.hidden = true)}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget || (e.target as HTMLElement).hasAttribute("data-pages")) {
             commitEditing()

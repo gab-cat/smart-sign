@@ -55,9 +55,10 @@ import { callNative } from "@/lib/native"
 import { save } from "@/lib/persist"
 import { SHAPES, STROKES, isLine } from "@/lib/shapes"
 import { STAMPS } from "@/lib/stamps"
-import type { Anno, ShapeKind, Theme } from "@/lib/types"
+import type { Anno, Mode, ShapeKind, Theme } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useBlanks } from "@/state/blanks"
+import { dragToPlace } from "@/state/drag"
 import { openDialog, pickPicture, placeDate, placeDetail, placeSlot, removeAnno, revealBlank, revealItem, setMode, toggleMode } from "@/state/docs"
 import { changeShapeStyle, changeStyle, openSetDialog, selectSet } from "@/state/sets"
 import { activeSet, activeTab, getState, setState, useApp } from "@/state/store"
@@ -168,6 +169,7 @@ function SignatureSection() {
         into="active"
         activeSlot={mode?.type === "sig" ? mode.slot : null}
         onPick={placeSlot}
+        onPress={(e, slot) => dragToPlace(e, () => ({ id: "sig:" + slot, type: "sig", slot }))}
         onEdit={(slot) => setState({ draw: { slot, into: "active" } })}
       />
     </Section>
@@ -176,12 +178,14 @@ function SignatureSection() {
 
 function DetailRow({ label, value, modeId, n, keys, onClick }: { label: string; value: string; modeId: string; n: number; keys?: string; onClick: () => void }) {
   const active = useApp((s) => s.mode?.id === modeId)
+  const mode: Mode = { id: modeId, type: "text", text: value, label: label.toLowerCase() }
   return (
     <Tip label={`Place ${label.toLowerCase()}`} keys={keys} side="right">
       <button
         type="button"
         data-active={active ? "" : undefined}
         onClick={onClick}
+        onPointerDown={(e) => dragToPlace(e, () => mode)}
         style={{ "--i": n } as React.CSSProperties}
         className="enter flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left outline-none transition-colors hover:bg-accent active:bg-press focus-visible:bg-accent data-[active]:bg-brand-soft"
       >
@@ -388,6 +392,7 @@ function TextSection() {
             variant="outline"
             pressed={mode?.id === "text"}
             onPressedChange={needDoc(() => toggleMode({ id: "text", type: "text" }))}
+            onPointerDown={(e) => dragToPlace(e, () => ({ id: "text", type: "text" }))}
             className="h-8 min-w-0 flex-1 justify-center gap-1.5 bg-card px-2 data-[pressed]:bg-brand-soft"
           >
             <TypeIcon />
@@ -433,6 +438,7 @@ function StampsSection() {
               variant="outline"
               pressed={mode?.id === "stamp:" + st.label}
               onPressedChange={needDoc(() => toggleMode({ id: "stamp:" + st.label, type: "stamp", label: st.label, dated: st.dated }))}
+              onPointerDown={(e) => dragToPlace(e, () => ({ id: "stamp:" + st.label, type: "stamp", label: st.label, dated: st.dated }))}
               className="h-8 min-w-0 flex-auto justify-center bg-card px-2 text-xs font-medium data-[pressed]:bg-brand-soft"
             >
               {st.label}

@@ -319,6 +319,16 @@
   pointer-events: none;
   opacity: 0.55;
 }
+.ghost[data-off] {
+  opacity: 0.3;
+}
+/* Dragging an item from the sidebar onto a page. */
+html[data-dragging],
+html[data-dragging] * {
+  cursor: grabbing !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .anno-text:empty::before {
   content: "Type here";
   color: #9b9ba3;

@@ -12,13 +12,15 @@ type Props = {
   into: "active" | "draft"
   activeSlot?: Slot | null
   onPick: (slot: Slot) => void
+  /** A press on a tile, so it can be dragged onto a page. */
+  onPress?: (e: React.PointerEvent, slot: Slot) => void
   onEdit: (slot: Slot) => void
   onRemove?: (slot: Slot) => void
   className?: string
 }
 
 /** Signature and initials side by side, at a fixed height. */
-export function SlotTiles({ signature, initials, into, activeSlot, onPick, onEdit, onRemove, className }: Props) {
+export function SlotTiles({ signature, initials, into, activeSlot, onPick, onPress, onEdit, onRemove, className }: Props) {
   return (
     <div className={cn("grid h-[76px] grid-cols-[1.55fr_1fr] overflow-hidden rounded-lg border bg-card", className)}>
       {(["signature", "initials"] as const).map((slot) => {
@@ -36,6 +38,7 @@ export function SlotTiles({ signature, initials, into, activeSlot, onPick, onEdi
                 aria-label={tip}
                 data-active={activeSlot === slot ? "" : undefined}
                 onClick={() => (img ? onPick(slot) : onEdit(slot))}
+                onPointerDown={img && onPress ? (e) => onPress(e, slot) : undefined}
                 className="relative flex size-full items-center justify-center outline-none transition-colors hover:bg-accent active:bg-press focus-visible:bg-accent data-[active]:bg-brand-soft group-data-[drop]/tile:bg-brand-soft"
               >
                 {img ? (

@@ -44,6 +44,8 @@ export type AppState = {
   renameOpen: boolean
   /** Files are being dragged over the window. */
   dropping: boolean
+  /** A sidebar item is being dragged onto the pages. */
+  dragging: boolean
   /** Line width and fill for new shapes. */
   shapeStyle: ShapeStyle
   /** What the Shapes button shows: the shape or mark used last. */
@@ -96,6 +98,7 @@ let state: AppState = {
   confirm: null,
   renameOpen: false,
   dropping: false,
+  dragging: false,
   shapeStyle: loadShapeStyle(),
   lastShape: "rect",
   folded: load<Record<string, boolean>>("folded", {}),
