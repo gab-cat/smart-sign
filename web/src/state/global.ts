@@ -23,6 +23,7 @@ import {
   stepTab,
   switchTab,
 } from "./docs"
+import { blanksNow } from "./blanks"
 import { saveAll } from "./library"
 import { setSlot } from "./sets"
 import { isCommandOpen, setCommandOpen } from "./command"
@@ -525,6 +526,11 @@ export function installGlobal() {
         const w = Math.max(...a.text.split("\n").map((l) => textWidth(l, a.size, a)))
         return { type: "text", page: a.page, x: a.x, y: a.y, w, size: a.size, baseline: a.y + baselineRatio(a) * a.size, text: a.text }
       })
+    },
+    /** The blanks on the active tab as Tab and snapping see them, in PDF points from each page's top left. */
+    blanks() {
+      const t = activeTab()
+      return t ? (blanksNow(t) || []).map((b) => ({ id: b.id, page: b.page, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, label: b.label, kind: b.kind, line: b.line, cells: b.cells })) : null
     },
     /** The active tab as it would be saved, base64. */
     async signedPdf() {

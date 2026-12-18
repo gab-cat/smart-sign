@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { clamp } from "@/lib/constants"
 import type { Mode } from "@/lib/types"
 import { commitEditing, placeAt, setMode } from "./docs"
+import { snapsNow } from "./snapping"
 import { activeTab, getState, setState } from "./store"
 
 /** How far the pointer travels before a press becomes a drag, in CSS pixels. */
@@ -105,8 +106,8 @@ export function dragToPlace(e: React.PointerEvent, make: () => Mode | null) {
       const i = Number(page.dataset.page)
       const p = t.pages[i]
       const r = page.getBoundingClientRect()
-      // As a click there would: near a blank it snaps in, unless ⌘ is held.
-      if (p) placeAt(i, clamp((ev.clientX - r.left) / t.scale, 0, p.w), clamp((ev.clientY - r.top) / t.scale, 0, p.h), { free: ev.metaKey })
+      // As a click there would: near a blank it snaps in when snapping is on (state/snapping).
+      if (p) placeAt(i, clamp((ev.clientX - r.left) / t.scale, 0, p.w), clamp((ev.clientY - r.top) / t.scale, 0, p.h), { free: !snapsNow(ev.metaKey) })
     }
     restore()
   }

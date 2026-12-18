@@ -18,6 +18,7 @@ import type { Theme } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { setState, useApp } from "@/state/store"
 import { pickSkyArt, SKY_ARTS } from "@/state/sky"
+import { setSnapBlanks } from "@/state/snapping"
 import { applyTheme } from "@/state/theme"
 
 type Check =
@@ -50,7 +51,10 @@ export function SettingsDialog() {
             <SkyPicker />
             <SwitchPlace />
           </Section>
-          <Section title="Files" i={1}>
+          <Section title="Placing" i={1}>
+            <SnapSetting />
+          </Section>
+          <Section title="Files" i={2}>
             <Row
               id="cleanup"
               label="Remove old documents"
@@ -60,16 +64,16 @@ export function SettingsDialog() {
             </Row>
           </Section>
           {isNative ? (
-            <Section title="Updates" i={2}>
+            <Section title="Updates" i={3}>
               <Updates />
             </Section>
           ) : null}
           {isNative ? (
-            <Section title="PDFs" i={3}>
+            <Section title="PDFs" i={4}>
               <DefaultApp />
             </Section>
           ) : null}
-          <Section title="Help" i={4}>
+          <Section title="Help" i={5}>
             <Row
               label="Welcome and tour"
               hint="Set up your signature again and see how signing works."
@@ -291,6 +295,24 @@ function SkyPicker() {
         ))}
       </div>
     </div>
+  )
+}
+
+/** Whether items snap into blanks. The hint says what ⌘ does either way. */
+function SnapSetting() {
+  const on = useApp((s) => s.snapBlanks)
+  return (
+    <Row
+      id="snap-blanks"
+      label="Snap into blanks"
+      hint={
+        on
+          ? "Signatures, text, the date and marks move into a blank you drop them near. Hold ⌘ to place one where you let go."
+          : "Everything stays where you let go. Hold ⌘ to snap one into a blank."
+      }
+    >
+      <Switch id="snap-blanks" checked={on} onCheckedChange={(v) => setSnapBlanks(v)} />
+    </Row>
   )
 }
 

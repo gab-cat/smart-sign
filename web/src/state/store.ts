@@ -76,6 +76,8 @@ export type AppState = {
   switchAt: "middle" | "right"
   /** The picture behind the top of the sidebar, chosen in Settings. */
   skyArt: SkyArt
+  /** Placing or dragging an item near a blank snaps it in (state/snapping.ts), unless turned off in Settings. */
+  snapBlanks: boolean
   /** Whether this app opens PDFs by default (null until the Mac app answers). */
   pdfDefault: boolean | null
   /** The person said not now to opening PDFs with this app. */
@@ -155,6 +157,7 @@ let state: AppState = {
   folded: load<Record<string, boolean>>("folded", {}),
   switchAt: load<string>("switchAt", "middle") === "right" ? "right" : "middle",
   skyArt: loadSkyArt(),
+  snapBlanks: load<boolean>("snapBlanks", true) !== false,
   pdfDefault: null,
   defaultAskDismissed: !!load<boolean>("defaultAskDismissed", false),
   pdfImage: null,

@@ -59,6 +59,7 @@ import {
   SelectionAllIcon,
   StampIcon,
   SidebarSimpleIcon,
+  MagnetIcon,
   SunIcon,
   TextboxIcon,
   TrashIcon,
@@ -127,6 +128,7 @@ import { changeStyle, openSetDialog, selectSet, someoneElseSigns } from "./sets"
 import { openNewStamp, removeStamp } from "./stamps"
 import { activeSet, activeTab, getState, setState, type AppState } from "./store"
 import { pickSkyArt, SKY_ARTS } from "./sky"
+import { setSnapBlanks } from "./snapping"
 import { applyTheme } from "./theme"
 import { runTool } from "./tools"
 
@@ -231,9 +233,9 @@ export type CommandEntry = Command | ((c: CommandContext) => Command[])
 
 const pick = (mode: Mode, c: CommandContext) => {
   if (c.at) {
-    // A right-click on the page places it there at once.
+    // A right-click on the page places it there at once: into the blank right-clicked, or near one when snapping is on.
     setMode(mode)
-    placeAt(c.at.page, c.at.x, c.at.y, { blank: c.blank })
+    placeAt(c.at.page, c.at.x, c.at.y, { blank: c.blank, free: !c.blank && !getState().snapBlanks })
     if (getState().mode?.id === mode.id) setMode(null)
     return
   }
@@ -1103,6 +1105,18 @@ export const COMMANDS: CommandEntry[] = [
       run: () => pickSkyArt(id),
     })
   ),
+  {
+    id: "snapBlanks",
+    label: "Snap into blanks",
+    group: "Smart Sign",
+    icon: MagnetIcon,
+    hint: (c) => (c.state.snapBlanks ? "On" : "Off"),
+    words: "snap blanks boxes lines place freely magnet",
+    search: "typing",
+    checked: (c) => c.state.snapBlanks,
+    bar: { menu: "View", label: "Snap into Blanks" },
+    run: (c) => setSnapBlanks(!c.state.snapBlanks),
+  },
 
   // Signature sets
   (c) =>

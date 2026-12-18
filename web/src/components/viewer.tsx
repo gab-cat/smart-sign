@@ -58,6 +58,7 @@ import { selectedIds, selectIds } from "@/state/docs"
 import { useBlanks } from "@/state/blanks"
 import { followGhost, GhostBody } from "@/components/snap-ghost"
 import { ensureLayout } from "@/state/item-clipboard"
+import { snapsNow } from "@/state/snapping"
 
 const usePageInView = () => useSyncExternalStore(onPageInView, getPageInView)
 
@@ -219,8 +220,8 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
       commitEditing()
       if (mode.type === "shape") return drawShape(e, mode.kind)
       const { x, y } = point(e)
-      // ⌘ places freely; otherwise near a blank it snaps in.
-      placeAt(i, x, y, { free: e.metaKey })
+      // Near a blank it snaps in when snapping is on; ⌘ does the other (state/snapping).
+      placeAt(i, x, y, { free: !snapsNow(e.metaKey) })
       return
     }
     commitEditing()
@@ -790,7 +791,7 @@ export function Viewer({ tab }: { tab: Tab }) {
       const onPage = !!(document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest(".pdf-page")
       g.hidden = false
       g.toggleAttribute("data-off", !onPage)
-      followGhost(g, tabRef.current, e.clientX, e.clientY, e.metaKey)
+      followGhost(g, tabRef.current, e.clientX, e.clientY, !snapsNow(e.metaKey))
     }
     window.addEventListener("pointermove", move)
     return () => window.removeEventListener("pointermove", move)
@@ -840,7 +841,7 @@ export function Viewer({ tab }: { tab: Tab }) {
     if (!g || !getState().mode || getState().dragging) return
     const onPage = !!(e.target as HTMLElement).closest(".pdf-page") && !(e.target as HTMLElement).closest("[data-anno]")
     g.hidden = !onPage
-    followGhost(g, tab, e.clientX, e.clientY, e.metaKey)
+    followGhost(g, tab, e.clientX, e.clientY, !snapsNow(e.metaKey))
   }
 
   return (

@@ -225,7 +225,24 @@ function textRules(lines: Line[]): HRule[] {
   return out
 }
 
-/** Horizontal and vertical lines drawn on a page: underlined blanks, signature lines, table borders and boxes. */
+/** A colour at least this light (each of red, green and blue out of 255) is taken for white. */
+const WHITE = 250
+/** An opacity at or under this is taken for invisible. */
+const CLEAR = 0.05
+
+/** Whether a colour from pdf.js would show on a white page: anything but white. */
+function shows(color: unknown) {
+  let rgb: ArrayLike<number> | null = null
+  if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+  else if (color && typeof (color as ArrayLike<number>).length === "number") rgb = color as ArrayLike<number>
+  return !rgb || rgb.length < 3 || !(rgb[0] >= WHITE && rgb[1] >= WHITE && rgb[2] >= WHITE)
+}
+
+/**
+ * Horizontal and vertical lines drawn on a page: underlined blanks, signature lines, table borders and boxes.
+ * Lines nobody can see are left out: some exporters draw every table border in white or fully transparent, and
+ * taking those for boxes made every table cell with room after its text a blank.
+ */
 async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: VRule[] }> {
   const h: HRule[] = []
   const v: VRule[] = []
@@ -240,6 +257,11 @@ async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: V
   const vt = p.vp1.transform
   let ctm = [1, 0, 0, 1, 0, 0]
   const stack: number[][] = []
+  // Whether the stroke and the fill would show, kept with the transform through save and restore.
+  let ink = { stroke: true, fill: true, strokeAlpha: 1, fillAlpha: 1 }
+  const inks: (typeof ink)[] = []
+  const strokeShows = () => ink.stroke && ink.strokeAlpha > CLEAR
+  const fillShows = () => ink.fill && ink.fillAlpha > CLEAR
   let segs: number[][] = [] // [x0, y0, x1, y1] on the page
   let rects: number[][] = [] // [x0, y0, x1, y1] on the page
   let polys: number[][][] = [] // points of each subpath, for filled shapes drawn as paths
@@ -250,8 +272,10 @@ async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: V
     if (dy < 1 && dx >= 12) h.push({ page, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y: (a[1] + b[1]) / 2, src: "drawn" })
     else if (dx < 1 && dy >= 6) v.push({ page, x: (a[0] + b[0]) / 2, y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) })
   }
-  const paint = (stroke: boolean) => {
-    if (stroke) {
+  const paint = (stroke: boolean, seen: boolean) => {
+    if (!seen) {
+      // Painted, but in white or fully transparent.
+    } else if (stroke) {
       for (const s of segs) addLine([s[0], s[1]], [s[2], s[3]])
       for (const r of rects) {
         addLine([r[0], r[1]], [r[2], r[1]])
@@ -285,19 +309,44 @@ async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: V
     switch (fn) {
       case OPS.save:
         stack.push(ctm)
+        inks.push({ ...ink })
         break
       case OPS.restore:
         ctm = stack.pop() || ctm
+        ink = inks.pop() || ink
         break
       case OPS.transform:
         ctm = U.transform(ctm, args)
         break
       case OPS.paintFormXObjectBegin:
         stack.push(ctm)
+        inks.push({ ...ink })
         if (Array.isArray(args?.[0]) && args[0].length === 6) ctm = U.transform(ctm, args[0])
         break
       case OPS.paintFormXObjectEnd:
         ctm = stack.pop() || ctm
+        ink = inks.pop() || ink
+        break
+      // pdf.js hands every plain colour over as RGB. Patterns and the like count as showing.
+      case OPS.setStrokeRGBColor:
+        ink.stroke = shows(args)
+        break
+      case OPS.setFillRGBColor:
+        ink.fill = shows(args)
+        break
+      case OPS.setStrokeColorN:
+      case OPS.setStrokeColor:
+        ink.stroke = true
+        break
+      case OPS.setFillColorN:
+      case OPS.setFillColor:
+        ink.fill = true
+        break
+      case OPS.setGState:
+        for (const [key, value] of (args?.[0] as [string, unknown][]) || []) {
+          if (key === "CA" && typeof value === "number") ink.strokeAlpha = value
+          else if (key === "ca" && typeof value === "number") ink.fillAlpha = value
+        }
         break
       case OPS.constructPath: {
         const [ops, nums] = args
@@ -342,15 +391,19 @@ async function drawnRules(p: PageInfo, page: number): Promise<{ h: HRule[]; v: V
       }
       case OPS.stroke:
       case OPS.closeStroke:
+        paint(true, strokeShows())
+        break
       case OPS.fillStroke:
       case OPS.eoFillStroke:
       case OPS.closeFillStroke:
       case OPS.closeEOFillStroke:
-        paint(true)
+        // A thin shape whose outline doesn't show can still be a line by its fill.
+        if (strokeShows()) paint(true, true)
+        else paint(false, fillShows())
         break
       case OPS.fill:
       case OPS.eoFill:
-        paint(false)
+        paint(false, fillShows())
         break
       case OPS.endPath:
         segs = []

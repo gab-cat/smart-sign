@@ -22,6 +22,7 @@ import { activeTab, getState, setState, useApp } from "@/state/store"
 import { groupMoveLimit, moveAnnos, selectedIds, toggleSelected } from "@/state/docs"
 import { keysOf } from "@/state/commands"
 import { blanksWithout, snapMove } from "@/state/finish"
+import { snapsNow } from "@/state/snapping"
 import type { Blank } from "@/lib/autofill"
 
 export function textCss(s: TextStyle, scale: number): React.CSSProperties {
@@ -378,10 +379,11 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, group
         box.style.height = `${next.h * scale}px`
       } else {
         next = { ...next, x: clamp(a.x + dx, 0, Math.max(0, page.w - w0)), y: clamp(a.y + dy, 0, Math.max(0, page.h - h0)) }
-        // Near a blank, text, signatures and marks snap into it as Smart Fill places them; ⌘ moves freely.
+        // Near a blank, text, signatures and marks snap into it as Smart Fill places them, when snapping is on
+        // (state/snapping); ⌘ does the other.
         const t = activeTab()
         snapped = null
-        if (t && !ev.metaKey && (a.type === "text" || a.type === "sig" || a.type === "mark")) {
+        if (t && snapsNow(ev.metaKey) && (a.type === "text" || a.type === "sig" || a.type === "mark")) {
           snapBlanks ??= blanksWithout(t, a.id)
           snapped = snapMove(t, a, snapBlanks, next.x, next.y, w0, h0)
         }
