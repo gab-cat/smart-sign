@@ -3,13 +3,24 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import type { Tab } from "@/lib/types"
-import { saveNow, useSavePhase } from "@/state/autosave"
+import { saveNow, useSavePhase, type SavePhase } from "@/state/autosave"
 
-const EASE = [0.2, 0.7, 0.2, 1] as const
+// Even fades, so each change reads as a fade and not a cut. A state fades in over 0.26s and
+// crossfades into the next over 0.2s; "Saved" leaves more slowly, over half a second.
+const FADE = [0.4, 0, 0.2, 1] as const
 const swap = {
-  initial: { opacity: 0, y: 5 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.18, ease: EASE } },
-  exit: { opacity: 0, y: -5, transition: { duration: 0.1, ease: EASE } },
+  variants: {
+    hidden: { opacity: 0, y: 3 },
+    shown: { opacity: 1, y: 0, transition: { duration: 0.26, ease: FADE } },
+    // What comes next decides how it leaves: a slow fade to nothing, or a quick crossfade.
+    gone: (next: SavePhase) =>
+      next === "rest"
+        ? { opacity: 0, transition: { duration: 0.5, ease: FADE } }
+        : { opacity: 0, y: -3, transition: { duration: 0.2, ease: FADE } },
+  },
+  initial: "hidden",
+  animate: "shown",
+  exit: "gone",
 }
 
 /**
@@ -26,10 +37,11 @@ export function SaveStatus({ tab }: { tab: Tab }) {
     >
       {/* With Reduce Motion on, the states fade without moving. */}
       <MotionConfig reducedMotion="user">
-        <AnimatePresence mode="popLayout" initial={false}>
+        <AnimatePresence mode="popLayout" initial={false} custom={phase}>
           {phase === "saving" ? (
             <motion.span
               key="saving"
+              custom={phase}
               {...swap}
               className="flex items-center gap-1.5 text-muted-foreground"
             >
@@ -39,6 +51,7 @@ export function SaveStatus({ tab }: { tab: Tab }) {
           ) : phase === "saved" ? (
             <motion.span
               key="saved"
+              custom={phase}
               {...swap}
               className="flex items-center gap-1.5 text-muted-foreground"
             >
@@ -60,6 +73,7 @@ export function SaveStatus({ tab }: { tab: Tab }) {
           ) : phase === "failed" ? (
             <motion.span
               key="failed"
+              custom={phase}
               {...swap}
               className="flex items-center gap-1.5 text-destructive"
             >

@@ -9,7 +9,7 @@ import { getState, subscribe } from "./store"
 // to remember and nothing to lose. Saving writes Smart Sign's own copy, never the original PDF.
 const PAUSE = 800
 /** A save takes a few milliseconds; “Saving…” stays up long enough to read. */
-const HOLD = 350
+const HOLD = 450
 /** How long “Saved” shows before it steps aside. */
 const SHOWN = 2400
 

@@ -1,4 +1,7 @@
-import { useEffect, useId, useRef } from "react"
+import { useEffect, useRef } from "react"
+import blue from "@/assets/planets/blue.webp"
+import ember from "@/assets/planets/ember.webp"
+import pearl from "@/assets/planets/pearl.webp"
 import { cn } from "@/lib/utils"
 
 /** The welcome's colours: warm paper and dark blue ink by day, blue silk by night, with blue, copper and pearl planets. */
@@ -11,65 +14,14 @@ export const COSMOS = {
 
 export type MarbleKind = "blue" | "ember" | "pearl"
 
-const MARBLES: Record<
-  MarbleKind,
-  { stops: string[]; seed: number; freq: string; tilt: number; swirl: number }
-> = {
-  blue: {
-    stops: [
-      "#0a1130",
-      "#1c2b66",
-      "#4a62b4",
-      "#b6c3ec",
-      "#3b53a3",
-      "#121c4c",
-      "#25377f",
-      "#8a9fdc",
-      "#0e163c",
-    ],
-    seed: 4,
-    freq: "0.005 0.014",
-    tilt: -34,
-    swirl: 110,
-  },
-  ember: {
-    stops: [
-      "#3b2116",
-      "#b45a28",
-      "#e9a166",
-      "#f6cf9f",
-      "#2d4ca0",
-      "#17244f",
-      "#c9682f",
-      "#8ca6e4",
-      "#8a3f1f",
-    ],
-    seed: 11,
-    freq: "0.006 0.018",
-    tilt: 24,
-    swirl: 100,
-  },
-  pearl: {
-    stops: [
-      "#f6eee6",
-      "#e2c3b2",
-      "#fbf6f1",
-      "#b9877a",
-      "#efe0d4",
-      "#fdf9f5",
-      "#cfa594",
-    ],
-    seed: 7,
-    freq: "0.007 0.02",
-    tilt: -14,
-    swirl: 80,
-  },
-}
-
-/**
- * A small painted planet: soft bands of colour swirled by noise, lit from the upper left like glass.
- * It never animates inside, so the filter is painted once.
+/*
+ * Each planet is a picture, baked once from the SVG recipe this file had in 1.5.0 (soft colour bands swirled by
+ * feTurbulence noise, lit like glass). Drawn live, that filter cost about 300 ms a frame whenever a planet changed
+ * size, so the welcome stuttered. The picture is 1.5 times the planet, so its soft shadow fits around it.
  */
+const PICTURES: Record<MarbleKind, string> = { blue, ember, pearl }
+
+/** A small painted planet: soft bands of colour swirled together, lit from the upper left like glass. */
 export function Marble({
   kind,
   className,
@@ -79,76 +31,16 @@ export function Marble({
   className?: string
   style?: React.CSSProperties
 }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, "")
-  const m = MARBLES[kind]
-  const last = m.stops.length - 1
   return (
-    <svg
-      aria-hidden
-      viewBox="-100 -100 200 200"
-      className={cn("overflow-visible", className)}
-      style={style}
-    >
-      <defs>
-        <linearGradient id={`${id}g`} x1="0" y1="0" x2="0" y2="1">
-          {m.stops.map((c, i) => (
-            <stop key={i} offset={i / last} stopColor={c} />
-          ))}
-        </linearGradient>
-        <filter id={`${id}s`} x="-40%" y="-40%" width="180%" height="180%">
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency={m.freq}
-            numOctaves="4"
-            seed={m.seed}
-            result="n"
-          />
-          <feDisplacementMap
-            in="SourceGraphic"
-            in2="n"
-            scale={m.swirl}
-            xChannelSelector="R"
-            yChannelSelector="G"
-          />
-          <feGaussianBlur stdDeviation="1.6" />
-        </filter>
-        <radialGradient id={`${id}l`} cx="30%" cy="24%" r="85%">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.62" />
-          <stop offset="0.22" stopColor="#fff" stopOpacity="0.12" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
-          <stop offset="0.8" stopColor="#000" stopOpacity="0.2" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.62" />
-        </radialGradient>
-        <filter id={`${id}d`} x="-60%" y="-60%" width="220%" height="220%">
-          <feGaussianBlur stdDeviation="12" />
-        </filter>
-        <clipPath id={`${id}c`}>
-          <circle r="100" />
-        </clipPath>
-      </defs>
-      {/* A soft shadow on whatever is behind */}
-      <circle
-        cx="14"
-        cy="26"
-        r="92"
-        fill="#0f1b4d"
-        opacity="0.16"
-        filter={`url(#${id}d)`}
+    <span aria-hidden className={cn("relative block", className)} style={style}>
+      <img
+        src={PICTURES[kind]}
+        alt=""
+        decoding="async"
+        draggable={false}
+        className="absolute -top-1/4 -left-1/4 size-[150%] max-w-none select-none"
       />
-      <g clipPath={`url(#${id}c)`}>
-        <g filter={`url(#${id}s)`}>
-          <rect
-            x="-170"
-            y="-170"
-            width="340"
-            height="340"
-            fill={`url(#${id}g)`}
-            transform={`rotate(${m.tilt})`}
-          />
-        </g>
-        <circle r="100" fill={`url(#${id}l)`} />
-      </g>
-    </svg>
+    </span>
   )
 }
 

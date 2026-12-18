@@ -1070,19 +1070,28 @@ html.grabbing * {
   animation: rise 700ms ease-out 2500ms both;
 }
 
-/* Planets: each step gives them new places, and they glide there. */
+/* Planets: each step gives them new places, and they glide there. Each planet keeps one box, its largest size, and
+   moves and scales by transform alone, so the glide runs on the graphics card and the picture is never redrawn.
+   --x and --y place its centre in the window (the planets layer fills it); --k is its size on that step. */
 .planet {
   position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: var(--s);
+  left: 0;
+  top: 0;
+  width: var(--base);
   aspect-ratio: 1;
-  transform: translate(-50%, -50%);
+  transform: translate(var(--x), var(--y)) translate(-50%, -50%) scale(var(--k));
   transition:
-    left 1500ms var(--glide),
-    top 1500ms var(--glide),
-    width 1500ms var(--glide),
+    transform 1500ms var(--glide),
     opacity 900ms ease;
+}
+.planet-blue {
+  --base: min(44vmin, 26vw);
+}
+.planet-ember {
+  --base: min(30vmin, 19vw);
+}
+.planet-pearl {
+  --base: min(9vmin, 6vw);
 }
 .planet-art {
   display: block;
@@ -1108,66 +1117,66 @@ html.grabbing * {
   opacity: 0;
 }
 .planets[data-step="-1"] .planet-blue {
-  --x: -18%;
-  --y: 10%;
-  --s: min(40vmin, 26vw);
+  --x: -18vw;
+  --y: 10vh;
+  --k: 0.97;
 }
 .planets[data-step="-1"] .planet-ember {
-  --x: 118%;
-  --y: 8%;
-  --s: min(24vmin, 16vw);
+  --x: 118vw;
+  --y: 8vh;
+  --k: 0.83;
 }
 .planets[data-step="-1"] .planet-pearl {
-  --x: 22%;
-  --y: 72%;
-  --s: 6vmin;
+  --x: 22vw;
+  --y: 72vh;
+  --k: 0.67;
 }
 .planets[data-step="0"] .planet-blue {
-  --x: 5%;
-  --y: 22%;
-  --s: min(44vmin, 26vw);
+  --x: 5vw;
+  --y: 22vh;
+  --k: 1;
 }
 .planets[data-step="0"] .planet-ember {
-  --x: 95%;
-  --y: 16%;
-  --s: min(26vmin, 17vw);
+  --x: 95vw;
+  --y: 16vh;
+  --k: 0.89;
   transition-delay: 120ms;
 }
 .planets[data-step="0"] .planet-pearl {
-  --x: 21%;
-  --y: 58%;
-  --s: min(7vmin, 5vw);
+  --x: 21vw;
+  --y: 58vh;
+  --k: 0.8;
   transition-delay: 240ms;
 }
 .planets[data-step="1"] .planet-blue {
-  --x: 93%;
-  --y: 82%;
-  --s: min(36vmin, 22vw);
+  --x: 93vw;
+  --y: 82vh;
+  --k: 0.84;
 }
 .planets[data-step="1"] .planet-ember {
-  --x: 7%;
-  --y: 84%;
-  --s: min(17vmin, 12vw);
+  --x: 7vw;
+  --y: 84vh;
+  --k: 0.62;
 }
 .planets[data-step="1"] .planet-pearl {
-  --x: 86%;
-  --y: 18%;
-  --s: min(9vmin, 6vw);
+  --x: 86vw;
+  --y: 18vh;
+  --k: 1;
 }
 .planets[data-step="2"] .planet-blue {
-  --x: 9%;
-  --y: 80%;
-  --s: min(32vmin, 20vw);
+  --x: 9vw;
+  --y: 80vh;
+  --k: 0.76;
 }
 .planets[data-step="2"] .planet-ember {
-  --x: 91%;
-  --y: 24%;
-  --s: min(30vmin, 19vw);
+  --x: 91vw;
+  --y: 24vh;
+  --k: 1;
 }
 .planets[data-step="2"] .planet-pearl {
-  --x: 80%;
-  --y: 78%;
-  --s: min(8vmin, 5.5vw);
+  --x: 80vw;
+  --y: 78vh;
+  --k: 0.9;
 }
 
 /* While you type, a point of ink runs ahead of the handwriting. */
