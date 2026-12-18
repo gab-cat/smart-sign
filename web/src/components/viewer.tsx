@@ -128,7 +128,7 @@ function PictureSelection({ p, page, index, scale, leaving }: { p: PageInfo; pag
           </Button>
         </Tip>
         <Tip label="Save as PNG" side="top">
-          <Button variant="ghost" size="xs" className="gap-1.5" onClick={savePdfPicture}>
+          <Button variant="ghost" size="xs" className="gap-1.5" data-panel="save" onClick={savePdfPicture}>
             <DownloadIcon />
             Save
           </Button>

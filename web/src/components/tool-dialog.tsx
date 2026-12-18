@@ -129,7 +129,7 @@ function CombineTool() {
             </Tip>
           </div>
         ))}
-        <Button variant="outline" className="h-10 justify-start gap-2.5 border-dashed px-3" disabled={adding} aria-busy={adding} onClick={() => adder(add)}>
+        <Button variant="outline" className="h-10 justify-start gap-2.5 border-dashed px-3" disabled={adding} aria-busy={adding} data-panel="open" onClick={() => adder(add)}>
           {adding ? <Spinner /> : <PlusIcon />}
           Add files
         </Button>
@@ -201,7 +201,7 @@ function ConvertTool() {
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button disabled={busy} onClick={run}>
+        <Button disabled={busy} data-panel="open" onClick={run}>
           <Busy busy={busy} label="Converting" idle="Choose files…" />
         </Button>
       </DialogFooter>
@@ -301,7 +301,7 @@ function CompressTool({ tab }: { tab: Tab }) {
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button disabled={!smaller || working || saving} onClick={save}>
+        <Button disabled={!smaller || working || saving} data-panel="save" onClick={save}>
           <Busy busy={saving} label="Saving" idle="Save copy…" />
         </Button>
       </DialogFooter>
@@ -398,7 +398,7 @@ function SplitTool({ tab }: { tab: Tab }) {
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button disabled={typeof groups === "string" || busy} onClick={run}>
+        <Button disabled={typeof groups === "string" || busy} data-panel="open" onClick={run}>
           <Busy busy={busy} label="Splitting" idle="Split…" />
         </Button>
       </DialogFooter>
@@ -488,7 +488,7 @@ function ImagesTool({ tab }: { tab: Tab }) {
         <Button variant="outline" onClick={close}>
           Cancel
         </Button>
-        <Button disabled={!!progress} onClick={run} className="min-w-28">
+        <Button disabled={!!progress} data-panel="open" onClick={run} className="min-w-28">
           <Busy busy={!!progress} label={progress || ""} idle="Save images…" />
         </Button>
       </DialogFooter>

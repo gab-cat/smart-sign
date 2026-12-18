@@ -55,7 +55,8 @@
         document.body.appendChild(box)
       })()
     </script>
-    <!-- pdf.js (with its worker on the main thread) and pdf-lib, as globals. The build inlines them. -->
+    <!-- pdf.js and pdf-lib, as globals. The build inlines them. The page starts pdf.js's worker code as a real
+         worker (lib/pdf-worker.ts); the copy run here is the fallback if that worker can't start. -->
     <script src="/vendor/pdf.min.js"></script>
     <script src="/vendor/pdf.worker.min.js"></script>
     <script src="/vendor/pdf-lib.min.js"></script>

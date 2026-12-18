@@ -18,9 +18,28 @@ export const isNative = !!bridge
 /** Commands that open a file panel. */
 const PANELS = new Set(["open", "save", "saveFiles", "convert"])
 
-/** Resolves once the frame in progress is on screen. */
+/** Resolves once the frame in progress is on screen. A window behind other windows draws no frames, so it stops
+ * waiting after a tenth of a second. */
 function afterPaint() {
-  return new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+  return new Promise<void>((resolve) => {
+    const giveUp = setTimeout(resolve, 100)
+    requestAnimationFrame(() => setTimeout(() => (clearTimeout(giveUp), resolve()), 0))
+  })
+}
+
+/** Pressing a button marked data-panel="open" or "save" has the Mac app build its file panel while the button is
+ * held down, so letting go shows the panel at once. */
+export function preparePanelsOnPress() {
+  if (!bridge) return
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button !== 0) return
+      const kind = (e.target as Element | null)?.closest?.("[data-panel]")?.getAttribute("data-panel")
+      if (kind) void afterPaint().then(() => tellNative("preparePanel", { kind }))
+    },
+    true
+  )
 }
 
 export async function callNative<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -36,7 +55,12 @@ export function tellNative(cmd: string, args?: Record<string, unknown>) {
   if (bridge) callNative(cmd, args).catch(() => {})
 }
 
+// WebKit reads and writes base64 natively, many times faster than a loop over the bytes.
+type Base64Bytes = { toBase64?: () => string }
+const fromBase64 = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64
+
 export function bytesToB64(bytes: Uint8Array) {
+  if ((bytes as Base64Bytes).toBase64) return (bytes as Base64Bytes).toBase64!()
   let s = ""
   for (let i = 0; i < bytes.length; i += 0x8000) {
     s += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 0x8000)))
@@ -45,6 +69,7 @@ export function bytesToB64(bytes: Uint8Array) {
 }
 
 export function b64ToBytes(b64: string) {
+  if (fromBase64) return fromBase64.call(Uint8Array, b64)
   const bin = atob(b64)
   const out = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)

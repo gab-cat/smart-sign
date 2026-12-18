@@ -402,6 +402,7 @@ function TextSection() {
           <Toggle
             variant="outline"
             pressed={mode?.type === "image"}
+            data-panel={mode?.type === "image" ? undefined : "open"}
             onPressedChange={needDoc(() => (mode?.type === "image" ? toggleMode(mode) : void pick(pickPicture)))}
             className="h-8 min-w-0 flex-1 justify-center gap-1.5 bg-card px-2 data-[pressed]:bg-brand-soft"
           >

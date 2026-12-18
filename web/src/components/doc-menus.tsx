@@ -79,7 +79,7 @@ export function TabMenuItems({ tab }: { tab: Tab }) {
   }
   return (
     <>
-      <DropdownMenuItem onClick={act(exportActive)}>
+      <DropdownMenuItem data-panel="save" onClick={act(exportActive)}>
         <DownloadIcon />
         Export PDF…
         <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>

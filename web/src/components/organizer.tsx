@@ -172,6 +172,7 @@ function ActionBar({ tab }: { tab: Tab }) {
         aria-label={label}
         disabled={busy || adding}
         aria-busy={(picks && adding) || undefined}
+        data-panel={picks ? "open" : undefined}
         onClick={() => (picks ? add(() => change(tab, fn)) : change(tab, fn))}
       >
         {picks && adding ? <Spinner /> : <Icon />}
@@ -201,7 +202,7 @@ function ActionBar({ tab }: { tab: Tab }) {
         </>
       ) : (
         <>
-          <Button variant="ghost" size="sm" disabled={busy || adding} aria-busy={adding} onClick={() => add(() => change(tab, () => insertFiles(tab.pages.length)))}>
+          <Button variant="ghost" size="sm" disabled={busy || adding} aria-busy={adding} data-panel="open" onClick={() => add(() => change(tab, () => insertFiles(tab.pages.length)))}>
             {busy || adding ? <Spinner /> : <FilePlus2Icon />}
             Add pages
           </Button>

@@ -157,7 +157,7 @@ function OpenMenu() {
         </DropdownMenuTrigger>
       </Tip>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuItem onClick={() => run(openDialog)}>
+        <DropdownMenuItem data-panel="open" onClick={() => run(openDialog)}>
           <FolderOpenIcon />
           Open file…
           <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>

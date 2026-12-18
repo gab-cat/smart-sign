@@ -256,7 +256,7 @@ function ExportButton() {
   return (
     <div className="flex">
       <Tip label="Export the signed PDF" keys="⌘ E">
-        <Button className="w-[96px] rounded-r-none" disabled={exporting} aria-busy={exporting} onClick={exportActive}>
+        <Button className="w-[96px] rounded-r-none" disabled={exporting} aria-busy={exporting} data-panel="save" onClick={exportActive}>
           {exporting ? <Spinner /> : <DownloadIcon />}
           {exporting ? "Exporting" : "Export"}
         </Button>
@@ -268,7 +268,7 @@ function ExportButton() {
           <ChevronDownIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onClick={exportActive}>
+          <DropdownMenuItem data-panel="save" onClick={exportActive}>
             <DownloadIcon />
             Signed PDF
             <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>

@@ -1,12 +1,12 @@
 import { FONT_CSS, LINE_HEIGHT, MARKS, MARK_STROKE, PDF_FONTS } from "./constants"
 import { stampBorderPath, stampLayout, STAMP_BORDER } from "./stamps"
 import { dataUrlToBytes } from "./native"
+import { pdfWorkerReady } from "./pdf-worker"
 import { arrowWings, FILL_OPACITY, lineEnds } from "./shapes"
 import type { Anno, Any, PageInfo, TextAnno } from "./types"
 
-// pdf.js 3.11 (its worker runs on the main thread) and pdf-lib 1.17, loaded as plain scripts.
+// pdf.js 3.11 and pdf-lib 1.17, loaded as plain scripts. pdf.js works in a background worker; see pdf-worker.ts.
 declare global {
-  var pdfjsLib: Any
   var PDFLib: Any
 }
 
@@ -19,6 +19,7 @@ export class PdfError extends Error {
 }
 
 export async function openPdf(bytes: Uint8Array): Promise<{ doc: Any; pages: PageInfo[] }> {
+  await pdfWorkerReady()
   let doc
   try {
     // pdf.js may detach the buffer it gets, so it gets a copy.

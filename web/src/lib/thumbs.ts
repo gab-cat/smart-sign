@@ -4,6 +4,7 @@ import { useEffect, useState, type RefObject } from "react"
 import { readDoc, type LibEntry } from "./library"
 import { b64ToBytes, callNative, isNative, type NativeFile } from "./native"
 import { isImageName } from "./pdf"
+import { pdfWorkerReady } from "./pdf-worker"
 import type { Anno } from "./types"
 
 export type Thumb =
@@ -83,6 +84,7 @@ async function draw(e: LibEntry): Promise<Thumb> {
 }
 
 async function drawPdf(bytes: Uint8Array, annos: Anno[]): Promise<Thumb> {
+  await pdfWorkerReady()
   const doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
   try {
     const page = await doc.getPage(1)

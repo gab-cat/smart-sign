@@ -23,7 +23,8 @@ def safe_js(js: str) -> str:
 
 def vendor_script(match: re.Match) -> str:
     js = (here / "vendor" / match.group(1)).read_text(encoding="utf-8")
-    return "<script>\n" + safe_js(js) + "\n</script>"
+    # Named, so the page can find pdf.js's worker code and start it as a real worker.
+    return f'<script data-vendor="{match.group(1)}">\n' + safe_js(js) + "\n</script>"
 
 
 def app_script(match: re.Match) -> str:

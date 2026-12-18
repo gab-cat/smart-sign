@@ -25,7 +25,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast !text-sm !font-normal !gap-2 !py-2.5 !px-3",
+          toast: "cn-toast !text-sm !font-normal !gap-2 !py-2.5 !px-3 [overflow-wrap:anywhere]",
           actionButton: "!bg-primary !text-primary-foreground !rounded-md !font-medium !h-6 !px-2",
         },
       }}

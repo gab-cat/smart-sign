@@ -113,7 +113,7 @@ function when(ms: number) {
 function OpenButton({ label }: { label: string }) {
   const [busy, run] = useBusy()
   return (
-    <Button disabled={busy} aria-busy={busy} onClick={() => run(openDialog)}>
+    <Button disabled={busy} aria-busy={busy} data-panel="open" onClick={() => run(openDialog)}>
       {busy ? <Spinner /> : <FolderOpenIcon />}
       {label}
       <KbdGroup className="ml-1">
@@ -498,7 +498,7 @@ function ContextMenuList({ recent, children }: { recent: LibEntry[]; children: R
 
 function OpenFileItem() {
   return (
-    <DropdownMenuItem onClick={() => void openDialog()}>
+    <DropdownMenuItem data-panel="open" onClick={() => void openDialog()}>
       <FolderOpenIcon />
       Open file…
       <DropdownMenuShortcut>⌘O</DropdownMenuShortcut>
@@ -515,6 +515,8 @@ function ToolButton({ id, i }: { id: ToolKey; i: number }) {
       type="button"
       disabled={busy}
       aria-busy={busy}
+      // Combine and Convert open a dialog first; the others ask for a PDF straight away.
+      data-panel={id === "combine" || id === "convert" ? undefined : "open"}
       onClick={() => run(() => runTool(t.id))}
       style={{ "--i": i + 6 } as CSSProperties}
       className="enter-seq group/tool flex h-11 items-center gap-3 border-b px-3.5 text-left outline-none transition-colors last:border-b-0 hover:bg-accent focus-visible:bg-accent active:bg-press"
