@@ -336,7 +336,7 @@ export function Organizer({ tab }: { tab: Tab }) {
   })
   /** Whether the grid had focus, so a change that replaces the thumbnails can give it back. */
   const focused = useRef(false)
-  const renderer = useMemo(() => new PageRenderer(tab.pages, BOX), [tab.pages])
+  const renderer = useMemo(() => new PageRenderer(tab.pages, BOX, tab.bytes), [tab.pages]) // eslint-disable-line react-hooks/exhaustive-deps -- new bytes always come with new pages
   const byPage = useMemo(() => {
     const m = new Map<number, Anno[]>()
     for (const a of tab.annos) m.set(a.page, [...(m.get(a.page) || []), a])

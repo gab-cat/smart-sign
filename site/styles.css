@@ -2265,6 +2265,73 @@ code {
 	margin-top: 0;
 }
 
+/* ── Size ───────────────────────────────────────────────────────────────── */
+
+.sizes {
+	display: grid;
+	gap: 22px;
+	margin-top: 40px;
+	padding: 22px 22px 18px;
+	border-radius: var(--radius);
+	background: var(--panel);
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.size-label {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 10px;
+	font-size: 15px;
+	line-height: 1.4;
+}
+
+.size-label b {
+	flex: none;
+	font-weight: 590;
+	font-variant-numeric: tabular-nums;
+}
+
+.size-track {
+	height: 10px;
+	border-radius: 3px;
+	background: var(--muted);
+	overflow: hidden;
+}
+
+/* Bars grow from the left once the panel scrolls in; Smart Sign's keeps a visible sliver. */
+.size-fill {
+	display: block;
+	width: max(var(--w), 8px);
+	height: 100%;
+	border-radius: 3px;
+	transform: scaleX(0);
+	transform-origin: left;
+	transition: transform 1400ms var(--ease-glide);
+}
+
+.size-fill.ours {
+	background: var(--brand);
+	transition-delay: 500ms;
+}
+
+.size-fill.theirs {
+	background: color-mix(in srgb, var(--foreground) 22%, transparent);
+	transition-delay: 700ms;
+}
+
+.sizes.in .size-fill {
+	transform: none;
+}
+
+.size-note {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+	text-wrap: pretty;
+}
+
 /* ── Install ────────────────────────────────────────────────────────────── */
 
 .steps {
@@ -2646,6 +2713,10 @@ code {
 		opacity: 1;
 		transform: none;
 		filter: none;
+		transition: none;
+	}
+	.size-fill {
+		transform: none;
 		transition: none;
 	}
 	.swap,

@@ -2,7 +2,7 @@
 
 Website: [gab-cat.github.io/smart-sign](https://gab-cat.github.io/smart-sign/). Download the [latest release](https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg).
 
-A small Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then export a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
+A 5 MB Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then export a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
 
 - **Welcome and tour.** The first time you open Smart Sign, a short welcome sets up your signature from your name and lets you pick Light or Dark. A tour on a practice form then shows where everything is. Run both again from Settings.
 - **Saves as you go, then Export.** Each document saves a moment after you change it, and Saving… then Saved shows beside its name. ⌘S saves at once. Everything you placed can still be moved, changed or removed later. Export (⌘E) writes the signed PDF for sending. Opening the same PDF again, or the PDF you exported from it, brings back your items, still editable. To start over from the file itself, choose Open the file as is in the message that appears.
@@ -35,6 +35,21 @@ A small Mac app for signing PDFs. Place your signature and initials, fill in sav
 - **Shortcuts.** Press `?` or choose Help → Keyboard Shortcuts to see them all. Each button's tooltip shows its shortcut.
 
 Documents, your signature and your details stay on your Mac. Saved work lives in `~/Library/Application Support/Smart Sign/Documents`. The only network request Smart Sign makes is its update check against this repo's releases.
+
+## Small, and the same on every Mac
+
+Smart Sign is 5 MB once installed. The download is 2.5 MB as a DMG and 2 MB as the ZIP that updates use.
+
+Many desktop apps are built with Electron, which puts a copy of the Chromium browser inside each app. In three Electron apps we measured, that copy alone took 238 to 250 MB, for Apple silicon only. Smart Sign is a native Mac app that shows its interface with WebKit, the engine behind Safari, which is already part of macOS. Its program links only to what comes with macOS: WebKit, PDFKit, AppKit and the Swift runtime. What the app carries is its own code:
+
+| Part | Size |
+| --- | --- |
+| Reading and writing PDFs (pdf.js and pdf-lib) | 1.9 MB |
+| The interface, with the Inter font | 1.5 MB |
+| The Mac program, for Apple silicon and Intel in one file | 1.4 MB |
+| The app icon | 0.4 MB |
+
+The same download runs natively on Apple silicon and Intel Macs with macOS 12.3 or later and Safari 16.4 or later, without Rosetta. There's no runtime, helper or account to set up, so every feature works on any Mac you install it on. Smart Fill uses Apple Intelligence on Macs that have it turned on, and label rules on the rest. Your signatures, details and saved documents stay on the Mac where you made them.
 
 ## Keyboard shortcuts
 
@@ -85,7 +100,7 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 
 This needs the Xcode command line tools and [Bun](https://bun.sh) (Node.js works too), and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
 
-The interface is a React app in `web/`. To work on it in a browser, run `bun install` and `bun run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents.
+The interface is a React app in `web/`. To work on it in a browser, run `bun install` and `bun run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents. `source/pages.swift` draws scanned pages with Quartz for the page view, which is about twice as fast as pdf.js for a page that is one big picture; every other page is drawn by pdf.js.
 
 ## Website
 

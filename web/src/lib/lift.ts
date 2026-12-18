@@ -1,6 +1,7 @@
 // Taking a picture off a PDF page so it can be moved and resized like a placed item: its pixels
 // as the page shows them, and the page without the instruction that draws it.
 import { boxOf, cropPage, sameBox, type Pic } from "./page-objects"
+import { readPdf, writePdf } from "./pdf-lib"
 import type { Any, PageInfo } from "./types"
 
 export class LiftError extends Error {}
@@ -214,7 +215,7 @@ export async function removePicture(bytes: Uint8Array, pageIndex: number, p: Pag
   const L = PDFLib
   let pdf: Any
   try {
-    pdf = await L.PDFDocument.load(bytes, { updateMetadata: false })
+    pdf = await readPdf(bytes)
   } catch (err) {
     if (/encrypt/i.test((err as Error)?.message || "")) throw new LiftError("This PDF is protected, so its pictures can’t be moved.")
     throw err
@@ -260,5 +261,5 @@ export async function removePicture(bytes: Uint8Array, pageIndex: number, p: Pag
     return pdf.context.register(pdf.context.flateStream(data))
   })
   node.set(L.PDFName.of("Contents"), isArray ? pdf.context.obj(refs) : refs[0])
-  return pdf.save({ useObjectStreams: true })
+  return writePdf(pdf)
 }

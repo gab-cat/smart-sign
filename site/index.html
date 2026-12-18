@@ -4,7 +4,7 @@
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 	<title>Smart Sign: fill in and sign PDFs on your Mac</title>
-	<meta name="description" content="Smart Sign is a small Mac app for signing PDFs. Smart Fill puts your name, details, date and signature on the right lines, and everything stays on your Mac." />
+	<meta name="description" content="Smart Sign is a 5 MB Mac app for signing PDFs. Smart Fill puts your name, details, date and signature on the right lines, and everything stays on your Mac." />
 	<meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)" />
 	<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)" />
 	<link rel="canonical" href="https://gab-cat.github.io/smart-sign/" />
@@ -344,6 +344,41 @@
 			</div>
 		</section>
 
+		<!-- Size and portability. Sizes measured on the 1.6 build and the Electron apps in /Applications (December 2026). -->
+		<section class="section" id="size">
+			<div class="wrap">
+				<h2 class="h2 reveal">5 MB, and it runs on any Mac</h2>
+				<p class="lede reveal" style="--i: 1">Smart Sign uses parts of macOS that every Mac already has, so it carries only its own code. The download is under 3&nbsp;MB, and so is each update.</p>
+
+				<div class="sizes reveal" style="--i: 2" id="sizes">
+					<div class="size-row">
+						<div class="size-label"><span>Smart Sign, all of it</span><b>5&nbsp;MB</b></div>
+						<div class="size-track"><span class="size-fill ours" style="--w: 2%"></span></div>
+					</div>
+					<div class="size-row">
+						<div class="size-label"><span>The browser engine inside one Electron app, before its own code</span><b>250&nbsp;MB</b></div>
+						<div class="size-track"><span class="size-fill theirs" style="--w: 100%"></span></div>
+					</div>
+					<p class="size-note">Every Electron app ships its own copy of Chromium. In the three we measured, it took 238 to 250&nbsp;MB, for Apple silicon alone.</p>
+				</div>
+
+				<div class="facts">
+					<div class="fact reveal">
+						<h3>It uses what macOS has</h3>
+						<p>WebKit, the engine behind Safari, draws the window. Smart Fill asks the Apple Intelligence model that comes with macOS. Neither is copied into the app.</p>
+					</div>
+					<div class="fact reveal" style="--i: 1">
+						<h3>One app for every Mac</h3>
+						<p>The same download runs natively on Apple silicon and Intel, on macOS 12.3 or later. It doesn't need Rosetta.</p>
+					</div>
+					<div class="fact reveal" style="--i: 2">
+						<h3>Nothing else to install</h3>
+						<p>No runtime, helper or account. Put it on another Mac and every feature works there too.</p>
+					</div>
+				</div>
+			</div>
+		</section>
+
 		<!-- Install. -->
 		<section class="section" id="install">
 			<div class="wrap">
@@ -388,22 +423,30 @@
 						<div class="ans">No. Without it, Smart Fill uses label rules, which catch fields like Name, Email, Date and Signature. With it, Smart Fill also understands labels worded in other ways and skips fields meant for someone else.</div>
 					</details>
 					<details class="qa reveal" style="--i: 2">
+						<summary>Why is it so much smaller than other apps?<span class="plus"></span></summary>
+						<div class="ans">Many desktop apps are built with Electron, which puts a copy of the Chromium browser inside each app: about 250 MB before the app's own code. Smart Sign is a native Mac app that shows its interface with WebKit, which is already part of macOS. What's left is its own code: 1.9 MB to read and write PDFs, 1.5 MB for the interface, and a 1.4 MB program that runs on both Apple silicon and Intel.</div>
+					</details>
+					<details class="qa reveal" style="--i: 3">
+						<summary>Will it work the same on another Mac?<span class="plus"></span></summary>
+						<div class="ans">Yes. Any Mac with macOS 12.3 or later and Safari 16.4 or later runs the same download with every feature. Smart Fill uses Apple Intelligence on Macs that have it turned on, and label rules on the rest. Your signatures, details and saved documents stay on the Mac where you made them, so set up your signature again on the new one.</div>
+					</details>
+					<details class="qa reveal" style="--i: 4">
 						<summary>Is this a digital signature?<span class="plus"></span></summary>
 						<div class="ans">It places an image of your signature on the page, like signing a printout and scanning it back in. It doesn't add a certificate-based digital signature.</div>
 					</details>
-					<details class="qa reveal" style="--i: 3">
+					<details class="qa reveal" style="--i: 5">
 						<summary>Can I use a photo of my signature?<span class="plus"></span></summary>
 						<div class="ans">Yes. Drop in a PNG or JPEG and Smart Sign removes the white paper and trims it to the ink. You can also draw it with your trackpad.</div>
 					</details>
-					<details class="qa reveal" style="--i: 4">
+					<details class="qa reveal" style="--i: 6">
 						<summary>Does it work on scanned PDFs?<span class="plus"></span></summary>
 						<div class="ans">You can place your signature, text and check marks on any page, scans included. Smart Fill needs text it can read, so on a scan you place things yourself.</div>
 					</details>
-					<details class="qa reveal" style="--i: 5">
+					<details class="qa reveal" style="--i: 7">
 						<summary>Why does macOS warn me when I open it?<span class="plus"></span></summary>
 						<div class="ans">Smart Sign is signed ad hoc rather than notarized by Apple, which is common for small tools. Allow it once under Privacy &amp; Security, or install with the command above, which skips the warning.</div>
 					</details>
-					<details class="qa reveal" style="--i: 6">
+					<details class="qa reveal" style="--i: 8">
 						<summary>Does it cost anything?<span class="plus"></span></summary>
 						<div class="ans">No. Smart Sign is free, and its source is on GitHub.</div>
 					</details>
@@ -417,7 +460,7 @@
 			<div class="wrap">
 				<img class="final-icon reveal" src="assets/icon-256.png" width="96" height="96" alt="Smart Sign app icon" />
 				<h2 class="h2 reveal" style="--i: 1">Get Smart Sign for your Mac</h2>
-				<p class="lede reveal" style="--i: 1">Free. It needs macOS 12.3 and Safari 16.4 or later, and updates itself.</p>
+				<p class="lede reveal" style="--i: 1">Free and 5 MB. It needs macOS 12.3 and Safari 16.4 or later, and updates itself.</p>
 				<div class="hero-ctas reveal" style="--i: 2">
 					<a class="btn btn-primary press" href="https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg" data-download>
 						<span data-icon="apple" class="apple"></span>

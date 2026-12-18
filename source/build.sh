@@ -50,13 +50,13 @@ keep() { # keep <file> <name>: stores a fresh build, replacing older ones of the
   cp "$1" "$cache/$2"
 }
 
-app_key="app-$(fingerprint "$here/main.swift" "$here/pdftools.swift")"
+app_key="app-$(fingerprint "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift")"
 icon_key="icon-$(fingerprint "$here/icon.swift")"
 pids=()
 # The two halves of the universal app and the icon tool compile at the same time.
 if ! cached "$app_key"; then
   for arch in arm64 x86_64; do
-    xcrun swiftc "${flags[@]}" -target "$arch-apple-macos12.3" -o "$tmp/SmartSign-$arch" "$here/main.swift" "$here/pdftools.swift" &
+    xcrun swiftc "${flags[@]}" -target "$arch-apple-macos12.3" -o "$tmp/SmartSign-$arch" "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift" &
     pids+=($!)
   done
 fi

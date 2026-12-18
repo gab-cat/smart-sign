@@ -1,6 +1,7 @@
 import { FONT_CSS, LINE_HEIGHT, MARKS, MARK_STROKE, PDF_FONTS } from "./constants"
 import { stampBorderPath, stampLayout, STAMP_BORDER } from "./stamps"
 import { dataUrlToBytes } from "./native"
+import { readPdf, writePdf } from "./pdf-lib"
 import { pdfWorker } from "./pdf-worker"
 import { arrowWings, FILL_OPACITY, lineEnds } from "./shapes"
 import { drawHidden, flattenFields, RENDER_MODE, type Field } from "./fields"
@@ -65,7 +66,7 @@ export async function imageToPdf(bytes: Uint8Array, isPng: boolean): Promise<Uin
   }
   const page = pdf.addPage([w, h])
   page.drawImage(img, { x: 0, y: 0, width: w, height: h })
-  return pdf.save()
+  return writePdf(pdf)
 }
 
 /** Any PDF or PNG/JPEG as PDF bytes. */
@@ -159,7 +160,7 @@ const isEncryptedError = (err: unknown) => /encrypt/i.test((err as Error)?.messa
 /** Loads bytes for editing with pdf-lib; protected files are redrawn from page images. */
 async function loadEditable(bytes: Uint8Array, pages?: PageInfo[], form?: Form): Promise<{ pdf: Any; flattened: boolean }> {
   try {
-    return { pdf: await PDFLib.PDFDocument.load(bytes, { updateMetadata: false }), flattened: false }
+    return { pdf: await readPdf(bytes), flattened: false }
   } catch (err) {
     if (!isEncryptedError(err)) throw err
     const info = pages || (await openPdf(bytes)).pages
@@ -283,7 +284,7 @@ export async function buildPdf(bytes: Uint8Array, pages: PageInfo[], annos: Anno
       })
     }
   }
-  return { bytes: (await pdf.save()) as Uint8Array, flattened }
+  return { bytes: await writePdf(pdf), flattened }
 }
 
 // ---------- Page tools ----------
@@ -324,7 +325,7 @@ export async function rebuildPdf(bytes: Uint8Array, plan: PagePlanItem[], insert
     const turn = plan[i].rotate
     if (turn) p.setRotation(degrees((((p.getRotation().angle + turn) % 360) + 360) % 360))
   })
-  return { bytes: (await pdf.save()) as Uint8Array, flattened }
+  return { bytes: await writePdf(pdf), flattened }
 }
 
 /** Joins whole files into one new PDF. */
@@ -335,7 +336,7 @@ export async function combinePdfs(files: Uint8Array[]): Promise<Uint8Array> {
     const copies = await out.copyPages(pdf, pdf.getPageIndices())
     copies.forEach((p: Any) => out.addPage(p))
   }
-  return out.save()
+  return writePdf(out)
 }
 
 /** A new PDF with only the given pages. */
@@ -352,7 +353,7 @@ export async function splitPdf(bytes: Uint8Array, groups: number[][], pages?: Pa
     const out = await PDFLib.PDFDocument.create()
     const copies = await out.copyPages(pdf, indices)
     copies.forEach((p: Any) => out.addPage(p))
-    outs.push(await out.save())
+    outs.push(await writePdf(out))
   }
   return outs
 }
@@ -380,7 +381,7 @@ export function parseRanges(text: string, count: number): number[][] | string {
 /** Saves a copy with object streams, the one size win available without the Mac app. */
 export async function repackPdf(bytes: Uint8Array): Promise<Uint8Array> {
   const { pdf } = await loadEditable(bytes)
-  return pdf.save({ useObjectStreams: true })
+  return writePdf(pdf)
 }
 
 export async function pageImage(p: PageInfo, dpi: number, type: "png" | "jpeg"): Promise<Uint8Array> {

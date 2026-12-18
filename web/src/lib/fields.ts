@@ -5,6 +5,7 @@
 // becomes page content. Its border and fill are drawn, its old value is not, and the field is
 // removed. A field left alone stays live, so someone else can fill it later. Choosing one option
 // of a radio group makes the whole group part of the page.
+import { readPdf, writePdf } from "./pdf-lib"
 import type { Any, PageInfo } from "./types"
 
 export type FieldKind = "text" | "check" | "radio" | "choice" | "signature"
@@ -376,10 +377,10 @@ export function flattenFields(pdf: Any, fields: Field[], hidden: Set<string>) {
  * treat them as fields. This puts the form back: widgets that share a name become one field again.
  */
 export async function repairForm(bytes: Uint8Array): Promise<Uint8Array> {
-  const { PDFDocument, PDFName, PDFDict, PDFString, PDFHexString } = PDFLib
+  const { PDFName, PDFDict, PDFString, PDFHexString } = PDFLib
   let pdf: Any
   try {
-    pdf = await PDFDocument.load(bytes, { updateMetadata: false })
+    pdf = await readPdf(bytes)
   } catch {
     return bytes
   }
@@ -430,5 +431,5 @@ export async function repairForm(bytes: Uint8Array): Promise<Uint8Array> {
   const font = ctx.register(ctx.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica", Encoding: "WinAnsiEncoding" }))
   const acro = ctx.obj({ Fields: fields, DA: PDFString.of("/Helvetica 0 Tf 0 g"), DR: { Font: { Helvetica: font, Helv: font } } })
   pdf.catalog.set(PDFName.of("AcroForm"), ctx.register(acro))
-  return pdf.save()
+  return writePdf(pdf)
 }

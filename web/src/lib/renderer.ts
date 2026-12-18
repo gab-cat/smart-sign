@@ -1,10 +1,13 @@
 import { RENDER_MODE } from "./fields"
+import { drawNative, nativePages } from "./native-pages"
 import { imageBoxes } from "./page-objects"
 import type { Any, PageInfo } from "./types"
 
 /** Extra layers a page can have: selectable text, and boxes over the pictures in it. */
 export type PageLayers = { text?: HTMLElement | null; images?: HTMLElement | null }
 type Entry = { el: HTMLElement; holder: HTMLElement; layers: PageLayers; scale: number; layered: boolean }
+/** A drawing in progress, shaped like pdf.js's own render task. */
+type Job = { promise: Promise<unknown>; cancel: () => void }
 
 // WebKit refuses canvases much past this many pixels, and big ones cost memory for little gain.
 const MAX_PIXELS = 14_000_000
@@ -26,17 +29,21 @@ export class PageRenderer {
   private root: HTMLElement | null = null
   private pumping = false
   private dead = false
-  private task: { i: number; scale: number; job: Any } | null = null
+  private task: { i: number; scale: number; job: Job } | null = null
   private settle = 0
   private texts = new Map<number, Promise<Any>>()
   scale = 0
   pages: PageInfo[]
   /** When set, each page is drawn to fit this box (thumbnails) instead of at the zoom. */
   box: { w: number; h: number } | null
+  /** The document's bytes, so the Mac app can draw its scanned pages (lib/native-pages). */
+  private bytes: Uint8Array | null
 
-  constructor(pages: PageInfo[], box: { w: number; h: number } | null = null) {
+  constructor(pages: PageInfo[], box: { w: number; h: number } | null = null, bytes: Uint8Array | null = null) {
     this.pages = pages
     this.box = box
+    this.bytes = bytes
+    if (bytes) void nativePages(bytes)
   }
 
   /** Watches pages inside `root`. Pages within `margin` are drawn; pages past `keep` are let go. */
@@ -194,20 +201,23 @@ export class PageRenderer {
     const canvas = document.createElement("canvas")
     canvas.width = Math.max(1, Math.floor(vp.width * dpr))
     canvas.height = Math.max(1, Math.floor(vp.height * dpr))
-    const job = p.page.render({
-      canvasContext: canvas.getContext("2d"),
-      viewport: vp,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-      // Form fields draw with the values set in the document's annotation storage (see lib/fields).
-      annotationMode: RENDER_MODE,
-    })
+    const job = this.draw(i, canvas, scale * dpr, () =>
+      p.page.render({
+        canvasContext: canvas.getContext("2d"),
+        viewport: vp,
+        transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+        // Form fields draw with the values set in the document's annotation storage (see lib/fields).
+        annotationMode: RENDER_MODE,
+      })
+    )
     this.task = { i, scale, job }
     let ok = true
     try {
       await job.promise
     } catch (err) {
       ok = false
-      if (!this.dead && (err as Error)?.name !== "RenderingCancelledException") console.error(err)
+      const name = (err as Error)?.name
+      if (!this.dead && name !== "RenderingCancelledException" && name !== "AbortError") console.error(err)
     }
     if (this.task?.job === job) this.task = null
     if (!ok || this.dead || this.entries.get(i) !== e) {
@@ -228,6 +238,41 @@ export class PageRenderer {
         e.layered = false
         console.warn("Could not add the text layer", err)
       })
+    }
+  }
+
+  /**
+   * Draws page i into the canvas: a scanned page by the Mac app when it can (lib/native-pages), every other page,
+   * and any page the Mac app can't draw, by pdf.js through `pdfjs`.
+   */
+  private draw(i: number, canvas: HTMLCanvasElement, pixelsPerPoint: number, pdfjs: () => Job): Job {
+    const bytes = this.bytes
+    if (!bytes) return pdfjs()
+    const stop = new AbortController()
+    let fallback: Job | null = null
+    const promise = (async () => {
+      const bitmap = await drawNative(bytes, i, canvas.width, canvas.height, pixelsPerPoint, stop.signal).catch((err) => {
+        if (stop.signal.aborted) throw err
+        return null
+      })
+      if (stop.signal.aborted) {
+        bitmap?.close()
+        throw new DOMException("Cancelled", "AbortError")
+      }
+      if (bitmap) {
+        canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        bitmap.close()
+        return
+      }
+      fallback = pdfjs()
+      await fallback.promise
+    })()
+    return {
+      promise,
+      cancel() {
+        stop.abort()
+        fallback?.cancel()
+      },
     }
   }
 

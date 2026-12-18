@@ -550,7 +550,7 @@ export function Viewer({ tab }: { tab: Tab }) {
     tabRef.current = tab
   })
 
-  const renderer = useMemo(() => new PageRenderer(tab.pages), [tab.pages])
+  const renderer = useMemo(() => new PageRenderer(tab.pages, null, tab.bytes), [tab.pages]) // eslint-disable-line react-hooks/exhaustive-deps -- new bytes always come with new pages
   useFieldValues(tab, renderer)
   // When the new bytes draw the same as the old (a picture became an item), the old renderer hands
   // its drawings to the new one before the first paint, so nothing blinks.

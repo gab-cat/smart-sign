@@ -372,6 +372,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var panelsWarm = false
     /** A panel built while a button that opens one is held down, and when; see preparePanel. */
     var sparePanel: (panel: NSSavePanel, at: TimeInterval)?
+    /** Draws scanned pages for the page view. */
+    let pageDrawer = PageDrawer()
     /** When someone last clicked, typed, scrolled or moved the pointer in the app (seconds since startup). */
     var lastInput: TimeInterval = 0
 
@@ -419,6 +421,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let config = WKWebViewConfiguration()
         config.userContentController = content
         config.websiteDataStore = .nonPersistent() // WebKit keeps nothing on disk
+        // Scanned pages are drawn by Quartz (pages.swift).
+        config.setURLSchemeHandler(pageDrawer, forURLScheme: PageDrawer.scheme)
 
         webView = DropWebView(frame: .zero, configuration: config)
         webView.uiDelegate = self
