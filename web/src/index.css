@@ -621,10 +621,15 @@ html.grabbing * {
   background: color-mix(in srgb, var(--brand) 80%, transparent);
 }
 
-/* A crop of the brand sky behind the top of the sidebar (the .sky gradient and colours are in assets/brand/tokens.css).
-   Light mode is the sky just before dawn. */
+/* A crop of the brand sky behind the top of the sidebar (the .sky gradient and star colours are in
+   assets/brand/tokens.css, on the same element, so every layer inside gets them). Light mode is the sky just
+   before dawn. */
 .night-sky {
   --sky-band: #ffffff;
+  --moon: #fffaf0;
+  --aurora-1: #b8f5dc;
+  --aurora-2: #d9ccff;
+  --aurora-3: #ffd9ec;
   /* Feathered: it fades out downward and toward the right edge, and stays flush with the window at the top and left. */
   -webkit-mask-image: linear-gradient(to bottom, #000 28%, transparent 100%), linear-gradient(to left, transparent, #000 72px);
   -webkit-mask-composite: source-in;
@@ -634,6 +639,20 @@ html.grabbing * {
 }
 .dark .night-sky {
   --sky-band: #a9b8ff;
+  --moon: #f4efe6;
+  --aurora-1: #4fe3a8;
+  --aurora-2: #7f6bff;
+  --aurora-3: #3fc6e0;
+}
+.night-sky .aurora {
+  opacity: 0.75;
+}
+.dark .night-sky .aurora {
+  opacity: 0.55;
+}
+/* The previews in Settings hold still. */
+.sky-preview.night-sky {
+  animation: none;
 }
 .night-sky-stars {
   opacity: 0.9;

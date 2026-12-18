@@ -32,6 +32,9 @@ export type SigSet = {
 
 export type Theme = "system" | "light" | "dark"
 
+/** The picture behind the top of the sidebar (components/night-sky.tsx). */
+export type SkyArt = "stars" | "stream" | "planets" | "aurora" | "constellations" | "moon" | "off"
+
 type AnnoBase = { id: number; page: number; x: number; y: number }
 export type SigAnno = AnnoBase & { type: "sig"; slot: Slot; src: string; w: number; h: number }
 export type MarkAnno = AnnoBase & { type: "mark"; kind: "check" | "cross"; w: number; h: number; color: string }

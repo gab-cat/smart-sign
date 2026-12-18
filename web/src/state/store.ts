@@ -4,7 +4,7 @@ import { load, loadSets, loadTheme } from "@/lib/persist"
 import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
 import { cleanCustomStamps, type CustomStamp } from "@/lib/stamps"
 import type { Blank } from "@/lib/autofill"
-import type { Mode, ShapeKind, ShapeStyle, SigSet, Slot, Tab, Theme } from "@/lib/types"
+import type { Mode, ShapeKind, ShapeStyle, SigSet, SkyArt, Slot, Tab, Theme } from "@/lib/types"
 
 export type ToolId = "combine" | "convert" | "compress" | "split" | "images" | "text"
 
@@ -74,6 +74,8 @@ export type AppState = {
   folded: Record<string, boolean>
   /** Where the Sign and Pages switch sits in the toolbar. */
   switchAt: "middle" | "right"
+  /** The picture behind the top of the sidebar, chosen in Settings. */
+  skyArt: SkyArt
   /** Whether this app opens PDFs by default (null until the Mac app answers). */
   pdfDefault: boolean | null
   /** The person said not now to opening PDFs with this app. */
@@ -102,6 +104,14 @@ function loadShapeStyle(): ShapeStyle {
     stroke: [1, 2, 4].includes(Number(v.stroke)) ? Number(v.stroke) : DEFAULT_SHAPE_STYLE.stroke,
     fill: !!v.fill,
   }
+}
+
+const SKY_ARTS: readonly SkyArt[] = ["stars", "stream", "planets", "aurora", "constellations", "moon", "off"]
+
+/** The starry night unless another sky was picked. */
+function loadSkyArt(): SkyArt {
+  const v = load<string>("skyArt", "stars")
+  return (SKY_ARTS as readonly string[]).includes(v) ? (v as SkyArt) : "stars"
 }
 
 const { sets, activeSetId } = loadSets()
@@ -144,6 +154,7 @@ let state: AppState = {
   lastShape: "rect",
   folded: load<Record<string, boolean>>("folded", {}),
   switchAt: load<string>("switchAt", "middle") === "right" ? "right" : "middle",
+  skyArt: loadSkyArt(),
   pdfDefault: null,
   defaultAskDismissed: !!load<boolean>("defaultAskDismissed", false),
   pdfImage: null,

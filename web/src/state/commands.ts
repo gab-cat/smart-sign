@@ -58,6 +58,7 @@ import {
   SignatureIcon,
   SelectionAllIcon,
   StampIcon,
+  SidebarSimpleIcon,
   SunIcon,
   TextboxIcon,
   TrashIcon,
@@ -125,6 +126,7 @@ import { openRecent, saveActive } from "./library"
 import { changeStyle, openSetDialog, selectSet, someoneElseSigns } from "./sets"
 import { openNewStamp, removeStamp } from "./stamps"
 import { activeSet, activeTab, getState, setState, type AppState } from "./store"
+import { pickSkyArt, SKY_ARTS } from "./sky"
 import { applyTheme } from "./theme"
 import { runTool } from "./tools"
 
@@ -1087,6 +1089,20 @@ export const COMMANDS: CommandEntry[] = [
       run: () => applyTheme(value, true),
     })
   ),
+  ...SKY_ARTS.map(
+    ({ id, name }): Command => ({
+      id: "sky:" + id,
+      label: id === "off" ? "No sidebar sky" : name,
+      group: "Smart Sign",
+      icon: SidebarSimpleIcon,
+      hint: "Sidebar sky",
+      words: "sidebar sky picture background stars appearance",
+      search: "typing",
+      checked: (c) => c.state.skyArt === id,
+      bar: { menu: "View", sub: "Sidebar Sky", label: name.replace(/\b\w/g, (ch) => ch.toUpperCase()) },
+      run: () => pickSkyArt(id),
+    })
+  ),
 
   // Signature sets
   (c) =>
@@ -1385,7 +1401,7 @@ const BAR_POS: Record<string, number> = {
   signature: 1, initials: 1.1, "sub:Details": 1.2, date: 1.3, text: 1.4, check: 1.5, cross: 1.6, picture: 1.7,
   "shape:rect": 2, "shape:ellipse": 2.1, "shape:line": 2.2, "shape:arrow": 2.3,
   "sub:Stamps": 3,
-  signView: 1, pagesView: 1.1, zoomIn: 2, zoomOut: 2.1, zoomFit: 2.2, "sub:Appearance": 3,
+  signView: 1, pagesView: 1.1, zoomIn: 2, zoomOut: 2.1, zoomFit: 2.2, "sub:Appearance": 3, "sub:Sidebar Sky": 3.1,
   nextTab: 1, prevTab: 1.1,
   shortcuts: 1,
 }

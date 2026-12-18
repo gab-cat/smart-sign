@@ -2,6 +2,7 @@ import { CheckIcon, ArrowSquareOutIcon, SealCheckIcon, InfoIcon, PlayIcon, Arrow
 import { useState } from "react"
 import { toast } from "sonner"
 import { CleanupHint, CleanupSelect } from "@/components/cleanup-setting"
+import { SkyPreview } from "@/components/night-sky"
 import { placeSwitch } from "@/components/doc-toolbar"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,6 +17,7 @@ import { callNative, isNative } from "@/lib/native"
 import type { Theme } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { setState, useApp } from "@/state/store"
+import { pickSkyArt, SKY_ARTS } from "@/state/sky"
 import { applyTheme } from "@/state/theme"
 
 type Check =
@@ -45,6 +47,7 @@ export function SettingsDialog() {
         <div data-settings-body className="flex min-h-0 flex-col overflow-y-auto px-5 pb-5">
           <Section title="Appearance" i={0}>
             <ThemePicker />
+            <SkyPicker />
             <SwitchPlace />
           </Section>
           <Section title="Files" i={1}>
@@ -258,6 +261,35 @@ function ThemePicker() {
           </span>
         </button>
       ))}
+    </div>
+  )
+}
+
+/** The picture behind the top of the sidebar: a small copy of each, as the sidebar shows it. */
+function SkyPicker() {
+  const art = useApp((s) => s.skyArt)
+  return (
+    <div className="flex flex-col gap-2 py-2.5">
+      <span id="sky-art-label" className="font-medium">
+        Sidebar sky
+      </span>
+      <div role="radiogroup" aria-labelledby="sky-art-label" className="grid grid-cols-4 gap-x-1 gap-y-1.5">
+        {SKY_ARTS.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="radio"
+            aria-checked={art === a.id}
+            onClick={() => pickSkyArt(a.id)}
+            className="group flex flex-col items-center gap-1.5 rounded-lg p-1 transition-transform duration-150 outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
+          >
+            <span className="rounded-lg p-0.5 ring-1 ring-border transition-[box-shadow,background-color] duration-150 group-hover:ring-foreground/25 group-aria-checked:ring-2 group-aria-checked:ring-brand">
+              <SkyPreview art={a.id} width={96} />
+            </span>
+            <span className="text-[13px] group-aria-checked:font-medium">{a.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
