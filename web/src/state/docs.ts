@@ -24,7 +24,10 @@ import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, Snap, Tab } from "@/lib
 import { hashBytes } from "@/lib/library"
 import { LiftError, picturePixels, removePicture } from "@/lib/lift"
 import { imageBoxes } from "@/lib/page-objects"
-import { afterExport, noteOpened, openSaved, saveCopy } from "./library"
+import { isFilesView, setFilesView } from "./files-view"
+import { crossfade } from "@/lib/crossfade"
+import { saveNow } from "./autosave"
+import { afterExport, noteOpened, openSaved } from "./library"
 import { activeSet, activeTab, choose, getState, setState, updateTab } from "./store"
 
 let nextAnnoId = 1
@@ -530,9 +533,15 @@ export function makeTab(bytes: Uint8Array, name: string, path: string, kind: Tab
 
 /**
  * Opens files in new tabs. A file that's already open comes to the front instead, and a file
- * with a saved copy opens the copy, items and all. `fresh` opens the file as it is.
+ * with a saved copy opens the copy, items and all. `fresh` opens the file as it is; `practice`
+ * marks the tour's form, which is never kept.
  */
-export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file", view: Tab["view"] = "sign", opts: { fresh?: boolean } = {}) {
+export async function openIncoming(
+  files: Incoming[],
+  kind: Tab["kind"] = "file",
+  view: Tab["view"] = "sign",
+  opts: { fresh?: boolean; practice?: boolean } = {}
+) {
   let last: string | null = null
   for (const f of files) {
     const open = !opts.fresh && f.path && getState().tabs.find((t) => t.path === f.path)
@@ -555,6 +564,7 @@ export async function openIncoming(files: Incoming[], kind: Tab["kind"] = "file"
       const { doc, pages } = await openPdf(conv.bytes)
       const tab = makeTab(conv.bytes, conv.name, conv.name === f.name ? f.path : "", kind, doc, pages)
       tab.view = view
+      if (opts.practice) tab.practice = true
       tab.docId = noteOpened(tab, hash, f.path, opts.fresh)
       setState((s) => ({ tabs: [...s.tabs, tab] }))
       last = tab.id
@@ -572,37 +582,91 @@ export function activateTab(id: string) {
   setState({ activeTabId: id, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
 }
 
+/** Closes every tab but one, saving changes as it goes. Stops if one couldn’t be saved and stays open. */
+export async function closeOtherTabs(keep: string) {
+  for (const t of getState().tabs.filter((x) => x.id !== keep)) {
+    await closeTab(t.id)
+    if (getState().tabs.some((x) => x.id === t.id)) return
+  }
+  activateTab(keep)
+}
+
+/** The tab Files was opened from, to go back to when Files is closed. */
+let filesFrom: string | null = null
+
+/** Shows Files (Recent documents). Open documents stay in their tabs. */
+export function showFiles() {
+  if (isFilesView()) return
+  const s = getState()
+  filesFrom = s.activeTabId
+  // Files first, so the start page never flashes between the document and Files.
+  setFilesView(true)
+  if (!s.activeTabId) return
+  commitEditing()
+  setState({ activeTabId: null, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
+}
+
+/** Closes Files: back to the tab it was opened from (or the last tab), or the start page with none open. */
+export function leaveFiles() {
+  if (!isFilesView()) return
+  const { tabs } = getState()
+  const to = tabs.find((t) => t.id === filesFrom) || tabs[tabs.length - 1]
+  filesFrom = null
+  if (to) activateTab(to.id)
+  else setFilesView(false)
+}
+
+export const toggleFiles = () => (isFilesView() ? leaveFiles() : showFiles())
+
+/** The tab a crossfade is about to show, so a quick second ⌃Tab steps on from it. */
+let pending: string | null = null
+
+/**
+ * Switches documents the way a person does (a tab, ⌃Tab, ⌘1–9): the old one dissolves into the
+ * new one. From Files or the start page there's nothing to dissolve, so the document fades in.
+ */
+export function switchTab(id: string) {
+  const s = getState()
+  if ((pending ?? s.activeTabId) === id) return
+  if (!s.activeTabId && !pending) return activateTab(id)
+  pending = id
+  crossfade(() => {
+    const to = pending
+    pending = null
+    if (to && getState().tabs.some((t) => t.id === to)) activateTab(to)
+  })
+}
+
 export function stepTab(dir: 1 | -1) {
   const s = getState()
-  if (s.tabs.length < 2) return
-  const i = s.tabs.findIndex((t) => t.id === s.activeTabId)
-  activateTab(s.tabs[(i + dir + s.tabs.length) % s.tabs.length].id)
+  const n = s.tabs.length
+  const i = s.tabs.findIndex((t) => t.id === (pending ?? s.activeTabId))
+  // From Files or the start page, the next tab is the first and the previous one the last.
+  if (i < 0) return n ? switchTab(s.tabs[dir === 1 ? 0 : n - 1].id) : undefined
+  if (n < 2) return
+  switchTab(s.tabs[(i + dir + n) % n].id)
 }
 
 export async function closeTab(id?: string) {
   const s = getState()
   const t = s.tabs.find((x) => x.id === (id || s.activeTabId))
   if (!t) {
-    if (isNative) callNative("closeWindow").catch(() => {})
+    if (id) return
+    // ⌘W closes Files like a tab. On the start page it closes the window, once no documents are open.
+    if (isFilesView()) leaveFiles()
+    else if (isNative && !s.tabs.length) callNative("closeWindow").catch(() => {})
     return
   }
-  if (t.dirty) {
+  // Changes save on their own; one still waiting is saved now. Only a failed save asks.
+  if (t.dirty && !(await saveNow(t.id))) {
     const answer = await choose({
-      title: `Save your changes to ${baseName(t.name)}?`,
-      body: "If you don’t save, the changes since you last saved are lost.",
-      action: "Save",
-      alt: "Don’t save",
+      title: `Close ${baseName(t.name)} without saving?`,
+      body: "Smart Sign couldn’t save your latest changes. If you close it, they’re lost.",
+      action: "Try again",
+      alt: "Close without saving",
     })
     if (answer === "cancel") return
-    if (answer === "ok") {
-      try {
-        await saveCopy(t.id)
-      } catch (err) {
-        console.error(err)
-        toast.error("Could not save, so the tab stayed open. " + ((err as Error)?.message || ""))
-        return
-      }
-    }
+    if (answer === "ok") return void closeTab(t.id)
   }
   const tabs = getState().tabs
   const i = tabs.findIndex((x) => x.id === t.id)
@@ -636,6 +700,9 @@ export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "im
       resolve(await Promise.all(list.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, path: "" }))))
     }
     input.addEventListener("cancel", () => resolve([]))
+    // Browsers without the cancel event: once the page has focus again and nothing was chosen,
+    // the dialog was dismissed, so buttons waiting on it stop showing they are busy.
+    window.addEventListener("focus", () => setTimeout(() => input.files?.length || resolve([]), 1000), { once: true })
     input.click()
   })
 }
@@ -713,7 +780,7 @@ export async function exportActive() {
     const r = await saveFile(bytes, outputName(tab), tab.dir)
     if (!r) return
     updateTab(tab.id, { dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
-    await afterExport(tab.id, bytes)
+    await afterExport(tab.id, bytes, r.path || "")
     const note = flattened ? " The original is protected, so its pages were saved as images." : ""
     toast(`Exported ${r.name}.${note}`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
   } catch (err) {

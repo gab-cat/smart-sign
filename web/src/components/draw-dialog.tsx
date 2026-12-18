@@ -1,9 +1,10 @@
 import { ImageUpIcon, KeyboardIcon, PenLineIcon } from "lucide-react"
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Spinner } from "@/components/ui/spinner"
 import { clamp } from "@/lib/constants"
 import { load, save as persist } from "@/lib/persist"
 import { cleanSignature, isSignatureImage, signatureFromFile } from "@/lib/signature"
@@ -96,6 +97,23 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
   const stroke = useRef<{ last: { x: number; y: number; t: number }; width: number } | null>(null)
   const [inked, setInked] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // Import image shows it is busy while its file dialog is up. The dialog ends with a choice
+  // (change), a cancel, or, where cancel isn't sent, the page getting focus or a click again.
+  const [picking, setPicking] = useState(false)
+  useEffect(() => {
+    const input = fileInput.current
+    if (!picking || !input) return
+    const done = () => setPicking(false)
+    const onFocus = () => setTimeout(() => input.files?.length || done(), 1000)
+    input.addEventListener("cancel", done)
+    window.addEventListener("focus", onFocus)
+    document.addEventListener("pointerdown", done, true)
+    return () => {
+      input.removeEventListener("cancel", done)
+      window.removeEventListener("focus", onFocus)
+      document.removeEventListener("pointerdown", done, true)
+    }
+  }, [picking])
   const [how, setHow] = useState<How>(() => (load<string>("signHow", "draw") === "type" ? "type" : "draw"))
   const [typed, setTyped] = useState<{ key: string; text: string } | null>(null)
   const [font, setFont] = useState<ScriptFont>(() => {
@@ -283,11 +301,27 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
           </p>
         </div>
         <DialogFooter>
-          <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => importFile(e.target.files?.[0])} />
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              setPicking(false)
+              importFile(e.target.files?.[0])
+            }}
+          />
           {how === "draw" ? (
             <>
-              <Button variant="outline" onClick={() => fileInput.current?.click()}>
-                <ImageUpIcon />
+              <Button
+                variant="outline"
+                aria-busy={picking}
+                onClick={() => {
+                  setPicking(true)
+                  fileInput.current?.click()
+                }}
+              >
+                {picking ? <Spinner /> : <ImageUpIcon />}
                 Import image
               </Button>
               <Button variant="ghost" onClick={clear} disabled={!inked}>
@@ -297,8 +331,7 @@ export function DrawDialog({ into }: { into: "active" | "draft" }) {
           ) : null}
           {holder[slot] ? (
             <Button
-              variant="ghost"
-              className="text-destructive hover:text-destructive"
+              variant="destructive"
               onClick={() => {
                 setSlot(target, null)
                 close()

@@ -8,8 +8,10 @@ const GROUPS: [string, Row[]][] = [
   [
     "Document",
     [
+      ["Search documents, tools and details", "⌘ K"],
       ["Open", "⌘ O"],
-      ["Save, to keep editing later", "⌘ S"],
+      ["Files", "⇧ ⌘ O"],
+      ["Save now", "⌘ S"],
       ["Export the signed PDF", "⌘ E"],
       ["Smart Fill", "⇧ ⌘ F"],
       ["Undo", "⌘ Z"],
@@ -83,6 +85,7 @@ const GROUPS: [string, Row[]][] = [
       ["First, last page", "Home|End"],
       ["Copy selected text or picture", "⌘ C"],
       ["Keyboard shortcuts", "?"],
+      ["Settings", "⌘ ,"],
     ],
   ],
 ]

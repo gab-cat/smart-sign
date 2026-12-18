@@ -12,6 +12,7 @@ import { clamp, formatDate } from "@/lib/constants"
 import { bytesToB64, callNative, isNative, saveFile } from "@/lib/native"
 import { cropPage, imageBoxes, type Pic } from "@/lib/page-objects"
 import { pictureSize } from "@/lib/picture"
+import { KeptDrawings } from "@/lib/kept-drawings"
 import { PageRenderer } from "@/lib/renderer"
 import { SHAPES } from "@/lib/shapes"
 import { baseName, defaultImageSize } from "@/lib/signature"
@@ -471,6 +472,17 @@ function Dock({ tab }: { tab: Tab }) {
 }
 
 // ---------- The document ----------
+/**
+ * The drawings on screen when a tab's viewer last closed (another tab, or Pages), so coming back
+ * shows them at once instead of blank pages. Only the pages in and near view, for six tabs.
+ */
+const kept = new KeptDrawings(6)
+
+/** A page as Sign last drew it, for Pages to shrink into a thumbnail while its own is drawn. */
+export function keptPage(tabId: string, version: number, page: number) {
+  return kept.get(tabId, version)?.get(page) || null
+}
+
 type LiveZoom = { base: number; k: number; anchor: ZoomAnchor | null; sx: number; sy: number; timer: number }
 
 export function Viewer({ tab }: { tab: Tab }) {
@@ -507,10 +519,32 @@ export function Viewer({ tab }: { tab: Tab }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.pages])
   useLayoutEffect(() => {
-    const m = carried.current
+    const own = kept.take(tab.id, tab.version)
+    const m = carried.current || own
     carried.current = null
     if (m) for (const [i, cv] of m) renderer.placeholder(i, cv)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renderer])
+  // Keep the drawings in and near view when the viewer closes, for the next time it opens on this tab.
+  useLayoutEffect(
+    () => () => {
+      const el = scroller.current
+      const t = tabRef.current
+      if (!el) return
+      const view = el.getBoundingClientRect()
+      const top = view.top - view.height / 2
+      const bottom = view.bottom + view.height / 2
+      const canvases = new Map<number, HTMLCanvasElement>()
+      for (const pg of el.querySelectorAll<HTMLElement>(".pdf-page")) {
+        const cv = pg.querySelector<HTMLCanvasElement>(".pdf-canvas > canvas")
+        if (!cv || !cv.width) continue
+        const r = pg.getBoundingClientRect()
+        if (r.bottom > top && r.top < bottom) canvases.set(Number(pg.dataset.page), cv)
+      }
+      kept.put(t.id, t.version, canvases)
+    },
+    []
+  )
   const byPage = useMemo(() => {
     const m = new Map<number, Anno[]>()
     for (const a of tab.annos) {
@@ -597,6 +631,8 @@ export function Viewer({ tab }: { tab: Tab }) {
     const el = scroller.current!
     let w = el.clientWidth
     const ro = new ResizeObserver(() => {
+      // A viewer on its way out (sliding away to Pages) measures 0 wide: that is no new width.
+      if (!el.isConnected || !el.clientWidth) return
       measure()
       if (el.clientWidth === w) return
       w = el.clientWidth

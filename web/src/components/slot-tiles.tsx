@@ -64,7 +64,7 @@ export function SlotTiles({ signature, initials, into, activeSlot, onPick, onPre
                       type="button"
                       aria-label={`Remove ${LABEL[slot].toLowerCase()}`}
                       onClick={() => onRemove(slot)}
-                      className="grid size-6 place-items-center rounded-md bg-card/90 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="grid size-6 place-items-center rounded-md bg-card/90 outline-none transition-colors hover:bg-destructive/10 hover:[&_svg]:text-destructive active:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <XIcon className="size-3.5" />
                     </button>

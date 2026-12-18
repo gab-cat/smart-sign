@@ -43,7 +43,7 @@ function Details({ draft }: { draft: SigSet }) {
             className="h-8"
           />
           <Tip label="Remove">
-            <Button variant="ghost" size="icon-xs" aria-label={`Remove ${d.key || "detail"}`} onClick={() => updateDraft({ details: draft.details.filter((_, k) => k !== i) })}>
+            <Button variant="ghost" size="icon-xs" className="hover:bg-destructive/10 hover:[&_svg]:text-destructive active:bg-destructive/15" aria-label={`Remove ${d.key || "detail"}`} onClick={() => updateDraft({ details: draft.details.filter((_, k) => k !== i) })}>
               <XIcon />
             </Button>
           </Tip>
@@ -156,8 +156,8 @@ export function SetDialog() {
           <DialogFooter className="mx-0 mb-0">
             {!isNew && canDelete ? (
               <Tip label="Delete this set" side="top">
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="Delete this set" className="mr-auto text-destructive" onClick={() => deleteSet(draft.id)}>
-                  <Trash2Icon className="text-destructive" />
+                <Button type="button" variant="destructive-ghost" size="icon-sm" aria-label="Delete this set" className="mr-auto" onClick={() => deleteSet(draft.id)}>
+                  <Trash2Icon />
                 </Button>
               </Tip>
             ) : null}

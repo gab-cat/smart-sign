@@ -134,7 +134,7 @@ function ItemBar({ id, leaving }: { id: number; leaving: boolean }) {
         </Button>
       </Tip>
       <Tip label="Delete" keys="⌫" side="top">
-        <Button variant="ghost" size="icon-xs" aria-label="Delete" className="hover:bg-destructive/10 hover:[&_svg]:text-destructive" onClick={() => removeAnno(id)}>
+        <Button variant="destructive-ghost" size="icon-xs" aria-label="Delete" onClick={() => removeAnno(id)}>
           <Trash2Icon />
         </Button>
       </Tip>

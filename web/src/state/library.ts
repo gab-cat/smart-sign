@@ -2,12 +2,15 @@
 // the copy too. Opening the original file, or a PDF exported from it, brings the items back.
 import { toast } from "sonner"
 import { deleteDoc, hashBytes, readDoc, writeDoc, type LibEntry, type SavedState } from "@/lib/library"
-import { b64ToBytes, callNative, isNative, type NativeFile } from "@/lib/native"
+import { b64ToBytes, callNative, isNative, reveal, type NativeFile } from "@/lib/native"
 import { openPdf } from "@/lib/pdf"
-import { save } from "@/lib/persist"
+import { load, save } from "@/lib/persist"
 import { baseName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
-import { activateTab, closeTab, commitEditing, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
+import { activateTab, closeTab, commitEditing, exportActive, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
+import { saveEverything, saveNow } from "./autosave"
+// Old documents leave Files on their own, when that is chosen in Settings.
+import "./cleanup"
 import { activeTab, ask, getState, setState, updateTab } from "./store"
 
 /** Entries without a saved copy are only a list of files; keep the newest of those. */
@@ -18,13 +21,27 @@ const written = new Map<string, Uint8Array>()
 /** Files opened without a path (dropped in a browser): their hash, kept until they are saved. */
 const unlisted = new Map<string, string>()
 
+/** The list as stored. In a browser, other open Smart Sign pages may have changed it since this one read it. */
+function storedLibrary(): LibEntry[] {
+  if (isNative) return getState().library
+  const l = load<unknown>("library", null)
+  return Array.isArray(l) ? (l as LibEntry[]) : getState().library
+}
+
 function setLibrary(change: (l: LibEntry[]) => LibEntry[]) {
-  const sorted = change(getState().library).sort((a, b) => b.openedAt - a.openedAt)
+  // Start from the stored list, so a change here never drops what another page added.
+  const sorted = change(storedLibrary()).sort((a, b) => b.openedAt - a.openedAt)
   let unsaved = 0
   const next = sorted.filter((e) => e.savedAt > 0 || ++unsaved <= MAX_UNSAVED)
   setState({ library: next })
   save("library", next)
 }
+
+// Follow changes other open pages make to the list.
+if (!isNative)
+  window.addEventListener("storage", (e) => {
+    if (e.key === "sign.library") setState({ library: storedLibrary() })
+  })
 
 const entryOf = (id: string) => getState().library.find((e) => e.id === id) || null
 
@@ -58,6 +75,7 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
       path: t.path,
       source,
       outName: null,
+      exported: same?.exported || "",
       kind: t.kind,
       hashes: [hash, ...(same?.hashes || []).filter((h) => h !== hash)].slice(0, 12),
       openedAt: Date.now(),
@@ -115,7 +133,7 @@ async function openAsIs(tabId: string, f: Incoming) {
   await openIncoming([f], "file", "sign", { fresh: true })
 }
 
-/** Opens a document from Recent: its saved copy if it has one, otherwise the file. */
+/** Opens a document from Files: its saved copy if it has one, otherwise the file. */
 export async function openRecent(e: LibEntry) {
   const open = getState().tabs.find((t) => t.docId === e.id)
   if (open) return activateTab(open.id)
@@ -129,7 +147,7 @@ export async function openRecent(e: LibEntry) {
     const f = await callNative<NativeFile | null>("readFile", { path: e.source })
     if (!f) {
       toast.error(`${baseName(e.name)} isn’t where it was. It may have been moved or deleted.`, {
-        action: { label: "Remove from Recent", onClick: () => removeRecent(e.id) },
+        action: { label: "Remove from Files", onClick: () => removeRecent(e.id) },
       })
       return
     }
@@ -140,13 +158,13 @@ export async function openRecent(e: LibEntry) {
   }
 }
 
-/** Takes a document off Recent, and deletes its saved copy if it has one. */
+/** Takes a document off Files, and deletes its saved copy if it has one. */
 export async function removeRecent(id: string, confirm = false) {
   const e = entryOf(id)
   if (!e) return
   if (confirm && e.savedAt) {
     const ok = await ask({
-      title: `Remove ${baseName(e.name)} from Recent?`,
+      title: `Remove ${baseName(e.name)} from Files?`,
       body: "Your saved items on it are deleted. The PDF itself stays where it is.",
       action: "Remove",
       destructive: true,
@@ -157,6 +175,40 @@ export async function removeRecent(id: string, confirm = false) {
   written.delete(id)
   if (e.savedAt) await deleteDoc(id).catch((err) => console.error(err))
 }
+
+const DAY = 24 * 60 * 60 * 1000
+
+/** Documents in Files not opened (or saved) in this many days, leaving out those open in a tab. */
+export function staleEntries(days: number, now = Date.now()): LibEntry[] {
+  if (!(days > 0)) return []
+  const open = new Set(getState().tabs.map((t) => t.docId))
+  return storedLibrary().filter((e) => !open.has(e.id) && now - Math.max(e.openedAt, e.savedAt) > days * DAY)
+}
+
+/** Takes these documents out of Files and deletes their saved copies. The PDFs themselves stay. */
+export async function removeEntries(entries: LibEntry[]) {
+  if (!entries.length) return
+  const ids = new Set(entries.map((e) => e.id))
+  setLibrary((l) => l.filter((x) => !ids.has(x.id)))
+  for (const e of entries) {
+    written.delete(e.id)
+    if (e.savedAt) await deleteDoc(e.id).catch((err) => console.error(err))
+  }
+}
+
+/** Opens a document from Files, then asks where to export its signed PDF. */
+export async function exportRecent(e: LibEntry) {
+  await openRecent(e)
+  if (activeTab()?.docId === e.id) await exportActive()
+}
+
+/** Shows a document's file in Finder: the file it was opened from, or the PDF last exported. */
+export function revealFile(path: string) {
+  if (isNative && path) reveal(path)
+}
+
+/** The Recent entry for an open tab, if it has one. */
+export const entryOfTab = (t: Tab) => entryOf(t.docId)
 
 // ---------- Saving ----------
 /** Writes a tab's editable copy. Throws if it can't. */
@@ -174,6 +226,7 @@ export async function saveCopy(tabId: string) {
       path: t.path,
       source: prev?.source || t.path,
       outName: t.outName,
+      exported: prev?.exported || "",
       kind: t.kind,
       hashes: prev?.hashes || (unlisted.has(t.docId) ? [unlisted.get(t.docId)!] : []),
       openedAt: now,
@@ -187,52 +240,30 @@ export async function saveCopy(tabId: string) {
   updateTab(t.id, (x) => (x.annos === t.annos && x.bytes === t.bytes ? { dirty: false } : {}))
 }
 
-/** Save: keeps the active document's changes in the app, still editable. */
+/** ⌘S: saves the active document now. Changes also save on their own, a moment after each edit. */
 export async function saveActive() {
   const t = activeTab()
-  if (!t || getState().saving) return
+  if (!t) return
   commitEditing()
-  const tab = activeTab()!
-  if (!tab.dirty) {
-    toast(entryOf(tab.docId)?.savedAt ? "Everything is saved." : "No changes to save yet.")
-    return
-  }
-  setState({ saving: true })
-  try {
-    await saveCopy(tab.id)
-    toast(`Saved ${baseName(tab.name)}. Open it again any time to keep editing.`)
-  } catch (err) {
-    console.error(err)
-    toast.error("Could not save. " + ((err as Error)?.message || ""))
-  } finally {
-    setState({ saving: false })
-  }
+  await saveNow(t.id)
 }
 
 /** For quitting: saves every tab with changes. False if any couldn't be saved. */
 export async function saveAll() {
   commitEditing()
-  let ok = true
-  for (const t of getState().tabs.filter((x) => x.dirty)) {
-    try {
-      await saveCopy(t.id)
-    } catch (err) {
-      console.error(err)
-      ok = false
-      toast.error(`Could not save ${baseName(t.name)}. ` + ((err as Error)?.message || ""))
-    }
-  }
-  return ok
+  return saveEverything()
 }
 
 /** After an export: keep the editable copy, and know the exported PDF when it is opened again. */
-export async function afterExport(tabId: string, exported: Uint8Array) {
+export async function afterExport(tabId: string, exported: Uint8Array, path = "") {
   const t = getState().tabs.find((x) => x.id === tabId)
   if (!t) return
   try {
     await saveCopy(tabId)
     const hash = await hashBytes(exported)
-    setLibrary((l) => l.map((e) => (e.id === t.docId ? { ...e, hashes: [hash, ...e.hashes.filter((h) => h !== hash)].slice(0, 12) } : e)))
+    setLibrary((l) =>
+      l.map((e) => (e.id === t.docId ? { ...e, exported: path || e.exported, hashes: [hash, ...e.hashes.filter((h) => h !== hash)].slice(0, 12) } : e))
+    )
   } catch (err) {
     console.error(err)
     toast.error("The PDF was exported, but its items couldn’t be kept for editing. " + ((err as Error)?.message || ""))

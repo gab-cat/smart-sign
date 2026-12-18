@@ -13,7 +13,10 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { MarkSvg, ShapeSvg, StampSvg, textCss } from "@/components/anno-view"
 import { Tip } from "@/components/tip"
+import { KeptDrawings } from "@/lib/kept-drawings"
 import { PageRenderer } from "@/lib/renderer"
+import { keptPage } from "@/components/viewer"
+import { useBusy } from "@/lib/use-busy"
 import type { Anno, PageInfo, Tab } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
@@ -74,7 +77,8 @@ function copyCanvas(src: HTMLCanvasElement) {
   return c
 }
 
-function StaticAnno({ a, s }: { a: Anno; s: number }) {
+/** An item drawn as it looks on the page, at scale s: for page pictures that are only looked at. */
+export function StaticAnno({ a, s }: { a: Anno; s: number }) {
   const pos: React.CSSProperties = { position: "absolute", left: a.x * s, top: a.y * s }
   if (a.type === "sig" || a.type === "image") return <img src={a.src} alt="" style={{ ...pos, width: a.w * s, height: a.h * s }} />
   if (a.type === "shape")
@@ -156,19 +160,21 @@ const Thumb = memo(function Thumb({ i, p, renderer, selected, dimmed, annos, onP
 function ActionBar({ tab }: { tab: Tab }) {
   const sel = useApp((s) => s.pageSel)
   const busy = useApp((s) => s.pageBusy)
+  const [adding, add] = useBusy()
   const sorted = useMemo(() => [...sel].sort((a, b) => a - b), [sel])
   const at = sorted.length ? sorted[sorted.length - 1] + 1 : tab.pages.length
-  const act = (label: string, keys: string | undefined, Icon: typeof XIcon, fn: () => unknown, danger = false) => (
+  /** picks: the action opens a file dialog first, so the button spins from the click. */
+  const act = (label: string, keys: string | undefined, Icon: typeof XIcon, fn: () => unknown, danger = false, picks = false) => (
     <Tip label={label} keys={keys} side="top">
       <Button
-        variant="ghost"
+        variant={danger ? "destructive-ghost" : "ghost"}
         size="icon-sm"
         aria-label={label}
-        disabled={busy}
-        className={danger ? "hover:bg-destructive/10 hover:[&_svg]:text-destructive" : undefined}
-        onClick={() => change(tab, fn)}
+        disabled={busy || adding}
+        aria-busy={(picks && adding) || undefined}
+        onClick={() => (picks ? add(() => change(tab, fn)) : change(tab, fn))}
       >
-        <Icon />
+        {picks && adding ? <Spinner /> : <Icon />}
       </Button>
     </Tip>
   )
@@ -184,7 +190,7 @@ function ActionBar({ tab }: { tab: Tab }) {
           {act("Turn right", "R", RotateCwIcon, () => rotatePages(sorted, 90))}
           {act("Duplicate", "⌘ D", CopyIcon, () => duplicatePages(sorted))}
           {act("Open in a new tab", undefined, SquareArrowOutUpRightIcon, () => extractToTab(sorted))}
-          {act("Add pages after these", undefined, FilePlus2Icon, () => insertFiles(at))}
+          {act("Add pages after these", undefined, FilePlus2Icon, () => insertFiles(at), false, true)}
           {act("Delete", "⌫", Trash2Icon, () => deletePages(sorted), true)}
           <span className="mx-1 h-4 w-px bg-border" />
           <Tip label="Clear selection" keys="Esc" side="top">
@@ -195,8 +201,8 @@ function ActionBar({ tab }: { tab: Tab }) {
         </>
       ) : (
         <>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => change(tab, () => insertFiles(tab.pages.length))}>
-            {busy ? <Spinner /> : <FilePlus2Icon />}
+          <Button variant="ghost" size="sm" disabled={busy || adding} aria-busy={adding} onClick={() => add(() => change(tab, () => insertFiles(tab.pages.length)))}>
+            {busy || adding ? <Spinner /> : <FilePlus2Icon />}
             Add pages
           </Button>
           <Button variant="ghost" size="sm" onClick={() => runTool("split")}>
@@ -210,6 +216,12 @@ function ActionBar({ tab }: { tab: Tab }) {
 }
 
 type Drag = { indices: number[]; x: number; y: number; to: number | null; line: { left: number; top: number; height: number } | null }
+
+/**
+ * The thumbnails on screen when a tab's Pages view last closed (another tab, or Sign), so coming
+ * back shows them at once instead of blank pages. Thumbnails are small, so all of them, for six tabs.
+ */
+const keptThumbs = new KeptDrawings(6)
 
 export function Organizer({ tab }: { tab: Tab }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -227,6 +239,48 @@ export function Organizer({ tab }: { tab: Tab }) {
     renderer.attach(scroller.current!, "600px 0px")
     return () => renderer.destroy()
   }, [renderer])
+
+  // Back from Sign: put the kept thumbnails up before the first paint.
+  useLayoutEffect(() => {
+    const k = keptThumbs.take(tab.id, tab.version)
+    if (k) {
+      for (const [i, cv] of k) renderer.placeholder(i, cv)
+      return
+    }
+    // First time on Pages: shrink the pages Sign already drew, so the thumbnails arrive drawn.
+    const ratio = window.devicePixelRatio || 1
+    tab.pages.forEach((p, i) => {
+      const src = keptPage(tab.id, tab.version, i)
+      if (!src) return
+      const s = Math.min(BOX.w / p.w, BOX.h / p.h)
+      const c = document.createElement("canvas")
+      c.width = Math.round(p.w * s * ratio)
+      c.height = Math.round(p.h * s * ratio)
+      const ctx = c.getContext("2d")
+      if (!ctx) return
+      ctx.imageSmoothingQuality = "high"
+      ctx.drawImage(src, 0, 0, c.width, c.height)
+      renderer.placeholder(i, c)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renderer])
+  // Keep the thumbnails when Pages closes, for the next time it opens on this tab.
+  const tabRef = useRef(tab)
+  useLayoutEffect(() => {
+    tabRef.current = tab
+  })
+  useLayoutEffect(
+    () => () => {
+      const t = tabRef.current
+      const canvases = new Map<number, HTMLCanvasElement>()
+      grid.current?.querySelectorAll<HTMLElement>("[data-thumb]").forEach((el) => {
+        const cv = el.querySelector<HTMLCanvasElement>(".pdf-canvas > canvas")
+        if (cv && cv.width) canvases.set(Number(el.dataset.thumb), cv)
+      })
+      keptThumbs.put(t.id, t.version, canvases)
+    },
+    []
+  )
 
   // After a page change: carry the old drawings over, then glide each page from its old place.
   useLayoutEffect(() => {

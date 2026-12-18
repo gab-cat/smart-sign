@@ -10,7 +10,6 @@ import {
   LayoutGridIcon,
   PenLineIcon,
   PencilIcon,
-  SaveIcon,
   ScissorsIcon,
   ShrinkIcon,
   TextCursorInputIcon,
@@ -22,13 +21,13 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { SaveStatus } from "@/components/save-status"
 import { Tip } from "@/components/tip"
 import { save } from "@/lib/persist"
 import { baseName, cleanFileName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
 import { exportActive, setView, smartFill } from "@/state/docs"
-import { saveActive } from "@/state/library"
 import { getState, setState, updateTab, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
@@ -111,7 +110,7 @@ type SwitchAt = "middle" | "right"
 let glideFrom: DOMRect | null = null
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
-function placeSwitch(at: SwitchAt, from: DOMRect | null) {
+export function placeSwitch(at: SwitchAt, from: DOMRect | null) {
   if (getState().switchAt === at) return
   glideFrom = from
   setState({ switchAt: at })
@@ -242,31 +241,9 @@ function SmartFillButton() {
       : "Places your details where this document asks for them"
   return (
     <Tip label={label} keys="⇧ ⌘ F">
-      <Button variant="outline" className="w-[128px]" disabled={filling} aria-busy={filling} onClick={smartFill}>
+      <Button data-tour="smartfill" variant="outline" className="w-[128px]" disabled={filling} aria-busy={filling} onClick={smartFill}>
         {filling ? <Spinner /> : <TextCursorInputIcon />}
         {filling ? "Smart Filling" : "Smart Fill"}
-      </Button>
-    </Tip>
-  )
-}
-
-/** Save keeps the work in the app, still editable. Its label says whether anything is unsaved. */
-function SaveButton({ tab }: { tab: Tab }) {
-  const saving = useApp((s) => s.saving)
-  const hasCopy = useApp((s) => s.library.some((e) => e.id === tab.docId && e.savedAt > 0))
-  const saved = !tab.dirty && hasCopy
-  return (
-    <Tip label={saved ? "Your changes are saved" : "Save to keep editing later"} keys="⌘ S">
-      <Button
-        variant="outline"
-        className="w-[84px] data-[saved]:opacity-100"
-        data-saved={saved ? "" : undefined}
-        disabled={saving || !tab.dirty}
-        aria-busy={saving}
-        onClick={saveActive}
-      >
-        {saving ? <Spinner /> : saved ? <CheckIcon className="text-brand" /> : <SaveIcon />}
-        {saving ? "Saving" : saved ? "Saved" : "Save"}
       </Button>
     </Tip>
   )
@@ -321,15 +298,17 @@ export function DocToolbar({ tab }: { tab: Tab }) {
   const at = useApp((s) => s.switchAt)
   return (
     <div data-doc-toolbar className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 border-b px-2">
-      <div className="flex min-w-0 items-center">
+      <div className="flex min-w-0 items-center gap-1">
         <RenameButton tab={tab} />
+        <SaveStatus tab={tab} />
       </div>
       <div className="flex justify-center">{at === "middle" ? <ViewSwitch tab={tab} at={at} /> : null}</div>
       <div className="flex items-center justify-end gap-2">
         {at === "right" ? <ViewSwitch tab={tab} at={at} /> : null}
         <SmartFillButton />
-        <SaveButton tab={tab} />
-        <ExportButton />
+        <div data-tour="export" className="flex items-center">
+          <ExportButton />
+        </div>
       </div>
     </div>
   )

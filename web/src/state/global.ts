@@ -10,7 +10,6 @@ import { SHAPES } from "@/lib/shapes"
 import { isSignatureImage, signatureFromFile } from "@/lib/signature"
 import type { Slot, TextAnno } from "@/lib/types"
 import {
-  activateTab,
   addPastedText,
   addPicture,
   closeTab,
@@ -33,6 +32,7 @@ import {
   setMode,
   smartFill,
   stepTab,
+  switchTab,
   toggleMode,
   undo,
   zoomFit,
@@ -41,6 +41,7 @@ import {
 } from "./docs"
 import { saveActive, saveAll } from "./library"
 import { changeStyle, setSlot } from "./sets"
+import { isCommandOpen, setCommandOpen } from "./command"
 import { activeSet, activeTab, getState, setState, subscribe } from "./store"
 import { applyTheme } from "./theme"
 
@@ -50,7 +51,7 @@ const isEditable = (el: Element | null) =>
 /** A dialog, menu or popover is open: the page's own shortcuts step aside. */
 function overlayOpen() {
   const s = getState()
-  if (s.keysOpen || s.setDialog || s.draw || s.tool || s.confirm || s.renameOpen) return true
+  if (s.keysOpen || s.settingsOpen || s.aboutOpen || s.welcome || s.setDialog || s.draw || s.tool || s.confirm || s.renameOpen || isCommandOpen()) return true
   // Base UI keeps some closed popups in the page, marked data-closed.
   return !!document.querySelector(
     ['[role="menu"]', '[role="dialog"]', '[role="alertdialog"]', '[data-slot="select-content"]', '[data-slot="popover-content"]']
@@ -186,7 +187,18 @@ function installClipboard() {
   })
 }
 
+/** ⌘K, Search… in the File menu: opens the command menu, or closes it. Not over another dialog. */
+function toggleSearch() {
+  if (isCommandOpen()) return setCommandOpen(false)
+  if (!overlayOpen()) setCommandOpen(true)
+}
+
 function onKeyDown(e: KeyboardEvent) {
+  // Works while typing too, as in Linear. In the Mac app it comes from the File menu.
+  if (!isNative && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "k") {
+    e.preventDefault()
+    return toggleSearch()
+  }
   if (e.defaultPrevented || overlayOpen()) return
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
@@ -205,6 +217,7 @@ function onKeyDown(e: KeyboardEvent) {
     if (key === "=" || key === "+") return e.preventDefault(), zoomIn()
     if (key === "-") return e.preventDefault(), zoomOut()
     if (key === "0") return e.preventDefault(), zoomFit()
+    if (key === ",") return e.preventDefault(), setState({ settingsOpen: true })
   }
 
   // Tabs
@@ -216,7 +229,7 @@ function onKeyDown(e: KeyboardEvent) {
     const target = e.key === "9" ? tabs[tabs.length - 1] : tabs[Number(e.key) - 1]
     if (target) {
       e.preventDefault()
-      activateTab(target.id)
+      switchTab(target.id)
     }
     return
   }
@@ -394,7 +407,7 @@ export function installGlobal() {
   installDrop()
   installClipboard()
   syncNative()
-  if (isNative) callNative<{ version: string; updates: boolean }>("appInfo").then((appInfo) => setState({ appInfo }), () => {})
+  if (isNative) callNative<{ version: string; updates: boolean; autoUpdate?: boolean }>("appInfo").then((appInfo) => setState({ appInfo }), () => {})
   checkAi()
   checkPdfDefault()
 
@@ -419,6 +432,7 @@ export function installGlobal() {
       openIncoming(list.map((f) => ({ bytes: b64ToBytes(f.data), name: f.name, path: f.path || "" })))
     },
     command(cmd: string) {
+      if (cmd === "search") return toggleSearch()
       const editing = isEditable(document.activeElement)
       // With a dialog or menu open, menu bar commands would act on the page behind it.
       if (overlayOpen() && !(editing && (cmd === "undo" || cmd === "redo"))) return
@@ -444,6 +458,10 @@ export function installGlobal() {
           return smartFill()
         case "shortcuts":
           return setState({ keysOpen: true })
+        case "settings":
+          return setState({ settingsOpen: true })
+        case "about":
+          return setState({ aboutOpen: true })
         case "closeTab":
           commitEditing()
           return closeTab()
@@ -462,6 +480,9 @@ export function installGlobal() {
       applyTheme(v, true)
     },
     endDrag,
+    setAutoUpdate(on: boolean) {
+      setState((s) => ({ appInfo: s.appInfo && { ...s.appInfo, autoUpdate: on } }))
+    },
     updateReady(info: { version: string }) {
       setState({ updateVersion: info.version })
     },

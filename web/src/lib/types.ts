@@ -86,4 +86,6 @@ export type Tab = {
   view: "sign" | "pages"
   /** Bumped whenever the document's bytes change, so page views re-render. */
   version: number
+  /** The tour's practice form: its changes are never kept in Files. */
+  practice?: boolean
 }

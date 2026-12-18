@@ -73,6 +73,7 @@ export class PageRenderer {
   placeholder(i: number, canvas: HTMLCanvasElement) {
     const e = this.entries.get(i)
     if (e && !e.holder.firstElementChild) {
+      canvas.classList.remove("fresh")
       e.holder.replaceChildren(canvas)
       delete e.el.dataset.loading
     }

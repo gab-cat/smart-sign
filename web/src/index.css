@@ -24,6 +24,8 @@
 @theme inline {
   --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-heading: var(--font-sans);
+  /* New York, Apple's editorial serif, built into macOS; the welcome and tour set their headings in it. */
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -159,7 +161,7 @@
   :where(svg.lucide) {
     color: var(--icon);
   }
-  :where(button[data-variant="default"], button[data-variant="destructive"], .text-inherit-icons) svg.lucide {
+  :where(button[data-variant="default"], button[data-variant="destructive"], button[data-variant="destructive-ghost"], .text-inherit-icons) svg.lucide {
     color: inherit;
   }
 }
@@ -214,6 +216,18 @@
 }
 @utility enter-pop {
   animation: pop 160ms var(--ease-out-soft) both;
+}
+/* The start page: each piece fades up a moment after the one before. --enter-base holds
+   the whole sequence back, for when the page is uncovered rather than opened. */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@utility enter-seq {
+  animation: fade-up 300ms var(--ease-out-soft) both;
+  animation-delay: calc(var(--enter-base, 0ms) + var(--i, 0) * 35ms);
 }
 
 /* Menus, popovers, pickers and tips grow out of their button and shrink back into it.
@@ -316,6 +330,9 @@
   animation: rise 200ms var(--ease-out-soft) both;
   animation-delay: calc(min(var(--i, 0), 5) * 30ms);
 }
+[data-switched] .pdf-page {
+  animation: none;
+}
 .pdf-canvas {
   position: absolute;
   inset: 0;
@@ -327,8 +344,14 @@
   width: 100%;
   height: 100%;
 }
+/* A page's first drawing comes in from nearly full strength, so the page never blinks white. */
 .pdf-canvas > canvas.fresh {
-  animation: fade 140ms ease-out both;
+  animation: page-in 140ms ease-out both;
+}
+@keyframes page-in {
+  from {
+    opacity: 0.85;
+  }
 }
 .pdf-page[data-loading]::before {
   content: "";
@@ -748,4 +771,487 @@ html.grabbing * {
 }
 @media (prefers-reduced-motion: reduce) {
   .fold-panel { transition: none; }
+}
+
+/* Handwriting inks itself in from left to right. */
+.signature-ink {
+  display: inline-block;
+  animation: ink-in 700ms cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+@keyframes ink-in {
+  from {
+    clip-path: inset(-20% 100% -20% -4%);
+  }
+  to {
+    clip-path: inset(-20% -4% -20% -4%);
+  }
+}
+
+/* A burst of ink dots, flung out from the centre. */
+.ink-dot {
+  animation: ink-fly 620ms cubic-bezier(0.15, 0.6, 0.3, 1) both;
+}
+@keyframes ink-fly {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(var(--d)) scale(0.4);
+  }
+}
+
+/* Nib, the mascot: blinks, raises an eyebrow, follows the pointer, leans, waves and cheers. */
+.nib .nib-lid {
+  animation: nib-blink 5s ease-in-out infinite;
+}
+@keyframes nib-blink {
+  0%,
+  93%,
+  98%,
+  100% {
+    transform: none;
+  }
+  95.5% {
+    transform: translateY(26px);
+  }
+}
+.nib-idle .nib-brow,
+.nib-wave .nib-brow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nib-brow 7s ease-in-out 1.5s infinite;
+}
+@keyframes nib-brow {
+  0%,
+  62%,
+  84%,
+  100% {
+    transform: none;
+  }
+  66%,
+  80% {
+    transform: translateY(-9px) rotate(-5deg);
+  }
+}
+.nib .nib-look {
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+  transition: transform 220ms ease-out;
+}
+.nib-float {
+  transform-origin: 0 772px;
+  animation: nib-float 4.2s ease-in-out infinite alternate;
+}
+@keyframes nib-float {
+  from {
+    transform: rotate(-1.5deg);
+  }
+  to {
+    transform: rotate(1.5deg);
+  }
+}
+.nib-wave .nib-arm-right {
+  transform-origin: 74px 398px;
+  animation: nib-wave 1.3s ease-in-out infinite alternate;
+}
+@keyframes nib-wave {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
+}
+.nib-cheer .nib-arm-left,
+.nib-cheer .nib-arm-right {
+  animation: nib-cheer 380ms ease-in-out infinite alternate;
+}
+.nib-cheer .nib-arm-left {
+  transform-origin: -74px 398px;
+}
+.nib-cheer .nib-arm-right {
+  transform-origin: 74px 398px;
+  animation-direction: alternate-reverse;
+}
+@keyframes nib-cheer {
+  from {
+    transform: rotate(-9deg);
+  }
+  to {
+    transform: rotate(9deg);
+  }
+}
+.nib .nib-wear {
+  opacity: 0;
+  transform: translateY(-70px);
+  transition:
+    opacity 240ms ease-out,
+    transform 460ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.nib .nib-wear-on {
+  opacity: 1;
+  transform: none;
+}
+
+/* Stars that pop in one after another, for an intro. */
+.sky-intro .sky-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: star-pop 700ms cubic-bezier(0.3, 1.6, 0.5, 1) var(--d) both;
+}
+@keyframes star-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+.sky-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-twinkle 4s ease-in-out infinite alternate;
+}
+@keyframes sky-twinkle {
+  from {
+    transform: scale(0.55);
+    opacity: 0.6;
+  }
+}
+
+/* Welcome: a night-sky intro, then warm paper with painted planets that move on each step. Picking Dark brings the night back. */
+.welcome {
+  --w-fg: #0f1b4d;
+  --w-bg: #faf8f5;
+  --w-line: rgb(15 27 77 / 0.14);
+  --w-soft: rgb(15 27 77 / 0.06);
+  --glide: cubic-bezier(0.22, 0.8, 0.2, 1);
+  color: var(--w-fg);
+  background: var(--w-bg);
+  transition: color 700ms ease;
+  animation: fade 420ms ease-out both;
+  /* The planets hang off the edges. clip (Safari 16+) cuts them off without making the screen scrollable;
+     macOS 12 falls back to hidden, and the layers below clip their own overhang so there is nothing to scroll. */
+  overflow: hidden;
+  overflow: clip;
+}
+.welcome-night,
+.planets {
+  overflow: hidden;
+}
+.welcome[data-night] {
+  --w-fg: #f4efe6;
+  --w-bg: #050a1c;
+  --w-line: rgb(244 239 230 / 0.22);
+  --w-soft: rgb(244 239 230 / 0.1);
+}
+.welcome-leave {
+  animation: welcome-out 620ms cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+@keyframes welcome-out {
+  from {
+    clip-path: inset(0 0 0 0 round 0px);
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 calc(100% - 280px) calc(100% - 250px) 0 round 8px);
+    opacity: 0;
+  }
+}
+.welcome-day {
+  background:
+    radial-gradient(70% 60% at 50% 0%, #ffffff 0%, rgb(255 255 255 / 0) 70%),
+    radial-gradient(55% 50% at 100% 100%, #f0e9df 0%, rgb(240 233 223 / 0) 70%),
+    #faf8f5;
+}
+/* The night is a curtain: it lifts off the top to show the paper, and comes back down for Dark. */
+.welcome-night {
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 1100ms var(--glide);
+}
+.welcome[data-night] .welcome-night {
+  clip-path: inset(0 0 0 0);
+}
+
+.silk {
+  background:
+    radial-gradient(90% 70% at 85% 105%, #15296e 0%, rgb(21 41 110 / 0) 65%),
+    radial-gradient(70% 60% at 0% 0%, #0a1642 0%, rgb(10 22 66 / 0) 70%),
+    linear-gradient(160deg, #03061a 0%, #07102f 55%, #0d1c52 100%);
+}
+.silk-fold {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(46px);
+  transform: rotate(var(--r));
+  animation: silk-drift var(--t) ease-in-out infinite alternate;
+  will-change: transform;
+}
+.silk-a {
+  --r: -26deg;
+  --t: 16s;
+  left: -10%;
+  top: 44%;
+  width: 120%;
+  height: 20%;
+  background: linear-gradient(90deg, rgb(52 86 196 / 0), rgb(52 86 196 / 0.55) 35%, rgb(164 184 244 / 0.4) 55%, rgb(52 86 196 / 0));
+}
+.silk-b {
+  --r: -30deg;
+  --t: 21s;
+  left: 18%;
+  top: 16%;
+  width: 100%;
+  height: 15%;
+  background: linear-gradient(90deg, rgb(22 42 118 / 0), rgb(36 66 154 / 0.5) 50%, rgb(22 42 118 / 0));
+}
+.silk-c {
+  --r: -22deg;
+  --t: 25s;
+  left: -20%;
+  top: 68%;
+  width: 110%;
+  height: 26%;
+  background: linear-gradient(90deg, rgb(3 6 22 / 0), rgb(3 6 22 / 0.7) 50%, rgb(3 6 22 / 0));
+}
+@keyframes silk-drift {
+  to {
+    transform: rotate(calc(var(--r) + 3deg)) translate(3%, -4%) scale(1.06);
+  }
+}
+
+/* "Smart Sign" settles out of the stars letter by letter, then a signature line is drawn under it. */
+.intro {
+  transition:
+    transform 1100ms var(--glide),
+    opacity 700ms ease;
+}
+.welcome:not([data-step="-1"]) .intro {
+  transform: translateY(-14vh);
+  opacity: 0;
+}
+.intro-word > span {
+  display: inline-block;
+  animation: letter-in 900ms cubic-bezier(0.2, 0.7, 0.2, 1) calc(700ms + var(--i) * 55ms) both;
+}
+@keyframes letter-in {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translateY(14px);
+  }
+}
+/* The underline is revealed from left to right under the travelling light (an SVG animateMotion, which every
+   WebKit supports). It clips to just behind the light, then lets go so the pen's tip and the gleam are never cut. */
+.intro-pen {
+  clip-path: inset(-12px 97% -12px -12px);
+  animation:
+    pen-draw 1100ms cubic-bezier(0.45, 0, 0.25, 1) 1600ms forwards,
+    pen-release 1ms linear 2700ms forwards;
+}
+@keyframes pen-draw {
+  to {
+    clip-path: inset(-12px 2.6% -12px -12px);
+  }
+}
+@keyframes pen-release {
+  to {
+    clip-path: inset(-12px -12px -12px -12px);
+  }
+}
+@keyframes trail-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.intro-line {
+  animation: rise 700ms ease-out 2500ms both;
+}
+
+/* Planets: each step gives them new places, and they glide there. */
+.planet {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--s);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  transition:
+    left 1500ms var(--glide),
+    top 1500ms var(--glide),
+    width 1500ms var(--glide),
+    opacity 900ms ease;
+}
+.planet-art {
+  display: block;
+  animation: planet-bob 9s ease-in-out infinite alternate;
+}
+.planet-ember .planet-art {
+  animation-duration: 11s;
+  animation-delay: -4s;
+}
+.planet-pearl .planet-art {
+  animation-duration: 7s;
+  animation-delay: -2s;
+}
+@keyframes planet-bob {
+  from {
+    transform: translateY(-1.5%);
+  }
+  to {
+    transform: translateY(1.5%);
+  }
+}
+.planets[data-step="-1"] .planet {
+  opacity: 0;
+}
+.planets[data-step="-1"] .planet-blue {
+  --x: -18%;
+  --y: 10%;
+  --s: min(40vmin, 26vw);
+}
+.planets[data-step="-1"] .planet-ember {
+  --x: 118%;
+  --y: 8%;
+  --s: min(24vmin, 16vw);
+}
+.planets[data-step="-1"] .planet-pearl {
+  --x: 22%;
+  --y: 72%;
+  --s: 6vmin;
+}
+.planets[data-step="0"] .planet-blue {
+  --x: 5%;
+  --y: 22%;
+  --s: min(44vmin, 26vw);
+}
+.planets[data-step="0"] .planet-ember {
+  --x: 95%;
+  --y: 16%;
+  --s: min(26vmin, 17vw);
+  transition-delay: 120ms;
+}
+.planets[data-step="0"] .planet-pearl {
+  --x: 21%;
+  --y: 58%;
+  --s: min(7vmin, 5vw);
+  transition-delay: 240ms;
+}
+.planets[data-step="1"] .planet-blue {
+  --x: 93%;
+  --y: 82%;
+  --s: min(36vmin, 22vw);
+}
+.planets[data-step="1"] .planet-ember {
+  --x: 7%;
+  --y: 84%;
+  --s: min(17vmin, 12vw);
+}
+.planets[data-step="1"] .planet-pearl {
+  --x: 86%;
+  --y: 18%;
+  --s: min(9vmin, 6vw);
+}
+.planets[data-step="2"] .planet-blue {
+  --x: 9%;
+  --y: 80%;
+  --s: min(32vmin, 20vw);
+}
+.planets[data-step="2"] .planet-ember {
+  --x: 91%;
+  --y: 24%;
+  --s: min(30vmin, 19vw);
+}
+.planets[data-step="2"] .planet-pearl {
+  --x: 80%;
+  --y: 78%;
+  --s: min(8vmin, 5.5vw);
+}
+
+/* While you type, a point of ink runs ahead of the handwriting. */
+.ink-tip {
+  position: absolute;
+  left: 0;
+  bottom: 12px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: #c8743c;
+  animation: ink-tip 700ms cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+@keyframes ink-tip {
+  0% {
+    left: 0;
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+/* About: a signature line draws itself across the night sky. */
+.about-swash {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: trail-draw 1400ms cubic-bezier(0.5, 0, 0.3, 1) 250ms forwards;
+}
+
+/* Tour: everything outside the spotlight dims, and both glide between stops. */
+.tour-spot {
+  box-shadow: 0 0 0 9999px rgba(6, 10, 30, 0.5);
+  outline: 2px solid #8ea8ff;
+  outline-offset: 0;
+  transition:
+    left 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: fade 260ms ease-out both;
+}
+.tour-out {
+  animation: leave 260ms ease-in 380ms both;
+}
+.tour-card {
+  transition:
+    left 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome,
+  .welcome-night,
+  .intro,
+  .planet {
+    transition: none !important;
+  }
+  .planet-art,
+  .silk-fold,
+  .intro-word > span,
+  .intro-pen,
+  .intro-line {
+    animation: none !important;
+  }
+  .intro-pen {
+    clip-path: none;
+  }
+  .nib-float,
+  .nib-brow,
+  .sky-twinkle,
+  .nib-wave .nib-arm-right,
+  .nib-cheer .nib-arm-left,
+  .nib-cheer .nib-arm-right,
+  .ink-tip {
+    animation: none !important;
+  }
+  .tour-spot,
+  .tour-card {
+    transition: none !important;
+  }
 }

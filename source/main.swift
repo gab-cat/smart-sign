@@ -486,13 +486,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard dirty, !promptsOff, !closeApproved else { return .terminateNow }
-        // Say no to this request and ask on the next turn of the run loop, then quit again once
-        // the question is answered. Asking from inside this callback, or from inside another
+        // Say no to this request, save on the next turn of the run loop (asking only if that
+        // fails), then quit again. Asking from inside this callback, or from inside another
         // dialog's button (the update dialog's Restart Now), can leave the app stuck mid-quit.
         let relaunch = relaunchAfterUpdate
         relaunchAfterUpdate = false
         DispatchQueue.main.async { [self] in
-            askToSave { [self] ok in
+            saveBeforeClosing(quitting: true) { [self] ok in
                 guard ok else { return }
                 closeApproved = true
                 relaunchAfterUpdate = relaunch
@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard dirty, !promptsOff, !closeApproved else { return true }
         DispatchQueue.main.async { [self] in
-            askToSave { [self] ok in
+            saveBeforeClosing(quitting: false) { [self] ok in
                 guard ok else { return }
                 closeApproved = true
                 window.close()
@@ -604,38 +604,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
-    /// Asks before unsaved tabs are lost, naming them. Calls back with true to go ahead.
-    /// Asks whether to save changes before closing. `done(true)` means go ahead and close.
-    func askToSave(_ done: @escaping (Bool) -> Void) {
-        webView.evaluateJavaScript("window.signApp ? window.signApp.dirtyNames() : []") { [self] result, _ in
-            let names = result as? [String] ?? []
+    /// Changes save as they are made, so closing first saves the last moment's work.
+    /// Asks only when that save fails. Calls back with true to go ahead and close.
+    func saveBeforeClosing(quitting: Bool, _ done: @escaping (Bool) -> Void) {
+        saveAllInPage { [self] ok in
+            if ok { return done(true) }
             let alert = NSAlert()
-            if names.count > 1 {
-                alert.messageText = "Save your changes to \(names.count) documents?"
-                alert.informativeText = names.joined(separator: "\n")
-            } else {
-                alert.messageText = "Save your changes to \(names.first ?? "this document")?"
-                alert.informativeText = "If you don’t save, the changes since you last saved are lost."
-            }
-            alert.addButton(withTitle: "Save")
-            let dont = alert.addButton(withTitle: "Don’t Save")
-            dont.keyEquivalent = "d"
-            dont.keyEquivalentModifierMask = [.command]
+            alert.messageText = quitting ? "Quit without your latest changes?" : "Close without your latest changes?"
+            alert.informativeText = "Smart Sign couldn’t save them. If you \(quitting ? "quit" : "close"), they’re lost."
+            // Cancel comes first, so Return keeps the work.
             alert.addButton(withTitle: "Cancel")
+            let lose = alert.addButton(withTitle: quitting ? "Quit Anyway" : "Close Anyway")
+            lose.hasDestructiveAction = true
             alert.alertStyle = .warning
             #if SIGN_DEV
             shownAlert = alert
             #endif
             alert.beginSheetModal(for: window) { [self] response in
-                switch response {
-                case .alertFirstButtonReturn:
-                    saveAllInPage(done)
-                case .alertSecondButtonReturn:
-                    dirty = false
-                    done(true)
-                default:
-                    done(false)
-                }
+                guard response == .alertSecondButtonReturn else { return done(false) }
+                dirty = false
+                done(true)
             }
         }
     }
@@ -903,8 +891,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             replyHandler(droppedPaths[name], nil)
 
         case "dirty":
+            // Not shown in the close button: changes save within a second, so the dot would only blink.
             dirty = body["value"] as? Bool ?? false
-            window.isDocumentEdited = dirty
             replyHandler(true, nil)
 
         case "doc":
@@ -961,7 +949,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             replyHandler(["error": "Apple Intelligence isn’t available on this Mac."], nil)
 
         case "appInfo":
-            replyHandler(["version": updater.currentVersion, "updates": updater.isEnabled], nil)
+            replyHandler(["version": updater.currentVersion, "updates": updater.isEnabled, "autoUpdate": updater.automatic], nil)
+
+        // Settings: download updates in the background, or only when asked.
+        case "setAutoUpdate":
+            updater.automatic = body["on"] as? Bool ?? true
+            refreshUpdateUI()
+            replyHandler(updater.automatic, nil)
 
         case "checkUpdates":
             Task { @MainActor in
@@ -982,6 +976,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 NSWorkspace.shared.open(url)
             }
             replyHandler(true, nil)
+
+        // Links from the About and Settings dialogs. Only the project's own pages open.
+        case "openLink":
+            if let s = body["url"] as? String, let url = URL(string: s), url.scheme == "https",
+               ["github.com", "gab-cat.github.io"].contains(url.host ?? ""),
+               url.host == "gab-cat.github.io" || url.path.hasPrefix("/gab-cat") {
+                NSWorkspace.shared.open(url)
+                replyHandler(true, nil)
+            } else {
+                replyHandler(false, nil)
+            }
 
         case "openReleases":
             if let page = updater.releasesPage { NSWorkspace.shared.open(page) }
@@ -1237,7 +1242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About \(appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(item("About \(appName)", #selector(menuAbout), ""))
+        appMenu.addItem(.separator())
+        appMenu.addItem(item("Settings…", #selector(menuSettings), ","))
         if updater.isEnabled {
             let check = item("Check for Updates…", #selector(menuCheckUpdates), "")
             let auto = item("Update Automatically", #selector(menuToggleAutoUpdate), "")
@@ -1273,6 +1280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
         recentItem.submenu = recentMenu
         fileMenu.addItem(recentItem)
+        fileMenu.addItem(item("Search…", #selector(menuSearch), "k"))
         fileMenu.addItem(.separator())
         fileMenu.addItem(item("Save", #selector(menuSave), "s"))
         fileMenu.addItem(item("Export PDF…", #selector(menuExport), "e"))
@@ -1348,11 +1356,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc func menuNewTab() { command("newTab") }
     @objc func menuOpen() { command("open") }
+    @objc func menuSearch() { command("search") }
     @objc func menuCloseTab() { command("closeTab") }
     @objc func menuNextTab() { command("nextTab") }
     @objc func menuPrevTab() { command("prevTab") }
     @objc func menuSave() { command("save") }
     @objc func menuExport() { command("export") }
+    @objc func menuSettings() { command("settings") }
+    @objc func menuAbout() { command("about") }
     @objc func menuUndo() { command("undo") }
     @objc func menuRedo() { command("redo") }
     @objc func menuAutofill() { command("autofill") }
@@ -1390,6 +1401,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     @objc func menuToggleAutoUpdate() {
         updater.automatic.toggle()
         refreshUpdateUI()
+        // Keep an open Settings dialog in step with the menu.
+        webView.evaluateJavaScript("window.signApp && window.signApp.setAutoUpdate && window.signApp.setAutoUpdate(\(updater.automatic))")
     }
 
     @objc func menuCheckUpdates() {

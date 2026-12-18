@@ -10,7 +10,7 @@ export type Confirm = {
   title: string
   body: string
   action: string
-  /** A third answer between Cancel and the action, such as "Don’t save". */
+  /** A third answer that throws work away, such as "Don’t save". It shows in red. */
   alt?: string
   destructive?: boolean
   resolve: (answer: Answer) => void
@@ -32,8 +32,7 @@ export type AppState = {
   editingText: number | null
   pageSel: number[]
   filling: boolean
-  /** Saving the editable copy (Save) and writing the signed PDF (Export). */
-  saving: boolean
+  /** Writing the signed PDF (Export). */
   exporting: boolean
   /** Documents opened before, newest first, and which of them have a saved copy. */
   library: LibEntry[]
@@ -41,7 +40,7 @@ export type AppState = {
   aiState: string
   updateVersion: string | null
   /** This app's version, and whether it can update itself. Only in the Mac app. */
-  appInfo: { version: string; updates: boolean } | null
+  appInfo: { version: string; updates: boolean; autoUpdate?: boolean } | null
   flash: number[]
   /** An empty blank being pointed out, from the "Still blank" list. */
   spot: { page: number; x0: number; x1: number; y0: number; y1: number; at: number } | null
@@ -49,6 +48,12 @@ export type AppState = {
   draft: SigSet | null
   draw: DrawTarget | null
   keysOpen: boolean
+  settingsOpen: boolean
+  aboutOpen: boolean
+  /** The welcome screens, shown once on first launch and again from Settings. */
+  welcome: boolean
+  /** The guided tour's current stop, from 0. */
+  tour: number | null
   tool: { id: ToolId; tabId?: string } | null
   confirm: Confirm | null
   renameOpen: boolean
@@ -94,7 +99,6 @@ let state: AppState = {
   editingText: null,
   pageSel: [],
   filling: false,
-  saving: false,
   exporting: false,
   library: cleanLibrary(load("library", [])),
   pageBusy: false,
@@ -107,6 +111,10 @@ let state: AppState = {
   draft: null,
   draw: null,
   keysOpen: false,
+  settingsOpen: false,
+  aboutOpen: false,
+  welcome: !load<boolean>("welcomed", false),
+  tour: null,
   tool: null,
   confirm: null,
   renameOpen: false,

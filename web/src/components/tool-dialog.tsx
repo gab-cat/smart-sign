@@ -13,6 +13,7 @@ import { b64ToBytes, callNative, isNative, reveal, saveFile, saveFiles, bytesToB
 import { asPdfBytes, combinePdfs, extractPages, imageToPdf, isImageName, openPdf, pageImage, parseRanges, repackPdf } from "@/lib/pdf"
 import { baseName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
+import { useBusy } from "@/lib/use-busy"
 import { useLast } from "@/lib/use-last"
 import { cn } from "@/lib/utils"
 import { openMade, pickFiles, rangeLabel } from "@/state/docs"
@@ -51,6 +52,7 @@ function CombineTool() {
     return t ? [{ id: partId++, name: t.name, pages: t.pages.length, tabId: t.id }] : []
   })
   const [busy, setBusy] = useState(false)
+  const [adding, adder] = useBusy()
 
   const add = async () => {
     const files = await pickFiles().catch(() => [])
@@ -127,8 +129,8 @@ function CombineTool() {
             </Tip>
           </div>
         ))}
-        <Button variant="outline" className="h-10 justify-start gap-2.5 border-dashed px-3" onClick={add}>
-          <PlusIcon />
+        <Button variant="outline" className="h-10 justify-start gap-2.5 border-dashed px-3" disabled={adding} aria-busy={adding} onClick={() => adder(add)}>
+          {adding ? <Spinner /> : <PlusIcon />}
           Add files
         </Button>
       </div>

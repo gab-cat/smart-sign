@@ -1,6 +1,5 @@
 import { Collapsible } from "@base-ui/react/collapsible"
 import { NightSky } from "@/components/night-sky"
-import { VersionButton } from "@/components/version-button"
 import {
   AlignLeftIcon,
   ArrowUpRightIcon,
@@ -10,24 +9,21 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  FolderOpenIcon,
   CircleIcon,
   HashIcon,
   ImageIcon,
   KeyboardIcon,
   MailIcon,
   MapPinIcon,
-  MonitorIcon,
-  MoonIcon,
   PencilIcon,
   PhoneIcon,
   PlusIcon,
   RefreshCwIcon,
+  Settings2Icon,
   SlashIcon,
   SignatureIcon,
   SquareIcon,
   StampIcon,
-  SunIcon,
   TypeIcon,
   UserIcon,
   XIcon,
@@ -43,26 +39,26 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { SearchButton } from "@/components/search-button"
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { SlotTiles } from "@/components/slot-tiles"
 import { StyleControls } from "@/components/style-controls"
 import { Tip } from "@/components/tip"
-import { ToolsMenu } from "@/components/tools-menu"
 import { formatDate, SWATCHES } from "@/lib/constants"
 import { callNative } from "@/lib/native"
 import { save } from "@/lib/persist"
 import { SHAPES, STROKES, isLine } from "@/lib/shapes"
 import { STAMPS } from "@/lib/stamps"
-import type { Anno, Mode, ShapeKind, Theme } from "@/lib/types"
+import type { Anno, Mode, ShapeKind } from "@/lib/types"
+import { useBusy } from "@/lib/use-busy"
 import { cn } from "@/lib/utils"
 import { useBlanks } from "@/state/blanks"
 import { dragToPlace } from "@/state/drag"
-import { openDialog, pickPicture, placeDate, placeDetail, placeSlot, removeAnno, revealBlank, revealItem, setMode, toggleMode } from "@/state/docs"
+import { pickPicture, placeDate, placeDetail, placeSlot, removeAnno, revealBlank, revealItem, setMode, toggleMode } from "@/state/docs"
 import { changeShapeStyle, changeStyle, openSetDialog, selectSet } from "@/state/sets"
 import { activeSet, activeTab, getState, setState, useApp } from "@/state/store"
-import { applyTheme } from "@/state/theme"
 
 const NEW_SET = "__new"
 
@@ -163,6 +159,7 @@ function SignatureSection() {
   return (
     <Section title="Signatures" action={<IconAction label="Edit set" onClick={() => openSetDialog(set.id)}><PencilIcon /></IconAction>}>
       <SetPicker />
+      <div data-tour="signature">
       <SlotTiles
         signature={set.signature}
         initials={set.initials}
@@ -172,6 +169,7 @@ function SignatureSection() {
         onPress={(e, slot) => dragToPlace(e, () => ({ id: "sig:" + slot, type: "sig", slot }))}
         onEdit={(slot) => setState({ draw: { slot, into: "active" } })}
       />
+      </div>
     </Section>
   )
 }
@@ -358,6 +356,7 @@ function ShapeControls({ color, stroke, fill, line }: { color: string; stroke: n
 }
 
 function TextSection() {
+  const [picking, pick] = useBusy()
   const set = useApp(activeSet)
   const mode = useApp((s) => s.mode)
   const shapeStyle = useApp((s) => s.shapeStyle)
@@ -403,10 +402,10 @@ function TextSection() {
           <Toggle
             variant="outline"
             pressed={mode?.type === "image"}
-            onPressedChange={needDoc(() => (mode?.type === "image" ? toggleMode(mode) : void pickPicture()))}
+            onPressedChange={needDoc(() => (mode?.type === "image" ? toggleMode(mode) : void pick(pickPicture)))}
             className="h-8 min-w-0 flex-1 justify-center gap-1.5 bg-card px-2 data-[pressed]:bg-brand-soft"
           >
-            <ImageIcon />
+            {picking ? <Spinner /> : <ImageIcon />}
             Picture
           </Toggle>
         </Tip>
@@ -508,7 +507,7 @@ function DocumentSection() {
                     aria-label={"Remove " + name}
                     title="Remove"
                     onClick={() => removeAnno(a.id)}
-                    className="mr-1 grid size-5 shrink-0 place-items-center rounded opacity-0 outline-none transition-opacity group-hover/item:opacity-100 group-data-[active]/item:opacity-100 hover:bg-press focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mr-1 grid size-5 shrink-0 place-items-center rounded opacity-0 outline-none transition-[opacity,background-color] group-hover/item:opacity-100 group-data-[active]/item:opacity-100 hover:bg-destructive/10 hover:[&_svg]:text-destructive active:bg-destructive/15 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <XIcon className="size-3" />
                   </button>
@@ -542,30 +541,23 @@ function DocumentSection() {
   )
 }
 
-function ThemeSwitch() {
-  const theme = useApp((s) => s.theme)
-  const opts: [Theme, string, typeof SunIcon][] = [
-    ["system", "Match system", MonitorIcon],
-    ["light", "Light", SunIcon],
-    ["dark", "Dark", MoonIcon],
-  ]
+function SettingsButton() {
+  const ready = useApp((s) => s.updateVersion)
   return (
-    <div role="radiogroup" aria-label="Appearance" className="flex rounded-lg border bg-card p-0.5">
-      {opts.map(([v, label, Icon]) => (
-        <Tip key={v} label={label} side="top">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={theme === v}
-            aria-label={label}
-            onClick={() => applyTheme(v, true)}
-            className="grid h-6 w-7 place-items-center rounded-md outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-brand-soft"
-          >
-            <Icon className="size-3.5" />
-          </button>
-        </Tip>
-      ))}
-    </div>
+    <Tip label={ready ? `Version ${ready} is ready` : "Settings"} keys="⌘ ," side="top">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="relative -ml-1.5 gap-2"
+        aria-label={ready ? `Settings, version ${ready} is ready` : "Settings"}
+        data-tour="settings"
+        onClick={() => setState({ settingsOpen: true })}
+      >
+        <Settings2Icon />
+        Settings
+        {ready ? <span aria-hidden className="absolute top-1 left-5 size-1.5 rounded-full bg-brand ring-2 ring-background" /> : null}
+      </Button>
+    </Tip>
   )
 }
 
@@ -599,13 +591,8 @@ export function Sidebar() {
   return (
     <aside className="relative isolate flex w-[280px] shrink-0 flex-col">
       <NightSky />
-      <div data-drag className="flex h-10 shrink-0 items-center justify-end gap-0.5 pr-2.5 pl-[82px]">
-        <ToolsMenu />
-        <Tip label="Open" keys="⌘ O">
-          <Button variant="ghost" size="icon-sm" aria-label="Open" onClick={openDialog}>
-            <FolderOpenIcon />
-          </Button>
-        </Tip>
+      <div data-drag className="flex h-10 shrink-0 items-center pr-2.5 pl-[82px]">
+        <SearchButton />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-5">
         <SignatureSection />
@@ -617,15 +604,13 @@ export function Sidebar() {
       <footer className="flex shrink-0 flex-col gap-2 border-t px-3.5 py-2.5">
         <UpdateRow />
         <div className="flex items-center gap-0.5">
+          <SettingsButton />
           <Tip label="Keyboard shortcuts" keys="?" side="top">
-            <Button variant="ghost" size="sm" className="-ml-1.5 gap-2" onClick={() => setState({ keysOpen: true })}>
+            <Button variant="ghost" size="sm" className="gap-2" onClick={() => setState({ keysOpen: true })}>
               <KeyboardIcon />
               Shortcuts
             </Button>
           </Tip>
-          <VersionButton />
-          <div className="flex-1" />
-          <ThemeSwitch />
         </div>
       </footer>
     </aside>

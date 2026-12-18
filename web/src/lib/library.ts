@@ -13,6 +13,8 @@ export type LibEntry = {
   /** The file it was opened from (a PDF or a picture), to open it again from Recent. */
   source: string
   outName: string | null
+  /** Where the last signed PDF was exported to, if it was. */
+  exported: string
   kind: "file" | "new"
   /** The file it was opened from and every PDF exported from it, so opening any of them finds it. */
   hashes: string[]
@@ -49,6 +51,7 @@ export function cleanLibrary(v: unknown): LibEntry[] {
         path: str(e.path),
         source: str(e.source, str(e.path)),
         outName: typeof e.outName === "string" ? e.outName : null,
+        exported: str(e.exported),
         kind: e.kind === "new" ? "new" : "file",
         hashes: Array.isArray(e.hashes) ? e.hashes.filter((h: unknown) => typeof h === "string").slice(0, 12) : [],
         openedAt: num(e.openedAt),
