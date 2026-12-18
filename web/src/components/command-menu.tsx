@@ -1,41 +1,13 @@
 import { Autocomplete } from "@base-ui/react/autocomplete"
 import { Dialog } from "@base-ui/react/dialog"
-import {
-  CalendarIcon,
-  DownloadIcon,
-  FileTextIcon,
-  FolderIcon,
-  FolderOpenIcon,
-  InfoIcon,
-  KeyboardIcon,
-  PenLineIcon,
-  PlusIcon,
-  SaveIcon,
-  SearchIcon,
-  Settings2Icon,
-  SignatureIcon,
-  StampIcon,
-  TextCursorInputIcon,
-  TypeIcon,
-  UserIcon,
-} from "lucide-react"
+import { FileTextIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
 import { useMemo, useState } from "react"
-import { detailIcon } from "@/components/sidebar"
 import { Keys } from "@/components/tip"
 import { matches } from "@/lib/command-match"
-import { formatDate } from "@/lib/constants"
-import type { LibEntry } from "@/lib/library"
-import { isNative } from "@/lib/native"
-import { docName } from "@/lib/signature"
-import { STAMPS } from "@/lib/stamps"
-import { toolLabel, TOOLS } from "@/lib/tools"
 import { isCommandOpen, setCommandOpen, useCommandOpen } from "@/state/command"
-import { exportActive, openDialog, placeSlot, setMode, showFiles, smartFill, switchTab } from "@/state/docs"
+import { commandsFor, contextNow, GROUPS, runCommand, type Command } from "@/state/commands"
 import { useFilesView } from "@/state/files-view"
-import { openRecent, saveActive } from "@/state/library"
-import { openSetDialog, selectSet } from "@/state/sets"
-import { activeSet, setState, useApp } from "@/state/store"
-import { runTool } from "@/state/tools"
+import { useApp } from "@/state/store"
 
 type Cmd = {
   id: string
@@ -46,132 +18,51 @@ type Cmd = {
   icon: typeof FileTextIcon
   /** Other words that find it, besides its label, hint and group. */
   words?: string
-  run: () => unknown
+  command: Command
 }
 type Group = { value: string; items: Cmd[] }
 
-/** How many Recent documents the menu offers; typing narrows them. */
-const RECENT = 30
-
-const reopenable = (e: LibEntry) => e.savedAt > 0 || (isNative && !!e.source)
-
-/** Everything the menu offers right now, in groups. Only built while the menu is open. */
-function useGroups(open: boolean, searching: boolean): Group[] {
+/** Everything the menu offers right now, in groups, from the command list. Only built while the menu is open. */
+function useGroups(open: boolean, query: string): Group[] {
   const tabs = useApp((s) => s.tabs)
   const activeId = useApp((s) => s.activeTabId)
   const library = useApp((s) => s.library)
   const sets = useApp((s) => s.sets)
-  const set = useApp(activeSet)
+  const activeSetId = useApp((s) => s.activeSetId)
+  const selection = useApp((s) => s.selection)
+  const theme = useApp((s) => s.theme)
   const files = useFilesView()
+  const searching = query.trim() !== ""
 
   return useMemo(() => {
     if (!open) return []
-    const tab = tabs.find((t) => t.id === activeId)
-    const openDocs = new Set(tabs.map((t) => t.docId))
-
-    // The tab you're on only shows once you type, so an empty search starts on another document.
-    const documents: Cmd[] = [
-      ...tabs
-        .filter((t) => t.id !== activeId || searching)
-        .map((t) => ({
-          id: "tab:" + t.id,
-          label: docName(t),
-          hint: t.id === activeId ? "This tab" : "Open tab",
-          icon: FileTextIcon,
-          run: () => switchTab(t.id),
-        })),
-      ...library
-        .filter((e) => !openDocs.has(e.id) && reopenable(e))
-        .slice(0, RECENT)
-        .map((e) => ({ id: "recent:" + e.id, label: docName(e), hint: "Recent", icon: FileTextIcon, run: () => openRecent(e) })),
-      { id: "open", label: "Open file…", keys: "⌘ O", icon: FolderOpenIcon, words: "pdf document", run: openDialog },
-      ...(files ? [] : [{ id: "files", label: "Files", keys: "⇧ ⌘ O", icon: FolderIcon, words: "recent documents home", run: showFiles }]),
-    ]
-
-    // Placing works as from the sidebar: pick it here, then click where it goes on the page.
-    const place: Cmd[] =
-      tab?.view === "sign"
-        ? [
-            {
-              id: "signature",
-              label: "Signature",
-              keys: "S",
-              icon: SignatureIcon,
-              run: () => (set.signature ? setMode({ id: "sig:signature", type: "sig", slot: "signature" }) : placeSlot("signature")),
-            },
-            {
-              id: "initials",
-              label: "Initials",
-              keys: "I",
-              icon: PenLineIcon,
-              run: () => (set.initials ? setMode({ id: "sig:initials", type: "sig", slot: "initials" }) : placeSlot("initials")),
-            },
-            ...set.details
-              .filter((d) => d.key.trim() && d.value.trim())
-              .map((d, i) => ({
-                id: "detail:" + i,
-                label: d.value.trim(),
-                hint: d.key.trim(),
-                icon: detailIcon(d.key),
-                run: () => setMode({ id: `detail:${i}`, type: "text", text: d.value.trim(), label: d.key.trim().toLowerCase() }),
-              })),
-            {
-              id: "date",
-              label: formatDate(set.dateFormat),
-              hint: "Date",
-              keys: "D",
-              icon: CalendarIcon,
-              words: "today",
-              run: () => setMode({ id: "detail:date", type: "text", text: formatDate(set.dateFormat), label: "date" }),
-            },
-            { id: "text", label: "Text", keys: "T", icon: TypeIcon, words: "type write box", run: () => setMode({ id: "text", type: "text" }) },
-            ...STAMPS.map((st) => ({
-              id: "stamp:" + st.label,
-              label: st.label,
-              hint: "Stamp",
-              icon: StampIcon,
-              run: () => setMode({ id: "stamp:" + st.label, type: "stamp", label: st.label, dated: st.dated }),
-            })),
-          ]
-        : []
-
-    const doc: Cmd[] = tab
-      ? [
-          { id: "smartfill", label: "Smart Fill", keys: "⇧ ⌘ F", icon: TextCursorInputIcon, words: "autofill fill details", run: smartFill },
-          // Documents save themselves; this saves at once and answers "Saved".
-          { id: "save", label: "Save now", keys: "⌘ S", icon: SaveIcon, words: "keep", run: saveActive },
-          { id: "export", label: "Export PDF…", keys: "⌘ E", icon: DownloadIcon, words: "signed save download", run: exportActive },
-        ]
-      : []
-
-    const tools: Cmd[] = TOOLS.map((t) => ({ id: "tool:" + t.id, label: toolLabel(t), icon: t.icon, words: t.words, run: () => runTool(t.id) }))
-
-    const setCmds: Cmd[] = [
-      ...sets
-        .filter((s) => s.id !== set.id)
-        .map((s) => ({ id: "set:" + s.id, label: s.name, hint: "Use this set", icon: UserIcon, run: () => selectSet(s.id) })),
-      { id: "newset", label: "New signature set…", icon: PlusIcon, run: () => openSetDialog(null) },
-    ]
-
-    const app: Cmd[] = [
-      { id: "settings", label: "Settings", keys: "⌘ ,", icon: Settings2Icon, words: "preferences appearance theme dark light updates", run: () => setState({ settingsOpen: true }) },
-      { id: "shortcuts", label: "Keyboard shortcuts", keys: "?", icon: KeyboardIcon, words: "keys hotkeys", run: () => setState({ keysOpen: true }) },
-      { id: "about", label: "About Smart Sign", icon: InfoIcon, words: "version nib", run: () => setState({ aboutOpen: true }) },
-    ]
-
-    const groups: Group[] = [
-      { value: "Documents", items: documents },
-      { value: "Place on the page", items: place },
-      { value: "This document", items: doc },
-      { value: "Tools", items: tools },
-      { value: "Signature sets", items: setCmds },
-      { value: "Smart Sign", items: app },
-    ]
+    void [tabs, activeId, library, sets, activeSetId, selection, theme, files]
+    const c = contextNow("search", { query: searching ? query : "" })
+    const by = new Map<string, Cmd[]>()
+    for (const cmd of commandsFor(c)) {
+      if (!cmd.run || cmd.search === false || (cmd.search === "typing" && !searching)) continue
+      if (cmd.when && !cmd.when(c)) continue
+      const group = cmd.group === "Selected item" && c.ids.length > 1 ? "Selected items" : cmd.group
+      const list = by.get(group) || []
+      list.push({
+        id: cmd.id,
+        label: cmd.searchLabel?.(c) ?? cmd.label,
+        hint: typeof cmd.hint === "function" ? cmd.hint(c) : cmd.hint,
+        keys: cmd.keys,
+        icon: cmd.icon || FileTextIcon,
+        words: cmd.words,
+        command: cmd,
+      })
+      by.set(group, list)
+    }
+    const order = GROUPS.flatMap((g) => (g === "Selected item" ? ["Selected item", "Selected items"] : [g]))
     // Each item can be found by its group's name too, so "stamp" or "tools" lists the lot.
-    return groups
-      .filter((g) => g.items.length)
-      .map((g) => ({ ...g, items: g.items.map((c) => ({ ...c, words: `${c.words ?? ""} ${g.value}` })) }))
-  }, [open, searching, tabs, activeId, library, sets, set, files])
+    return order
+      .filter((g) => by.get(g)?.length)
+      .map((g) => ({ value: g, items: by.get(g)!.map((x) => ({ ...x, words: `${x.words ?? ""} ${g}` })) }))
+    // The query only matters as far as whether something is typed: the list filters itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, searching, tabs, activeId, library, sets, activeSetId, selection, theme, files])
 }
 
 const findText = (c: Cmd) => `${c.label} ${c.hint ?? ""} ${c.words ?? ""}`
@@ -186,7 +77,7 @@ export function CommandMenu() {
     setWasOpen(open)
     if (open) setQuery("")
   }
-  const live = useGroups(open, query.trim() !== "")
+  const live = useGroups(open, query)
   // While it fades out, the menu keeps showing what it showed: the command it ran may already have
   // switched the tab or opened Files, and an emptied list would collapse the popup mid-fade.
   const [held, setHeld] = useState<Group[]>([])
@@ -196,7 +87,7 @@ export function CommandMenu() {
   const run = (c: Cmd) => {
     setCommandOpen(false)
     // After the menu has let go of focus, so dialogs and file pickers the command opens start clean.
-    requestAnimationFrame(() => void c.run())
+    requestAnimationFrame(() => void runCommand(c.command, contextNow("search", { query })))
   }
 
   return (
@@ -231,7 +122,7 @@ export function CommandMenu() {
               keepHighlight
             >
               <label className="flex h-11 shrink-0 cursor-text items-center gap-2 border-b px-3">
-                <SearchIcon className="size-4 shrink-0" />
+                <MagnifyingGlassIcon className="size-4 shrink-0" />
                 <Autocomplete.Input
                   aria-label="Search documents, tools and details"
                   placeholder="Search documents, tools and details"

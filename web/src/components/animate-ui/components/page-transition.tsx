@@ -276,6 +276,9 @@ const EFFECTS: Record<
   }),
 };
 
+/** Effects that use the pointer or the page's visible frame. */
+const GEOMETRY = new Set<Effect>(['zoom', 'iris', 'bands', 'stack', 'chop']);
+
 function pickEffect(previous?: Effect): Effect {
   const choices = (Object.keys(EFFECTS) as Effect[]).filter(
     (name) => name !== previous,
@@ -359,6 +362,17 @@ function clipRadius(element: HTMLElement) {
   ].join(' ');
 }
 
+function writeStyle(
+  element: HTMLElement | null,
+  style: HTMLStyleElement | null,
+  className: string,
+) {
+  if (!element || !style) return;
+  style.textContent =
+    `::view-transition-image-pair(*.${className}){border-radius:${clipRadius(element)}}` +
+    `::view-transition-old(*.${className}),::view-transition-new(*.${className}){background-color:${backgroundOf(element)}}`;
+}
+
 type PageTransitionProps = React.ComponentProps<'div'> & {
   effect?: PageTransitionEffect;
   pageKey: React.Key;
@@ -389,16 +403,21 @@ function PageTransition({
       effect === 'random' ? pickEffect(effectRef.current) : effect;
   }, [effect, key]);
 
-  const refreshStyle = () => {
-    if (!localRef.current || !styleRef.current) return;
-    styleRef.current.textContent =
-      `::view-transition-image-pair(*.${className}){border-radius:${clipRadius(localRef.current)}}` +
-      `::view-transition-old(*.${className}),::view-transition-new(*.${className}){background-color:${backgroundOf(localRef.current)}}`;
-  };
+  const refreshStyle = () =>
+    writeStyle(localRef.current, styleRef.current, className);
 
-  React.useLayoutEffect(refreshStyle);
+  // The clip and background only matter while a transition runs: write them when a page
+  // mounts and again as each transition starts, not on every commit.
+  React.useLayoutEffect(
+    () => writeStyle(localRef.current, styleRef.current, className),
+    [key, className],
+  );
 
+  // Only effects drawn from the pointer or the visible part of the page need the page's frame
+  // at the moment of input; the others never measure.
+  const measures = effect === 'random' || GEOMETRY.has(effect);
   React.useEffect(() => {
+    if (!measures) return;
     const onInput = (event: Event) => {
       if (!localRef.current) return;
       pointRef.current =
@@ -413,7 +432,7 @@ function PageTransition({
       document.removeEventListener('pointerdown', onInput, true);
       document.removeEventListener('keydown', onInput, true);
     };
-  }, []);
+  }, [measures]);
 
   const animation = (types: string[]) => {
     markRoot();

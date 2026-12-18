@@ -1,4 +1,4 @@
-import { PencilIcon, PlusIcon, XIcon } from "lucide-react"
+import { PencilSimpleIcon, PlusIcon, XIcon } from "@phosphor-icons/react"
 import { Tip } from "@/components/tip"
 import type { Img, Slot } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -76,9 +76,9 @@ export function SlotTiles({ signature, initials, into, activeSlot, onPick, onPre
                       type="button"
                       aria-label={`Change ${LABEL[slot].toLowerCase()}`}
                       onClick={() => onEdit(slot)}
-                      className="grid size-6 place-items-center rounded-md bg-card/90 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                      className="grid size-6 place-items-center rounded-md bg-card/90 outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <PencilIcon className="size-3.5" />
+                      <PencilSimpleIcon className="size-3.5" />
                     </button>
                   </Tip>
                 ) : null}

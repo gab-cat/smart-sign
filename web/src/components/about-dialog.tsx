@@ -1,5 +1,6 @@
-import { BugIcon, GitBranchIcon, GlobeIcon, ScrollTextIcon } from "lucide-react"
-import { Marble, Silk, Stardust } from "@/components/cosmos"
+import { BugIcon, GitBranchIcon, GlobeIcon, ScrollIcon } from "@phosphor-icons/react"
+import { Marble, SignatureStroke, Silk, Stardust } from "@/components/cosmos"
+import { NibMark } from "@/components/nib"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -18,12 +19,13 @@ export function AboutDialog() {
   const version = useApp((s) => s.appInfo?.version)
   return (
     <Dialog open={open} onOpenChange={(o) => setState({ aboutOpen: o })}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[460px] [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:text-white [&>[data-slot=dialog-close]]:hover:bg-white/15">
+      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[460px] [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:text-white [&>[data-slot=dialog-close]_svg]:text-white [&>[data-slot=dialog-close]]:hover:bg-white/15">
         <Banner />
         <div className="flex flex-col gap-5 px-5 pt-4 pb-5">
           <div className="flex enter flex-col gap-1" style={stagger(0)}>
             <div className="flex items-baseline gap-2">
-              <DialogTitle className="font-serif text-[26px] leading-none font-medium tracking-[-0.015em]">
+              <DialogTitle className="flex items-baseline gap-2 font-serif text-[26px] leading-none font-medium tracking-[-0.015em]">
+                <NibMark className="h-[21px] translate-y-[2px] text-brand" />
                 Smart Sign
               </DialogTitle>
               <span className="text-[13px] text-muted-foreground tabular-nums">
@@ -74,7 +76,7 @@ export function AboutDialog() {
               className="justify-start"
               onClick={() => openLink(LINKS.releases)}
             >
-              <ScrollTextIcon />
+              <ScrollIcon />
               What’s new
             </Button>
             <Button
@@ -89,7 +91,7 @@ export function AboutDialog() {
 
           <p className="enter text-[13px] leading-relaxed" style={stagger(3)}>
             Thanks to pdf.js and pdf-lib for reading and writing PDFs, React,
-            Base UI and Lucide for the interface, and Inter and Apple’s New York
+            Base UI and Phosphor for the interface, and Inter and Apple’s New York
             for the text.
           </p>
         </div>
@@ -110,7 +112,7 @@ function SignedName() {
   )
 }
 
-/** A strip of night sky: the star stream, two planets and a signature line drawn across. */
+/** A strip of the brand sky: the star stream, two planets and the signature stroke drawn across. */
 function Banner() {
   return (
     <div aria-hidden className="relative aspect-[3/1] w-full overflow-hidden">
@@ -122,20 +124,13 @@ function Banner() {
       />
       <Marble
         kind="pearl"
-        className="planet-art absolute top-[16%] right-[16%] size-[24px]"
+        className="planet-art absolute right-[9%] bottom-[12%] size-[24px]"
       />
-      <svg className="absolute inset-0 size-full" viewBox="0 0 460 153">
-        <path
-          className="about-swash"
-          d="M150 92C196 60 232 112 282 84C322 62 304 34 274 50C242 68 300 118 352 96C392 78 414 66 448 72"
-          pathLength={1}
-          fill="none"
-          stroke="#f4efe6"
-          strokeOpacity="0.85"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-      </svg>
+      <SignatureStroke
+        className="absolute top-[28%] left-[31%] aspect-[620/160] w-[62%]"
+        delay={250}
+        duration={1400}
+      />
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, FileTextIcon, PlusIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, FileTextIcon, PlusIcon, XIcon } from "@phosphor-icons/react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/tip"
 import { b64ToBytes, callNative, isNative, reveal, saveFile, saveFiles, bytesToB64, type NativeFile } from "@/lib/native"
-import { asPdfBytes, combinePdfs, extractPages, imageToPdf, isImageName, openPdf, pageImage, parseRanges, repackPdf } from "@/lib/pdf"
+import { asPdfBytes, combinePdfs, imageToPdf, isImageName, openPdf, pageImage, parseRanges, repackPdf, splitPdf } from "@/lib/pdf"
+import { CONVERT } from "@/lib/tools"
 import { baseName, docName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { useBusy } from "@/lib/use-busy"
@@ -62,7 +63,8 @@ function CombineTool() {
         const conv = await asPdfBytes(f.bytes, f.name)
         const { doc } = await openPdf(conv.bytes)
         next.push({ id: partId++, name: f.name, pages: doc.numPages, bytes: conv.bytes })
-        doc.destroy()
+        // The next file opens on the same worker, which must be done with this one first.
+        await doc.destroy()
       } catch {
         toast.error(`Could not read ${f.name}.`)
       }
@@ -88,7 +90,7 @@ function CombineTool() {
       const bytes = await combinePdfs(list)
       close()
       await openMade([{ bytes, name: `${baseName(parts[0].name)} combined.pdf` }])
-      toast(`Combined ${parts.length} files. Save it when it looks right.`)
+      toast(`Combined ${parts.length} files. Review, then export.`)
     } catch (err) {
       console.error(err)
       toast.error("Could not combine these files.")
@@ -157,7 +159,7 @@ function ConvertTool() {
     try {
       let made: { bytes: Uint8Array; name: string }[] = []
       if (isNative) {
-        const r = await callNative<{ files: NativeFile[]; failed: string[] } | null>("convert")
+        const r = await callNative<{ files: NativeFile[]; failed: string[] } | null>("convert", { types: CONVERT.extensions })
         if (!r) return
         made = r.files.map((f) => ({ bytes: b64ToBytes(f.data), name: f.name }))
         for (const name of r.failed || []) toast.error(`Could not convert ${name}.`)
@@ -174,7 +176,7 @@ function ConvertTool() {
       }
       close()
       await openMade(made)
-      toast(made.length === 1 ? "Converted. Save it when it looks right." : `Converted ${made.length} files.`)
+      toast(made.length === 1 ? "Converted. Review, then export." : `Converted ${made.length} files. Review, then export.`)
     } catch (err) {
       console.error(err)
       toast.error("Could not convert these files.")
@@ -188,9 +190,7 @@ function ConvertTool() {
       <DialogHeader>
         <DialogTitle>Convert to PDF</DialogTitle>
         <DialogDescription className="text-foreground">
-          {isNative
-            ? "Works with images (PNG, JPEG, HEIC, TIFF), Word, RTF, OpenDocument and text files."
-            : "Works with PNG and JPEG images here. The Mac app also converts Word, RTF, text and HEIC."}
+          {CONVERT.detail}
         </DialogDescription>
       </DialogHeader>
       <RadioGroup value={mode} onValueChange={(v) => setMode(String(v))} className="gap-1.5">
@@ -337,15 +337,20 @@ function SplitTool({ tab }: { tab: Tab }) {
     if (typeof groups === "string") return
     setBusy(true)
     try {
-      const bytes = await finalBytes(tab)
       const base = outBase(tab)
       const pad = String(count).length
-      const files = []
-      for (const g of groups) {
-        const label = g.length === 1 ? `page ${String(g[0] + 1).padStart(pad, "0")}` : `pages ${rangeLabel(g)}`
-        files.push({ name: `${base} ${label}.pdf`, bytes: await extractPages(bytes, g) })
-      }
-      const r = await saveFiles(files, tab.dir)
+      // The folder is asked for first; the files are made only once there is somewhere to put them.
+      const r = await saveFiles(
+        async () => {
+          const made = await splitPdf(await finalBytes(tab), groups)
+          return groups.map((g, k) => {
+            const label = g.length === 1 ? `page ${String(g[0] + 1).padStart(pad, "0")}` : `pages ${rangeLabel(g)}`
+            return { name: `${base} ${label}.pdf`, bytes: made[k] }
+          })
+        },
+        tab.dir,
+        groups.length
+      )
       if (!r) return
       close()
       toast(`Saved ${r.count} ${r.count === 1 ? "file" : "files"}.`, r.dir ? { action: { label: "Show in Finder", onClick: () => reveal(r.dir) } } : undefined)
@@ -416,21 +421,29 @@ function ImagesTool({ tab }: { tab: Tab }) {
 
   const run = async () => {
     const indices = which === "selected" && pageSel.length ? [...pageSel].sort((a, b) => a - b) : tab.pages.map((_, i) => i)
-    setProgress("Preparing")
+    setProgress("Saving")
     let done = () => {}
     try {
-      const final = await finalPages(tab)
-      done = final.done
       const base = outBase(tab)
       const pad = String(tab.pages.length).length
-      const files = []
-      for (let k = 0; k < indices.length; k++) {
-        setProgress(`Page ${k + 1} of ${indices.length}`)
-        const i = indices[k]
-        files.push({ name: `${base} page ${String(i + 1).padStart(pad, "0")}.${format === "png" ? "png" : "jpg"}`, bytes: await pageImage(final.pages[i], +dpi, format) })
-      }
-      setProgress("Saving")
-      const r = await saveFiles(files, tab.dir)
+      // The folder is asked for first; pages are drawn only once there is somewhere to put them.
+      const r = await saveFiles(
+        async () => {
+          setProgress("Preparing")
+          const final = await finalPages(tab)
+          done = final.done
+          const files = []
+          for (let k = 0; k < indices.length; k++) {
+            setProgress(`Page ${k + 1} of ${indices.length}`)
+            const i = indices[k]
+            files.push({ name: `${base} page ${String(i + 1).padStart(pad, "0")}.${format === "png" ? "png" : "jpg"}`, bytes: await pageImage(final.pages[i], +dpi, format) })
+          }
+          setProgress("Saving")
+          return files
+        },
+        tab.dir,
+        indices.length
+      )
       if (!r) return
       close()
       toast(`Saved ${r.count} ${r.count === 1 ? "image" : "images"}.`, r.dir ? { action: { label: "Show in Finder", onClick: () => reveal(r.dir) } } : undefined)

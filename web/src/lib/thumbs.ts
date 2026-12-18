@@ -4,7 +4,7 @@ import { useEffect, useState, type RefObject } from "react"
 import { readDoc, type LibEntry } from "./library"
 import { b64ToBytes, callNative, isNative, type NativeFile } from "./native"
 import { isImageName } from "./pdf"
-import { pdfWorkerReady } from "./pdf-worker"
+import { pdfWorker } from "./pdf-worker"
 import type { Anno } from "./types"
 
 export type Thumb =
@@ -72,7 +72,8 @@ async function draw(e: LibEntry): Promise<Thumb> {
     if (saved) return drawPdf(saved.pdf, saved.state.annos.filter((a) => a.page === 0))
   }
   if (!isNative || !e.source) return { kind: "missing" }
-  const f = await callNative<NativeFile | null>("readFile", { path: e.source })
+  // Only a look: drawing a picture isn't opening the file, so it stays off the Mac's recent list.
+  const f = await callNative<NativeFile | null>("readFile", { path: e.source, preview: true })
   if (!f) return { kind: "missing" }
   const bytes = b64ToBytes(f.data)
   if (!isImageName(e.source)) return drawPdf(bytes, [])
@@ -84,8 +85,8 @@ async function draw(e: LibEntry): Promise<Thumb> {
 }
 
 async function drawPdf(bytes: Uint8Array, annos: Anno[]): Promise<Thumb> {
-  await pdfWorkerReady()
-  const doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise
+  const worker = await pdfWorker()
+  const doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false, worker }).promise
   try {
     const page = await doc.getPage(1)
     const vp1 = page.getViewport({ scale: 1 })
@@ -101,7 +102,8 @@ async function drawPdf(bytes: Uint8Array, annos: Anno[]): Promise<Thumb> {
     if (!blob) return { kind: "failed" }
     return { kind: "page", url: URL.createObjectURL(blob), w: vp1.width, h: vp1.height, annos }
   } finally {
-    doc.destroy()
+    // Done before the next picture starts, so only two are ever open.
+    await doc.destroy()
   }
 }
 

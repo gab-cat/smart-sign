@@ -9,7 +9,10 @@ export type TextStyle = {
   color: string
 }
 
-export type Img = { src: string; w: number; h: number }
+/** A picture. `raw` is an imported picture as it came in, so a change of ink can go back to it. */
+export type Img = { src: string; w: number; h: number; raw?: string }
+/** Signature ink. "imported" keeps an imported picture's own colours. */
+export type Ink = "navy" | "black" | "blue" | "imported"
 export type Slot = "signature" | "initials"
 export type Detail = { key: string; value: string }
 export type DateFormat = "long" | "dayMonth" | "us" | "eu" | "iso"
@@ -23,6 +26,8 @@ export type SigSet = {
   details: Detail[]
   dateFormat: DateFormat
   style: TextStyle
+  /** The ink of its signature and initials. Unset in sets saved before inks: navy, imports as they came. */
+  ink?: Ink
 }
 
 export type Theme = "system" | "light" | "dark"
@@ -30,7 +35,16 @@ export type Theme = "system" | "light" | "dark"
 type AnnoBase = { id: number; page: number; x: number; y: number }
 export type SigAnno = AnnoBase & { type: "sig"; slot: Slot; src: string; w: number; h: number }
 export type MarkAnno = AnnoBase & { type: "mark"; kind: "check" | "cross"; w: number; h: number; color: string }
-export type TextAnno = AnnoBase & TextStyle & { type: "text"; text: string; fresh?: boolean }
+export type TextAnno = AnnoBase &
+  TextStyle & {
+    type: "text"
+    text: string
+    fresh?: boolean
+    /** Width in points to wrap the text at, for a multi-line form field. Unset: lines break only where typed. */
+    wrap?: number
+    /** Width in points of one letter box, for text on a row of character boxes: one character per box. */
+    cell?: number
+  }
 /** A picture added from a file or the clipboard. */
 export type ImageAnno = AnnoBase & { type: "image"; src: string; w: number; h: number }
 export type ShapeKind = "rect" | "ellipse" | "line" | "arrow"
@@ -44,7 +58,8 @@ export type Anno = SigAnno | MarkAnno | TextAnno | ImageAnno | ShapeAnno | Stamp
 export type NewAnno = Anno extends infer A ? (A extends Anno ? Omit<A, "id"> : never) : never
 
 export type Mode =
-  | { id: string; type: "sig"; slot: Slot }
+  /** `img`: a signature that belongs to no set (someone else signs), placed as it is. */
+  | { id: string; type: "sig"; slot: Slot; img?: Img }
   | { id: string; type: "mark"; kind: "check" | "cross" }
   | { id: string; type: "text"; text?: string; label?: string }
   | { id: string; type: "image"; src: string; w: number; h: number }
@@ -59,7 +74,7 @@ export type Any = any
 export type PageInfo = { page: Any; vp1: Any; w: number; h: number }
 
 /** An undo step. `same` when its bytes look the same on screen as the ones it replaces, apart from items. */
-export type Snap = { annos: Anno[]; bytes?: Uint8Array; same?: boolean }
+export type Snap = { annos: Anno[]; bytes?: Uint8Array; same?: boolean; cleared?: string[]; notBlanks?: string[] }
 
 export type Tab = {
   id: string
@@ -88,4 +103,10 @@ export type Tab = {
   version: number
   /** The tour's practice form: its changes are never kept in Files. */
   practice?: boolean
+  /** Form fields (by full name) whose own value the person replaced or removed. See lib/fields. */
+  cleared?: string[]
+  /** It came in protected with a password; the working copy has none. */
+  unlocked?: boolean
+  /** Blanks (by `Blank.id`) the person said are not blanks: Still blank and the blank count skip them. */
+  notBlanks?: string[]
 }

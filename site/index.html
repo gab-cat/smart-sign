@@ -21,18 +21,25 @@
 	<meta name="twitter:description" content="Press Smart Fill and your name, details, date and signature land on the right lines." />
 	<meta name="twitter:image" content="https://gab-cat.github.io/smart-sign/assets/og.jpg" />
 
-	<link rel="icon" type="image/png" href="assets/favicon-64.png" />
+	<link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+	<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
 	<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-	<link rel="preload" href="assets/fonts/clash-display-600.woff2" as="font" type="font/woff2" crossorigin />
-	<link rel="preload" href="assets/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin />
+	<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
 
 	<script>
-		// Apply the saved appearance before first paint so the page never flashes.
-		try {
-			var t = localStorage.getItem("ss-theme");
+		// Apply the saved appearance before first paint so the page never flashes. Dark mode is the .dark
+		// class, as in the app, so both read the same tokens (assets/brand/tokens.css).
+		(function () {
+			var t = null;
+			try {
+				t = localStorage.getItem("ss-theme");
+			} catch (e) {}
 			if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-		} catch (e) {}
+			var dark = t === "dark" || (t !== "light" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+			if (dark) document.documentElement.className += " dark";
+		})();
 	</script>
+	<link rel="stylesheet" href="assets/brand/tokens.css" />
 	<link rel="stylesheet" href="styles.css" />
 
 	<script type="application/ld+json">
@@ -78,15 +85,21 @@
 	</header>
 
 	<main id="top">
-		<!-- Hero: a form on a field of blank lines. Smart Fill fills it; the signature line takes a drawing. -->
+		<!-- Hero: the brand sky, as on the app's welcome, over a small copy of the app with a form to fill. -->
 		<section class="hero" id="hero">
-			<canvas class="hero-field" id="hero-field" aria-hidden="true"></canvas>
-			<div class="hero-scrim" aria-hidden="true"></div>
+			<div class="hero-sky sky" aria-hidden="true">
+				<div class="sky-stars" data-stars="1440 620"></div>
+				<canvas class="sky-stream" id="hero-stream"></canvas>
+				<span class="planet planet-blue"><img src="assets/brand/planets/blue.webp" alt="" /></span>
+				<span class="planet planet-ember"><img src="assets/brand/planets/ember.webp" alt="" /></span>
+				<span class="planet planet-pearl"><img src="assets/brand/planets/pearl.webp" alt="" /></span>
+			</div>
 			<div class="wrap hero-inner">
 				<div class="hero-copy">
-					<h1 class="swap">PDF forms, <span class="accent">filled in and signed.</span></h1>
+					<h1 class="swap">Sign PDFs without the printer</h1>
+					<div class="hero-sig" id="hero-sig" aria-hidden="true"></div>
 					<p class="hero-sub swap" style="--d: 120ms">
-						Press Smart Fill and your name, details, date and signature land on the right lines. Everything stays on your Mac.
+						Smart Fill puts your name, details, date and signature on the right lines. Your files stay on your Mac.
 					</p>
 					<div class="hero-ctas swap" style="--d: 240ms">
 						<a class="btn btn-primary press" href="https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg" data-download>
@@ -157,7 +170,7 @@
 			<div class="wrap">
 				<div class="demo-head">
 					<div>
-						<h2 class="h2 reveal">The real app, running in your browser.</h2>
+						<h2 class="h2 reveal">Try the app in your browser</h2>
 						<p class="lede reveal" style="--i: 1">This is Smart Sign's own interface, the same page the Mac app shows. Open a sample, press Smart Fill, move things around, then export the signed copy.</p>
 					</div>
 					<div class="samples reveal" style="--i: 2" id="samples" aria-label="Sample PDFs">
@@ -188,31 +201,31 @@
 		<!-- How Smart Fill works. -->
 		<section class="section" id="how">
 			<div class="wrap">
-				<h2 class="h2 reveal">How Smart Fill finds your blanks.</h2>
+				<h2 class="h2 reveal">How Smart Fill finds your blanks</h2>
 				<p class="lede reveal" style="--i: 1">It reads the page the way you would: labels, lines and captions. Nothing is sent anywhere to do it.</p>
 
 				<div class="pipe reveal" style="--i: 2" id="pipe">
 					<div class="pipe-track" aria-hidden="true"><span class="pipe-fill" id="pipe-fill"></span><span class="pipe-nib" id="pipe-nib"></span></div>
 					<ol class="pipe-steps">
 						<li class="pipe-step" data-step="0">
-							<span class="ps-num mono">1</span>
+							<span class="ps-num">1</span>
 							<h3>It reads each line</h3>
 							<p>The words on every page and where they sit, so it knows a label from the line next to it.</p>
 						</li>
 						<li class="pipe-step" data-step="1">
-							<span class="ps-num mono">2</span>
+							<span class="ps-num">2</span>
 							<h3>It picks the ones for you</h3>
 							<p>Apple Intelligence on your Mac spots labels that ask for your details, like <code>Emp. No.</code>, and skips ones about someone else, like <code>Witness name</code>.</p>
 						</li>
 						<li class="pipe-step" data-step="2">
-							<span class="ps-num mono">3</span>
+							<span class="ps-num">3</span>
 							<h3>It writes on the line</h3>
 							<p>Each value goes on its line in your text style. Under “Signature over printed name” you get your name with your signature over it.</p>
 						</li>
 						<li class="pipe-step" data-step="3">
-							<span class="ps-num mono">4</span>
+							<span class="ps-num">4</span>
 							<h3>You check and export</h3>
-							<p>Drag anything that's off, then export. Export opens in the original's folder and names the copy <code>name-signed.pdf</code>. Save keeps your items editable for next time.</p>
+							<p>Drag anything that's off, then export. Export names the copy <code>name-signed.pdf</code>. Your edits save as you go, so the document stays editable under Files.</p>
 						</li>
 					</ol>
 				</div>
@@ -222,8 +235,8 @@
 		<!-- Features, as small live tiles. -->
 		<section class="section" id="features">
 			<div class="wrap">
-				<h2 class="h2 reveal">Everything a stack of forms needs.</h2>
-				<p class="lede reveal" style="--i: 1">Set yourself up once. After that, most forms take a press of Smart Fill and a look before you save.</p>
+				<h2 class="h2 reveal">What else it does</h2>
+				<p class="lede reveal" style="--i: 1">Set up your details once. After that, most forms need Smart Fill and a quick check.</p>
 
 				<div class="bento">
 					<article class="tile wide reveal">
@@ -274,13 +287,40 @@
 						<p>Press <span class="key">?</span> for the full list. Every button's tooltip shows its key too.</p>
 					</article>
 				</div>
+
+				<div class="facts">
+					<div class="fact reveal">
+						<h3>Forms you can fill</h3>
+						<p>Click a field to type in it, tick a box or pick an option. The fields you fill become part of the page when you export.</p>
+					</div>
+					<div class="fact reveal" style="--i: 1">
+						<h3>Tab through the blanks</h3>
+						<p>Tab goes to the next blank. Type to fill it, or press <span class="key">S</span> to sign it. The toolbar shows how many are left.</p>
+					</div>
+					<div class="fact reveal" style="--i: 2">
+						<h3>Locked PDFs open</h3>
+						<p>Enter the password once. You can also export with a password when the copy you send needs one.</p>
+					</div>
+					<div class="fact reveal">
+						<h3>Right-click to place</h3>
+						<p>Right-click the page to put your signature, the date or text right there. Shift-click items to move, copy or delete them together.</p>
+					</div>
+					<div class="fact reveal" style="--i: 1">
+						<h3>Share, print and scan</h3>
+						<p>In the Mac app, share or print the signed PDF, drag it into Mail, and scan a page with your iPhone into a new tab.</p>
+					</div>
+					<div class="fact reveal" style="--i: 2">
+						<h3>Someone else can sign</h3>
+						<p>Their signature goes on that one document and your set stays as it is. Signatures come in navy, black or blue, and you can make your own stamps.</p>
+					</div>
+				</div>
 			</div>
 		</section>
 
 		<!-- Privacy. -->
 		<section class="section" id="privacy">
 			<div class="wrap">
-				<h2 class="h2 reveal">Your PDFs stay on your Mac.</h2>
+				<h2 class="h2 reveal">Your PDFs stay on your Mac</h2>
 				<p class="lede reveal" style="--i: 1">There's no account and no server. The one request Smart Sign makes is its update check:</p>
 
 				<div class="cmd reveal" style="--i: 2">
@@ -307,23 +347,23 @@
 		<!-- Install. -->
 		<section class="section" id="install">
 			<div class="wrap">
-				<h2 class="h2 reveal">Installed in a minute.</h2>
-				<p class="lede reveal" style="--i: 1">One command, or the disk image. Updates arrive on their own after that.</p>
+				<h2 class="h2 reveal">Install Smart Sign</h2>
+				<p class="lede reveal" style="--i: 1">Use the command or the disk image. Smart Sign updates itself after that.</p>
 
 				<ol class="steps">
 					<li class="step reveal">
-						<span class="step-num mono">1</span>
+						<span class="step-num">1</span>
 						<h3>Run one command</h3>
 						<div class="snippet"><code>curl -fsSL https://github.com/gab-cat/smart-sign/releases/latest/download/install.sh | sh</code><button class="snip-copy press" type="button" data-copy="curl -fsSL https://github.com/gab-cat/smart-sign/releases/latest/download/install.sh | sh" aria-label="Copy the install command"><span data-icon="copy"></span></button></div>
 						<p>It puts Smart Sign in Applications and opens it, with no Open Anyway step.</p>
 					</li>
 					<li class="step reveal" style="--i: 1">
-						<span class="step-num mono">2</span>
+						<span class="step-num">2</span>
 						<h3>Or get the disk image</h3>
 						<p>Download <a class="inline" href="https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg" data-download>SmartSign.dmg</a><span data-size></span> and drag Smart Sign into Applications. It runs on Apple silicon and Intel Macs with macOS 12.3 or later and Safari 16.4 or later.</p>
 					</li>
 					<li class="step reveal" style="--i: 2">
-						<span class="step-num mono">3</span>
+						<span class="step-num">3</span>
 						<h3>Open it once</h3>
 						<p>Smart Sign isn't notarized by Apple, so macOS blocks a copy from the disk image the first time. Open System Settings, go to Privacy &amp; Security and click Open Anyway.</p>
 					</li>
@@ -335,7 +375,7 @@
 		<section class="section" id="faq">
 			<div class="wrap faq-grid">
 				<div class="faq-head">
-					<h2 class="h2 reveal">Questions, answered.</h2>
+					<h2 class="h2 reveal">Questions</h2>
 					<p class="lede reveal" style="--i: 1">Something else? <a class="inline accent-link" href="https://github.com/gab-cat/smart-sign/issues">Open an issue on GitHub.</a></p>
 				</div>
 				<div class="faq-list">
@@ -373,10 +413,11 @@
 
 		<!-- Final call. -->
 		<section class="section final" id="get">
+			<div class="final-sky sky" aria-hidden="true"><div class="sky-stars" data-stars="1200 420" data-count="70" data-seed="7"></div></div>
 			<div class="wrap">
 				<img class="final-icon reveal" src="assets/icon-256.png" width="96" height="96" alt="Smart Sign app icon" />
-				<h2 class="h2 reveal" style="--i: 1">Stop printing forms to sign them.</h2>
-				<p class="lede reveal" style="--i: 1">Free for Macs with macOS 12.3 or later and Safari 16.4 or later. It updates itself.</p>
+				<h2 class="h2 reveal" style="--i: 1">Get Smart Sign for your Mac</h2>
+				<p class="lede reveal" style="--i: 1">Free. It needs macOS 12.3 and Safari 16.4 or later, and updates itself.</p>
 				<div class="hero-ctas reveal" style="--i: 2">
 					<a class="btn btn-primary press" href="https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg" data-download>
 						<span data-icon="apple" class="apple"></span>
@@ -400,7 +441,7 @@
 		<div class="wrap">
 			<div class="foot-top">
 				<div class="foot-sign">
-					<a class="brand" href="#top"><img src="assets/icon-256.png" width="34" height="34" alt="" />Smart Sign</a>
+					<a class="brand" href="#top"><img src="assets/icon-256.png" width="34" height="34" alt="" /><span class="brand-name">Smart Sign</span></a>
 					<p class="foot-line">A Mac app for filling in and signing PDFs.</p>
 				</div>
 				<div class="foot-cols">
@@ -421,7 +462,6 @@
 					</div>
 				</div>
 			</div>
-			<div class="line-word" id="line-word" role="img" aria-label="Smart Sign"><canvas></canvas></div>
 			<div class="foot-bottom">
 				<span>Made by <a href="https://github.com/gab-cat">gab-cat</a> with Swift, WebKit and React.</span>
 				<div class="foot-right">

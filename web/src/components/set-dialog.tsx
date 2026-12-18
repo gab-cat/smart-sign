@@ -1,4 +1,4 @@
-import { PlusIcon, Trash2Icon, XIcon } from "lucide-react"
+import { PlusIcon, TrashIcon, XIcon } from "@phosphor-icons/react"
 import { useEffect, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -157,7 +157,7 @@ export function SetDialog() {
             {!isNew && canDelete ? (
               <Tip label="Delete this set" side="top">
                 <Button type="button" variant="destructive-ghost" size="icon-sm" aria-label="Delete this set" className="mr-auto" onClick={() => deleteSet(draft.id)}>
-                  <Trash2Icon />
+                  <TrashIcon />
                 </Button>
               </Tip>
             ) : null}
@@ -165,7 +165,7 @@ export function SetDialog() {
               Cancel
             </Button>
             <Button type="submit" disabled={!nameOk}>
-              {isNew ? "Add set" : "Save"}
+              {isNew ? "Add set" : "Done"}
             </Button>
           </DialogFooter>
         </form>

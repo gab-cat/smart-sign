@@ -1,10 +1,12 @@
-import { CopyIcon, DownloadIcon, MinusIcon, MoveIcon, PlusIcon, Redo2Icon, Undo2Icon } from "lucide-react"
+import { CopyIcon, DownloadSimpleIcon, MinusIcon, ArrowsOutCardinalIcon, PlusIcon, ArrowUUpRightIcon, ArrowUUpLeftIcon } from "@phosphor-icons/react"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { AnnoView, MarkSvg, StampSvg, textCss } from "@/components/anno-view"
+import { FieldSpots, useFieldValues } from "@/components/field-layer"
+import { openPageMenu, PageMenu } from "@/components/page-menu"
 import { stampLayout } from "@/lib/stamps"
 import { PageRail } from "@/components/page-rail"
 import { Tip } from "@/components/tip"
@@ -52,6 +54,10 @@ import {
   type ZoomAnchor,
 } from "@/state/docs"
 import { activeSet, activeTab, getState, setState, updateTab, useApp } from "@/state/store"
+import { selectedIds, selectIds } from "@/state/docs"
+import { useBlanks } from "@/state/blanks"
+import { followGhost, GhostBody } from "@/components/snap-ghost"
+import { ensureLayout } from "@/state/item-clipboard"
 
 const usePageInView = () => useSyncExternalStore(onPageInView, getPageInView)
 
@@ -117,7 +123,7 @@ function PictureSelection({ p, page, index, scale, leaving }: { p: PageInfo; pag
       >
         <Tip label={box.liftable ? "Move and resize it. Or drag it, or double-click it." : "Part of a form or drawing, so it stays in place"} side="top">
           <Button variant="ghost" size="xs" className="gap-1.5" disabled={busy} aria-busy={busy} onClick={() => liftPicture(page, index)}>
-            {busy ? <Spinner /> : <MoveIcon />}
+            {busy ? <Spinner /> : <ArrowsOutCardinalIcon />}
             Move
           </Button>
         </Tip>
@@ -129,7 +135,7 @@ function PictureSelection({ p, page, index, scale, leaving }: { p: PageInfo; pag
         </Tip>
         <Tip label="Save as PNG" side="top">
           <Button variant="ghost" size="xs" className="gap-1.5" data-panel="save" onClick={savePdfPicture}>
-            <DownloadIcon />
+            <DownloadSimpleIcon />
             Save
           </Button>
         </Tip>
@@ -146,16 +152,36 @@ type PageProps = {
   renderer: PageRenderer
   annos: Anno[] | undefined
   selected: number | null
+  /** The items on this page that are part of a selection of several. */
+  chosen: number[]
   flash: number[]
   picked: number | null
 }
 
-const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected, flash, picked }: PageProps) {
+const sameList = (a: Anno[] | undefined, b: Anno[] | undefined) => a === b || (!!a && !!b && a.length === b.length && a.every((x, k) => x === b[k]))
+
+/** A page draws again only when something on it changed, so typing on one page leaves the others alone. */
+const samePage = (a: PageProps, b: PageProps) =>
+  a.i === b.i &&
+  a.p === b.p &&
+  a.scale === b.scale &&
+  a.renderer === b.renderer &&
+  a.selected === b.selected &&
+  a.chosen === b.chosen &&
+  a.picked === b.picked &&
+  a.flash === b.flash &&
+  sameList(a.annos, b.annos)
+
+const NONE: number[] = []
+
+const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected, chosen, flash, picked }: PageProps) {
   const el = useRef<HTMLDivElement>(null)
   const holder = useRef<HTMLDivElement>(null)
   const text = useRef<HTMLDivElement>(null)
   const pictures = useRef<HTMLDivElement>(null)
   const spot = useApp((s) => (s.spot?.page === i ? s.spot : null))
+  // The blank Tab is on (state/finish.ts).
+  const current = useApp((s) => (s.blank?.blank.page === i && s.blank.tabId === s.activeTabId ? s.blank.blank : null))
   const [shownPick, pickLeaving] = useLeaving(picked)
   useLayoutEffect(() => renderer.observe(i, el.current!, holder.current!, { text: text.current, images: pictures.current }), [renderer, i])
 
@@ -193,7 +219,8 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
       commitEditing()
       if (mode.type === "shape") return drawShape(e, mode.kind)
       const { x, y } = point(e)
-      placeAt(i, x, y)
+      // ⌘ places freely; otherwise near a blank it snaps in.
+      placeAt(i, x, y, { free: e.metaKey })
       return
     }
     commitEditing()
@@ -284,6 +311,7 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
       <div ref={holder} className="pdf-canvas" />
       <div ref={text} className="textLayer" />
       <div ref={pictures} className="pdf-pictures" />
+      <FieldSpots i={i} p={p} />
       {shownPick != null ? <PictureSelection p={p} page={i} index={shownPick} scale={scale} leaving={pickLeaving} /> : null}
       {spot ? (
         <div
@@ -293,18 +321,34 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
           style={{ left: (spot.x0 - 3) * scale, top: (spot.y0 - 2) * scale, width: (spot.x1 - spot.x0 + 6) * scale, height: (spot.y1 - spot.y0 + 4) * scale }}
         />
       ) : null}
+      {current ? (
+        <div
+          key={current.id}
+          aria-hidden
+          className="blank-current"
+          style={{ left: (current.x0 - 3) * scale, top: (current.y0 - 2) * scale, width: (current.x1 - current.x0 + 6) * scale, height: (current.y1 - current.y0 + 4) * scale }}
+        />
+      ) : null}
       {annos?.map((a) => (
-        <AnnoView key={a.id} a={a} scale={scale} page={p} selected={a.id === selected} flash={flash.includes(a.id)} />
+        <AnnoView
+          key={a.id}
+          a={a}
+          scale={scale}
+          page={p}
+          selected={a.id === selected || chosen.includes(a.id)}
+          group={chosen.length > 0}
+          flash={flash.includes(a.id)}
+        />
       ))}
     </div>
   )
-})
+}, samePage)
 
 // ---------- What follows the pointer while placing ----------
 function GhostContent({ mode, scale, page }: { mode: Mode; scale: number; page: PageInfo | undefined }) {
   const set = useApp(activeSet)
   if (mode.type === "sig") {
-    const sig = set[mode.slot]
+    const sig = mode.img || set[mode.slot]
     if (!sig) return null
     const { w, h } = defaultImageSize(sig, mode.slot)
     return <img src={sig.src} alt="" className="block" style={{ width: w * scale, height: h * scale }} />
@@ -338,6 +382,7 @@ function GhostContent({ mode, scale, page }: { mode: Mode; scale: number; page: 
 }
 
 function hintFor(m: Mode) {
+  if (m.type === "sig" && m.img) return "Click where their signature goes"
   if (m.type === "sig") return m.slot === "initials" ? "Click where your initials go" : "Click where your signature goes"
   if (m.type === "mark") return m.kind === "check" ? "Click to add checkmarks" : "Click to add crosses"
   if (m.type === "image") return "Click where the picture goes"
@@ -441,12 +486,12 @@ function Dock({ tab }: { tab: Tab }) {
     <div className="enter absolute bottom-3.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-lg border bg-popover p-[3px]">
       <Tip label="Undo" keys="⌘ Z" side="top">
         <Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={!tab.undo.length || busy} onClick={() => undo()}>
-          <Undo2Icon />
+          <ArrowUUpLeftIcon />
         </Button>
       </Tip>
       <Tip label="Redo" keys="⇧ ⌘ Z" side="top">
         <Button variant="ghost" size="icon-sm" aria-label="Redo" disabled={!tab.redo.length || busy} onClick={() => redo()}>
-          <Redo2Icon />
+          <ArrowUUpRightIcon />
         </Button>
       </Tip>
       <span className="mx-1 h-4 w-px bg-border" />
@@ -494,7 +539,10 @@ export function Viewer({ tab }: { tab: Tab }) {
   const frame = useRef(0)
   const mode = useApp((s) => s.mode)
   const selected = useApp((s) => s.selected)
+  const selection = useApp((s) => s.selection)
   const flash = useApp((s) => s.flash)
+  const blanks = useBlanks(tab)
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const filling = useApp((s) => s.filling)
   const pdfImage = useApp((s) => s.pdfImage)
   const tabRef = useRef(tab)
@@ -502,28 +550,20 @@ export function Viewer({ tab }: { tab: Tab }) {
     tabRef.current = tab
   })
 
-  // When the new bytes draw the same as the old (a picture became an item), the old drawings
-  // stay on screen until the new ones are ready, so nothing blinks.
-  const carried = useRef<Map<number, HTMLCanvasElement> | null>(null)
-  const renderer = useMemo(() => {
-    const c = carryPages
-    if (c && c.tabId === tab.id && c.version === tab.version && scroller.current) {
-      const m = new Map<number, HTMLCanvasElement>()
-      for (const pg of scroller.current.querySelectorAll<HTMLElement>(".pdf-page")) {
-        const cv = pg.querySelector<HTMLCanvasElement>(".pdf-canvas > canvas")
-        if (cv) m.set(Number(pg.dataset.page), cv)
-      }
-      carried.current = m
-    }
-    return new PageRenderer(tab.pages)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab.pages])
+  const renderer = useMemo(() => new PageRenderer(tab.pages), [tab.pages])
+  useFieldValues(tab, renderer)
+  // When the new bytes draw the same as the old (a picture became an item), the old renderer hands
+  // its drawings to the new one before the first paint, so nothing blinks.
+  const lastRenderer = useRef<PageRenderer | null>(null)
   useLayoutEffect(() => {
-    const own = kept.take(tab.id, tab.version)
-    const m = carried.current || own
-    carried.current = null
+    const old = lastRenderer.current
+    lastRenderer.current = renderer
+    const t = tabRef.current
+    const c = carryPages
+    const carried = old && c && c.tabId === t.id && c.version === t.version ? old.drawings() : null
+    const own = kept.take(t.id, t.version)
+    const m = carried || own
     if (m) for (const [i, cv] of m) renderer.placeholder(i, cv)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renderer])
   // Keep the drawings in and near view when the viewer closes, for the next time it opens on this tab.
   useLayoutEffect(
@@ -545,6 +585,21 @@ export function Viewer({ tab }: { tab: Tab }) {
     },
     []
   )
+  // Labels for the right-click menu's "Save as detail", read once the first pages have drawn.
+  useEffect(() => {
+    const timer = setTimeout(() => ensureLayout(tab.pages), 600)
+    return () => clearTimeout(timer)
+  }, [tab.pages])
+
+  // Items in a selection of several, by page, so only those pages draw again.
+  const chosenByPage = useMemo(() => {
+    const m = new Map<number, number[]>()
+    if (selection.length < 2) return m
+    const ids = new Set(selection)
+    for (const a of tab.annos) if (ids.has(a.id)) m.set(a.page, [...(m.get(a.page) || []), a.id])
+    return m
+  }, [selection, tab.annos])
+
   const byPage = useMemo(() => {
     const m = new Map<number, Anno[]>()
     for (const a of tab.annos) {
@@ -735,18 +790,57 @@ export function Viewer({ tab }: { tab: Tab }) {
       const onPage = !!(document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest(".pdf-page")
       g.hidden = false
       g.toggleAttribute("data-off", !onPage)
-      g.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(${g.dataset.left ? "0" : "-50%"}, -50%)`
+      followGhost(g, tabRef.current, e.clientX, e.clientY, e.metaKey)
     }
     window.addEventListener("pointermove", move)
     return () => window.removeEventListener("pointermove", move)
   }, [dragging])
+
+  /**
+   * A drag box, started in the margin around the pages: it selects every item it touches. Inside a
+   * page a drag still selects the PDF's own text, so the box only starts outside them.
+   */
+  const dragBox = (e: React.PointerEvent, keep: number[]) => {
+    const el = scroller.current!
+    const sx = e.clientX
+    const sy = e.clientY
+    let on = false
+    const pick = (ev: PointerEvent) => {
+      const x0 = Math.min(sx, ev.clientX)
+      const x1 = Math.max(sx, ev.clientX)
+      const y0 = Math.min(sy, ev.clientY)
+      const y1 = Math.max(sy, ev.clientY)
+      const hits = [...el.querySelectorAll<HTMLElement>("[data-anno]")].filter((n) => {
+        const r = n.getBoundingClientRect()
+        return r.right > x0 && r.left < x1 && r.bottom > y0 && r.top < y1
+      })
+      selectIds([...keep, ...hits.map((n) => Number(n.dataset.anno))])
+    }
+    const move = (ev: PointerEvent) => {
+      if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return
+      if (!on) capturePointer(el, e.pointerId)
+      on = true
+      const r = el.parentElement!.getBoundingClientRect()
+      setMarquee({ x0: sx - r.left, y0: sy - r.top, x1: ev.clientX - r.left, y1: ev.clientY - r.top })
+      pick(ev)
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointercancel", up)
+      setMarquee(null)
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", up)
+  }
 
   const onPointerMove = (e: React.PointerEvent) => {
     const g = ghost.current
     if (!g || !getState().mode || getState().dragging) return
     const onPage = !!(e.target as HTMLElement).closest(".pdf-page") && !(e.target as HTMLElement).closest("[data-anno]")
     g.hidden = !onPage
-    g.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(${g.dataset.left ? "0" : "-50%"}, -50%)`
+    followGhost(g, tab, e.clientX, e.clientY, e.metaKey)
   }
 
   return (
@@ -761,35 +855,53 @@ export function Viewer({ tab }: { tab: Tab }) {
         onPointerDown={(e) => {
           if (e.target === e.currentTarget || (e.target as HTMLElement).hasAttribute("data-pages")) {
             commitEditing()
-            select(null)
+            const keep = e.shiftKey ? selectedIds() : []
+            if (!e.shiftKey) select(null)
             if (getState().pdfImage) setState({ pdfImage: null })
+            if (e.button === 0 && !getState().mode) dragBox(e, keep)
           }
         }}
+        onContextMenu={(e) => openPageMenu(e, blanks)}
       >
         <div ref={content} data-pages className="flex min-w-fit flex-col items-center px-8 pt-8 pb-24">
           {tab.scale
-            ? tab.pages.map((p, i) => (
-                <PageView
-                  key={`${tab.version}:${i}`}
-                  i={i}
-                  p={p}
-                  scale={tab.scale}
-                  renderer={renderer}
-                  annos={byPage.get(i)}
-                  selected={selected}
-                  flash={flash}
-                  picked={pdfImage?.page === i ? pdfImage.index : null}
-                />
-              ))
+            ? tab.pages.map((p, i) => {
+                const annos = byPage.get(i)
+                return (
+                  <PageView
+                    key={`${tab.version}:${i}`}
+                    i={i}
+                    p={p}
+                    scale={tab.scale}
+                    renderer={renderer}
+                    annos={annos}
+                    // Only the page that holds the selected or flashing items hears about them.
+                    selected={selected != null && annos?.some((a) => a.id === selected) ? selected : null}
+                    chosen={chosenByPage.get(i) || NONE}
+                    flash={flash.length && annos?.some((a) => flash.includes(a.id)) ? flash : NONE}
+                    picked={pdfImage?.page === i ? pdfImage.index : null}
+                  />
+                )
+              })
             : null}
         </div>
       </div>
       {mode && mode.type !== "shape" ? (
         <div ref={ghost} className="ghost" hidden data-left={mode.type === "text" ? "1" : undefined}>
-          <GhostContent mode={mode} scale={tab.scale} page={tab.pages[getPageInView()]} />
+          <GhostBody mode={mode} scale={tab.scale}>
+            <GhostContent mode={mode} scale={tab.scale} page={tab.pages[getPageInView()]} />
+          </GhostBody>
         </div>
       ) : null}
       <PlaceHint />
+      {marquee ? (
+        <div
+          aria-hidden
+          className="drag-box"
+          style={{ left: Math.min(marquee.x0, marquee.x1), top: Math.min(marquee.y0, marquee.y1), width: Math.abs(marquee.x1 - marquee.x0), height: Math.abs(marquee.y1 - marquee.y0) }}
+        />
+      ) : null}
+      <PageMenu />
       {tab.scale ? <PageRail tab={tab} scroller={scroller} tops={tops} /> : null}
       <Dock tab={tab} />
     </div>

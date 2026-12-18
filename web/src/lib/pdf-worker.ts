@@ -46,3 +46,18 @@ export function pdfWorkerReady(): Promise<boolean> {
   })
   return ready
 }
+
+let shared: Any = null
+
+/**
+ * The worker to hand pdf.js when opening a PDF, or undefined when pdf.js runs on the page. Without
+ * it, each PDF's teardown also tears down pdf.js's handle on the shared worker, and a PDF opened in
+ * that moment fails ("the worker is being destroyed"). Passing one handle makes teardown leave it alone.
+ */
+export async function pdfWorker(): Promise<Any> {
+  if (!(await pdfWorkerReady())) return undefined
+  const port = pdfjsLib.GlobalWorkerOptions.workerPort
+  if (!port) return undefined
+  if (!shared || shared.destroyed) shared = pdfjsLib.PDFWorker.fromPort({ port })
+  return shared
+}

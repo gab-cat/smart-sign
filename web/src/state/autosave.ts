@@ -20,8 +20,11 @@ const phases = new Map<string, SavePhase>()
 const listeners = new Set<() => void>()
 const pending = new Map<string, number>()
 const hiding = new Map<string, number>()
-const running = new Map<string, Promise<boolean>>()
 const seen = new Map<string, unknown>()
+/** When “Saving…” went up, so it stays long enough to read. Display only: saves never wait for it. */
+const savingSince = new Map<string, number>()
+/** The newest save asked for, per tab: only its outcome changes what the tab shows. */
+const latest = new Map<string, number>()
 
 function setPhase(tabId: string, phase: SavePhase) {
   if (phases.get(tabId) === phase) return
@@ -45,17 +48,28 @@ function schedule(tabId: string, ms = PAUSE) {
   pending.set(tabId, window.setTimeout(() => void saveNow(tabId), ms))
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+function showSaving(tabId: string) {
+  clearTimeout(hiding.get(tabId))
+  if (phases.get(tabId) !== "saving") savingSince.set(tabId, performance.now())
+  setPhase(tabId, "saving")
+}
+
+/** Saved shows once Saving… has been up long enough to read. */
+function showSaved(tabId: string) {
+  clearTimeout(hiding.get(tabId))
+  const wait = phases.get(tabId) === "saving" ? HOLD - (performance.now() - (savingSince.get(tabId) ?? 0)) : 0
+  if (wait <= 0) return flashSaved(tabId)
+  hiding.set(tabId, window.setTimeout(() => flashSaved(tabId), wait))
+}
 
 /**
- * Saves a tab's changes now, showing Saving… then Saved. True once they're kept (or there were
- * none). A save already under way finishes first, then this one runs.
+ * Saves a tab's changes now, showing Saving… then Saved. True once its newest changes are kept
+ * (or there were none). Writes to one document take turns, so they never overlap or land out of
+ * order. It resolves as soon as the write is done; how long Saving… shows is only for the eye.
  */
 export async function saveNow(tabId: string): Promise<boolean> {
   clearTimeout(pending.get(tabId))
   pending.delete(tabId)
-  const before = running.get(tabId)
-  if (before) await before
   const t = getState().tabs.find((x) => x.id === tabId)
   if (!t || t.practice) return true
   if (!t.dirty) {
@@ -63,41 +77,31 @@ export async function saveNow(tabId: string): Promise<boolean> {
     if (phases.get(tabId) !== "saving") flashSaved(tabId)
     return true
   }
-  const run = (async () => {
-    clearTimeout(hiding.get(tabId))
-    setPhase(tabId, "saving")
-    const started = performance.now()
-    let ok = true
-    try {
-      await saveCopy(tabId)
-    } catch (err) {
-      console.error(err)
-      ok = false
-      // One notice per document: a second failure replaces it instead of stacking.
-      toast.error(`Couldn’t save ${docName(t)}`, {
-        id: "save-" + tabId,
-        description: whyNot(err),
-        action: { label: "Retry", onClick: () => void saveNow(tabId) },
-      })
-    }
-    await sleep(Math.max(0, HOLD - (performance.now() - started)))
-    if (!ok) {
-      setPhase(tabId, "failed")
-      return false
-    }
-    toast.dismiss("save-" + tabId)
-    flashSaved(tabId)
-    noteFirstSave()
-    // Changes made while it was writing get their own save.
-    if (getState().tabs.find((x) => x.id === tabId)?.dirty) schedule(tabId)
-    return true
-  })()
-  running.set(tabId, run)
+  const n = (latest.get(tabId) ?? 0) + 1
+  latest.set(tabId, n)
+  showSaving(tabId)
   try {
-    return await run
-  } finally {
-    if (running.get(tabId) === run) running.delete(tabId)
+    await saveCopy(tabId, true)
+  } catch (err) {
+    console.error(err)
+    if (latest.get(tabId) === n) {
+      clearTimeout(hiding.get(tabId))
+      setPhase(tabId, "failed")
+    }
+    // One notice per document: a second failure replaces it instead of stacking.
+    toast.error(`Couldn’t save ${docName(t)}`, {
+      id: "save-" + tabId,
+      description: whyNot(err),
+      action: { label: "Retry", onClick: () => void saveNow(tabId) },
+    })
+    return false
   }
+  toast.dismiss("save-" + tabId)
+  if (latest.get(tabId) === n) showSaved(tabId)
+  noteFirstSave()
+  // Changes made while it was writing get their own save.
+  if (getState().tabs.find((x) => x.id === tabId)?.dirty) schedule(tabId)
+  return true
 }
 
 /** What to tell the person, in plain words: the system's own message names internal folders. */
@@ -120,10 +124,18 @@ function flashSaved(tabId: string) {
   )
 }
 
-/** Saves every tab with changes now, for leaving: the window hiding, closing or quitting. */
+/**
+ * Saves every tab with changes now, for leaving: the window hiding, closing or quitting. Looks
+ * again after each round, so a change made while saving is kept too. False if any save failed.
+ */
 export async function saveEverything(): Promise<boolean> {
-  const results = await Promise.all(getState().tabs.filter((t) => t.dirty).map((t) => saveNow(t.id)))
-  return results.every(Boolean)
+  for (let round = 0; round < 10; round++) {
+    const dirty = getState().tabs.filter((t) => t.dirty && !t.practice)
+    if (!dirty.length) return true
+    const results = await Promise.all(dirty.map((t) => saveNow(t.id)))
+    if (!results.every(Boolean)) return false
+  }
+  return !getState().tabs.some((t) => t.dirty && !t.practice)
 }
 
 /** The first time, say once where the work goes, since there's no Save button to tell. */
@@ -141,7 +153,7 @@ function noteFirstSave() {
 subscribe(() => {
   const tabs = getState().tabs
   for (const t of tabs) {
-    const key = [t.annos, t.bytes, t.outName]
+    const key = [t.annos, t.bytes, t.name, t.outName, t.pagesChanged, t.cleared, t.notBlanks]
     const last = seen.get(t.id) as unknown[] | undefined
     if (last && last.every((v, i) => v === key[i])) continue
     seen.set(t.id, key)
@@ -154,6 +166,10 @@ subscribe(() => {
         phases.delete(id)
         clearTimeout(pending.get(id))
         pending.delete(id)
+        clearTimeout(hiding.get(id))
+        hiding.delete(id)
+        savingSince.delete(id)
+        latest.delete(id)
       }
 })
 

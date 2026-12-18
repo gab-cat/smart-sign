@@ -105,7 +105,8 @@ export function dragToPlace(e: React.PointerEvent, make: () => Mode | null) {
       const i = Number(page.dataset.page)
       const p = t.pages[i]
       const r = page.getBoundingClientRect()
-      if (p) placeAt(i, clamp((ev.clientX - r.left) / t.scale, 0, p.w), clamp((ev.clientY - r.top) / t.scale, 0, p.h))
+      // As a click there would: near a blank it snaps in, unless ⌘ is held.
+      if (p) placeAt(i, clamp((ev.clientX - r.left) / t.scale, 0, p.w), clamp((ev.clientY - r.top) / t.scale, 0, p.h), { free: ev.metaKey })
     }
     restore()
   }

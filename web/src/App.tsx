@@ -1,5 +1,6 @@
 import { AboutDialog } from "@/components/about-dialog"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { PasswordDialog } from "@/components/password-dialog"
 import { DocArea } from "@/components/doc-area"
 import { DocToolbar } from "@/components/doc-toolbar"
 import { DrawDialog } from "@/components/draw-dialog"
@@ -102,6 +103,7 @@ export default function App() {
       <AboutDialog />
       <ToolDialog />
       <ConfirmDialog />
+      <PasswordDialog />
       <Welcome />
       <Tour />
     </div>

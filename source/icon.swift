@@ -1,7 +1,9 @@
 // Draws the app icon, a fountain-pen nib on the app's dark blue, as a 1024px PNG.
+// This file is the one source of the Smart Sign mark: every other copy of the nib is exported from it.
 //
 //   icon out.png [A|B|C|D]     one variation (the shipped one when omitted)
 //   icon --sheet out.png       every variation side by side at icon sizes, on light and dark
+//   icon --exports <repo>      the website's icons and the nib as SVG (see site/assets/README.md)
 import AppKit
 
 let shipped = "A" // the variation build.sh puts in the app
@@ -186,8 +188,112 @@ func sheet(_ path: String) {
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }
 
+
+// MARK: Exports for the website and the app's web page
+
+/// SVG path data for a CGPath drawn in this file's coordinates (y up), flipped so y runs down from `top`.
+func svgPath(_ path: CGPath, top: CGFloat) -> String {
+    var d = ""
+    let n = { (v: CGFloat) in String(format: "%.1f", Double(v)).replacingOccurrences(of: ".0", with: "") }
+    let p = { (q: CGPoint) in "\(n(q.x)) \(n(top - q.y))" }
+    path.applyWithBlock { el in
+        let e = el.pointee
+        switch e.type {
+        case .moveToPoint: d += "M\(p(e.points[0]))"
+        case .addLineToPoint: d += "L\(p(e.points[0]))"
+        case .addQuadCurveToPoint: d += "Q\(p(e.points[0])) \(p(e.points[1]))"
+        case .addCurveToPoint: d += "C\(p(e.points[0])) \(p(e.points[1])) \(p(e.points[2]))"
+        case .closeSubpath: d += "Z"
+        @unknown default: break
+        }
+    }
+    return d
+}
+
+/// The nib alone, tip down, in a 400 by 680 box: the outline with the slit, breather hole and collar cut out.
+/// The website and the app use it as a CSS mask, so it takes the colour of the text around it.
+func nibSVG() -> String {
+    let outline = svgPath(nibOutline(), top: 650)
+    let cuts = svgPath(nibCuts(), top: 650)
+    return """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -10 400 680">\
+    <mask id="cut" maskUnits="userSpaceOnUse" x="-260" y="-40" width="520" height="760">\
+    <rect x="-260" y="-40" width="520" height="760" fill="#fff"/><path d="\(cuts)" fill="#000"/></mask>\
+    <path d="\(outline)" mask="url(#cut)"/></svg>
+    """
+}
+
+/// The full icon as SVG, cropped to the tile, for the favicon: the blue squircle and the white nib.
+func iconSVG() -> String {
+    let shape = squircle(CGRect(x: 100, y: 100, width: 824, height: 824))
+    // A lighter outline of the same superellipse: 96 points are plenty at favicon sizes.
+    let coarse = CGMutablePath()
+    var i = 0
+    shape.applyWithBlock { el in
+        if i % 15 == 0 || el.pointee.type == .closeSubpath {
+            if el.pointee.type == .closeSubpath { coarse.closeSubpath() } else if coarse.isEmpty { coarse.move(to: el.pointee.points[0]) } else { coarse.addLine(to: el.pointee.points[0]) }
+        }
+        i += 1
+    }
+    var t = place(x: 512, y: 190, scale: 1.0)
+    let outline = svgPath(nibOutline().copy(using: &t)!, top: 1024)
+    let cuts = svgPath(nibCuts().copy(using: &t)!, top: 1024)
+    return """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">\
+    <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f52c0"/><stop offset="1" stop-color="#152a6c"/></linearGradient>\
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/><path d="\(cuts)" fill="#000"/></mask></defs>\
+    <path d="\(svgPath(coarse, top: 1024))" fill="url(#g)"/><path d="\(outline)" fill="#fff" mask="url(#cut)"/></svg>
+    """
+}
+
+/// The icon for places that cut their own corners (Apple touch icon): the tile's gradient to the edges, the nib larger.
+func drawFullBleed(_ ctx: CGContext) {
+    ctx.drawLinearGradient(gradient(blueTop, blueBottom), start: pt(512, 1024), end: pt(512, 0), options: [])
+    solidNib(ctx, rgb(0xffffff), place(x: 512, y: 150, scale: 1.12))
+}
+
+/// Draws `draw` into a square PNG of `size` pixels, showing the `crop` part of the 1024 canvas.
+func writeScaled(_ draw: (CGContext) -> Void, _ size: Int, _ path: String, crop: CGRect = CGRect(x: 0, y: 0, width: 1024, height: 1024)) {
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    let k = CGFloat(size) / crop.width
+    ctx.scaleBy(x: k, y: k)
+    ctx.translateBy(x: -crop.minX, y: -crop.minY)
+    draw(ctx)
+    writePNG(ctx.makeImage()!, path)
+}
+
+func exports(_ repo: String) {
+    let site = repo + "/site/assets"
+    let web = repo + "/web/src/assets/brand"
+    let tileOnly = CGRect(x: 92, y: 92, width: 840, height: 840) // the tile and its edge, without the drop shadow's margin
+    let flat: (CGContext) -> Void = { ctx in
+        ctx.saveGState()
+        ctx.addPath(tile)
+        ctx.clip()
+        ctx.drawLinearGradient(gradient(blueTop, blueBottom), start: pt(512, 924), end: pt(512, 100), options: [])
+        ctx.restoreGState()
+        solidNib(ctx, rgb(0xffffff), place(x: 512, y: 190, scale: 1.0))
+    }
+    writeScaled(drawUpright, 256, site + "/icon-256.png")
+    writeScaled(drawUpright, 512, site + "/icon-512.png")
+    writeScaled(drawFullBleed, 180, site + "/apple-touch-icon.png")
+    writeScaled(flat, 32, site + "/favicon-32.png", crop: tileOnly)
+    writeScaled(flat, 64, site + "/favicon-64.png", crop: tileOnly)
+    try! iconSVG().write(toFile: site + "/favicon.svg", atomically: true, encoding: .utf8)
+    for dir in [site + "/brand", web] {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try! nibSVG().write(toFile: dir + "/nib.svg", atomically: true, encoding: .utf8)
+    }
+    print("Wrote the icons to \(site) and nib.svg to \(site)/brand and \(web)")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--sheet" {
+if args.first == "--exports" {
+    exports(args.count > 1 ? args[1] : ".")
+} else if args.first == "--sheet" {
     sheet(args.count > 1 ? args[1] : "icons.png")
 } else {
     let key = args.count > 1 ? args[1] : shipped

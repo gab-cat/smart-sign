@@ -1,6 +1,7 @@
+import { toast } from "sonner"
 import { DATE_FORMATS, DEFAULT_DETAILS, DEFAULT_STYLE, FONTS, newId } from "./constants"
-import { isNative, tellNative } from "./native"
-import type { DateFormat, Detail, Img, SigSet, TextStyle, Theme } from "./types"
+import { callNative, isNative } from "./native"
+import type { DateFormat, Detail, Img, Ink, SigSet, TextStyle, Theme } from "./types"
 
 // Saved settings: a JSON file in Application Support in the Mac app, localStorage in a browser.
 const data: Record<string, unknown> = (isNative && window.__signStore) || {}
@@ -15,17 +16,53 @@ export function load<T>(key: string, fallback: T): T {
   }
 }
 
+/** Settings whose last write failed, with the value to write again on Retry. */
+const unsaved = new Map<string, unknown>()
+
+/** One notice for any number of failed writes; it goes once they are all written. */
+function noteWrite(key: string, value: unknown, ok: boolean) {
+  if (ok) {
+    if (unsaved.delete(key) && !unsaved.size) toast.dismiss("settings-unsaved")
+    return
+  }
+  unsaved.set(key, value)
+  toast.error("Couldn’t save your settings", {
+    id: "settings-unsaved",
+    description: "There may be no room left. Settings and the list in Files could be lost when Smart Sign quits.",
+    duration: Infinity,
+    action: { label: "Retry", onClick: () => [...unsaved].forEach(([k, v]) => save(k, v)) },
+  })
+}
+
+function writeNative(key: string, value: unknown): Promise<boolean> {
+  return callNative<true | { error?: string }>("set", { key, value: value == null ? null : value })
+    .then(
+      (r) => r === true,
+      () => false
+    )
+    .then((ok) => (noteWrite(key, value, ok), ok))
+}
+
+/** Like save, and resolves once the value is really written: false if it couldn't be. */
+export function saveKept(key: string, value: unknown): Promise<boolean> {
+  if (!isNative) return Promise.resolve(save(key, value))
+  data[key] = value
+  return writeNative(key, value)
+}
+
 export function save(key: string, value: unknown): boolean {
   if (isNative) {
     data[key] = value
-    tellNative("set", { key, value: value == null ? null : value })
+    void writeNative(key, value)
     return true
   }
   try {
     if (value == null) localStorage.removeItem("sign." + key)
     else localStorage.setItem("sign." + key, JSON.stringify(value))
+    noteWrite(key, value, true)
     return true
   } catch {
+    noteWrite(key, value, false)
     return false
   }
 }
@@ -51,6 +88,8 @@ function cleanDetails(v: unknown): Detail[] {
     .filter((d) => d && typeof d === "object")
     .map((d) => ({ key: String(d.key ?? ""), value: String(d.value ?? "") }))
 }
+
+const isInk = (v: unknown): v is Ink => v === "navy" || v === "black" || v === "blue" || v === "imported"
 
 const cleanDate = (v: unknown): DateFormat => (typeof v === "string" && v in DATE_FORMATS ? (v as DateFormat) : "long")
 
@@ -91,6 +130,7 @@ export function loadSets(): { sets: SigSet[]; activeSetId: string } {
         details: cleanDetails(Array.isArray(s.details) ? s.details : oldDetails),
         dateFormat: cleanDate(s.dateFormat ?? oldDate),
         style: cleanStyle(s.style ?? oldStyle),
+        ...(isInk(s.ink) ? { ink: s.ink } : {}),
       }
     })
   } else {

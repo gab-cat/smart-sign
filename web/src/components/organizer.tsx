@@ -1,14 +1,5 @@
-import {
-  CopyIcon,
-  FilePlus2Icon,
-  RotateCcwIcon,
-  RotateCwIcon,
-  ScissorsIcon,
-  SquareArrowOutUpRightIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react"
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { CopyIcon, FilePlusIcon, ArrowCounterClockwiseIcon, ArrowClockwiseIcon, ScissorsIcon, ArrowSquareOutIcon, TrashIcon, XIcon } from "@phosphor-icons/react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { MarkSvg, ShapeSvg, StampSvg, textCss } from "@/components/anno-view"
@@ -16,7 +7,6 @@ import { Tip } from "@/components/tip"
 import { KeptDrawings } from "@/lib/kept-drawings"
 import { PageRenderer } from "@/lib/renderer"
 import { keptPage } from "@/components/viewer"
-import { useBusy } from "@/lib/use-busy"
 import type { Anno, PageInfo, Tab } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
@@ -30,7 +20,7 @@ import {
   setView,
   showPageLater,
 } from "@/state/docs"
-import { getState, setState, useApp } from "@/state/store"
+import { activeTab, getState, setState, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
 const BOX = { w: 148, h: 196 }
@@ -51,9 +41,85 @@ function captureThumbs(version: number) {
 }
 
 /** Runs a page change; the thumbnails keep their drawings and glide to their new places. */
-async function change(tab: Tab, fn: () => unknown) {
+async function change(tab: Tab, fn: () => unknown, said?: string) {
   captureThumbs(tab.version)
   await fn()
+  const now = activeTab()
+  if (said && now?.id === tab.id && now.version > tab.version) announce(said)
+}
+
+// ---------- Keyboard focus and selection in the grid ----------
+// The grid is one tab stop: the page with focus (the cursor) is the only one Tab reaches, and the
+// arrows move it. Shift ranges start at the anchor; `base` is what was selected before the range.
+let cursor = 0
+let anchor = 0
+let base: number[] = []
+const cursorListeners = new Set<() => void>()
+const onCursor = (f: () => void) => {
+  cursorListeners.add(f)
+  return () => {
+    cursorListeners.delete(f)
+  }
+}
+const getCursor = () => cursor
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+
+function setCursor(i: number, focus = true) {
+  if (cursor !== i) {
+    cursor = i
+    cursorListeners.forEach((f) => f())
+  }
+  if (!focus) return
+  const el = document.querySelector<HTMLElement>(`[data-thumb="${i}"]`)
+  if (!el) return
+  el.focus({ preventScroll: true })
+  el.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" })
+}
+
+const pagesLabel = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`
+const whichPages = (sorted: number[]) => (sorted.length === 1 ? `page ${sorted[0] + 1}` : pagesLabel(sorted.length))
+
+/** Tells VoiceOver what an action did, without moving focus. */
+function announce(text: string) {
+  const el = document.querySelector("[data-pages-status]")
+  if (!el) return
+  el.textContent = ""
+  // Cleared first, so the same words twice in a row are still read.
+  requestAnimationFrame(() => (el.textContent = text))
+}
+
+function selectOnly(i: number) {
+  anchor = i
+  base = []
+  setState({ pageSel: [i] })
+}
+
+function toggle(i: number) {
+  const cur = getState().pageSel
+  const next = cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]
+  anchor = i
+  base = next.filter((x) => x !== i)
+  setState({ pageSel: next })
+}
+
+/** Selects from the anchor to i, keeping what was picked one by one before. */
+function extendTo(i: number) {
+  const [a, b] = anchor < i ? [anchor, i] : [i, anchor]
+  const range = Array.from({ length: b - a + 1 }, (_, k) => a + k)
+  setState({ pageSel: [...new Set([...base, ...range])] })
+}
+
+/** How many thumbnails sit in one row, from the layout as it is now (it follows the window width). */
+function gridShape() {
+  const items = document.querySelectorAll<HTMLElement>("[data-pages-grid] [data-thumb]")
+  if (!items.length) return { cols: 1, rows: 1 }
+  const top = items[0].offsetTop
+  let cols = 0
+  while (cols < items.length && items[cols].offsetTop === top) cols++
+  const rowH = items[cols] ? items[cols].offsetTop - top : items[0].offsetHeight
+  const view = items[0].closest<HTMLElement>("[data-pages-scroller]")?.clientHeight || rowH
+  return { cols: Math.max(1, cols), rows: Math.max(1, Math.floor(view / Math.max(1, rowH))) }
 }
 
 function turned(src: HTMLCanvasElement, turn: number) {
@@ -104,15 +170,17 @@ export function StaticAnno({ a, s }: { a: Anno; s: number }) {
 
 type ThumbProps = {
   i: number
+  count: number
   p: PageInfo
   renderer: PageRenderer
   selected: boolean
+  current: boolean
   dimmed: boolean
   annos: Anno[] | undefined
   onPointerDown: (e: React.PointerEvent, i: number) => void
 }
 
-const Thumb = memo(function Thumb({ i, p, renderer, selected, dimmed, annos, onPointerDown }: ThumbProps) {
+const Thumb = memo(function Thumb({ i, count, p, renderer, selected, current, dimmed, annos, onPointerDown }: ThumbProps) {
   const el = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
   const holder = useRef<HTMLDivElement>(null)
@@ -122,8 +190,13 @@ const Thumb = memo(function Thumb({ i, p, renderer, selected, dimmed, annos, onP
     <div
       ref={el}
       data-thumb={i}
-      className={cn("group/thumb flex flex-col items-center gap-2 transition-opacity duration-150", dimmed && "opacity-35")}
+      role="option"
+      aria-label={`Page ${i + 1} of ${count}`}
+      aria-selected={selected}
+      tabIndex={current ? 0 : -1}
+      className={cn("page-thumb group/thumb flex flex-col items-center gap-2 transition-[opacity,outline-color] duration-150", dimmed && "opacity-35")}
       onPointerDown={(e) => onPointerDown(e, i)}
+      onFocus={() => setCursor(i, false)}
       onDoubleClick={() => {
         showPageLater(i)
         setView("sign")
@@ -133,9 +206,6 @@ const Thumb = memo(function Thumb({ i, p, renderer, selected, dimmed, annos, onP
         <div
           ref={page}
           data-loading=""
-          aria-label={`Page ${i + 1}`}
-          aria-selected={selected}
-          role="option"
           className={cn(
             "pdf-page relative !m-0 cursor-default outline-offset-[3px] transition-[outline-color] duration-100",
             selected ? "outline-2 outline-[#2747c0] outline-solid" : "group-hover/thumb:outline-1 group-hover/thumb:outline-[color-mix(in_srgb,#2747c0_45%,transparent)] group-hover/thumb:outline-solid"
@@ -152,66 +222,96 @@ const Thumb = memo(function Thumb({ i, p, renderer, selected, dimmed, annos, onP
           ) : null}
         </div>
       </div>
-      <span className={cn("h-5 rounded px-1.5 text-xs leading-5 tabular-nums", selected && "bg-brand-soft font-medium")}>{i + 1}</span>
+      <span aria-hidden className={cn("h-5 rounded px-1.5 text-xs leading-5 tabular-nums", selected && "bg-brand-soft font-medium")}>
+        {i + 1}
+      </span>
     </div>
   )
 })
 
-function ActionBar({ tab }: { tab: Tab }) {
+/** The page actions, along the top of the grid. They act on the selected pages and wait for one. */
+function PageActions({ tab }: { tab: Tab }) {
   const sel = useApp((s) => s.pageSel)
   const busy = useApp((s) => s.pageBusy)
-  const [adding, add] = useBusy()
+  const [running, setRunning] = useState<string | null>(null)
   const sorted = useMemo(() => [...sel].sort((a, b) => a - b), [sel])
-  const at = sorted.length ? sorted[sorted.length - 1] + 1 : tab.pages.length
-  /** picks: the action opens a file dialog first, so the button spins from the click. */
-  const act = (label: string, keys: string | undefined, Icon: typeof XIcon, fn: () => unknown, danger = false, picks = false) => (
-    <Tip label={label} keys={keys} side="top">
+  const none = !sorted.length
+  const at = none ? tab.pages.length : sorted[sorted.length - 1] + 1
+  const blocked = busy || running != null
+
+  const run = async (id: string, fn: () => unknown, said?: string) => {
+    if (blocked) return
+    setRunning(id)
+    try {
+      await change(tab, fn, said)
+    } finally {
+      setRunning(null)
+    }
+  }
+
+  type Act = { id: string; label: string; tip?: string; short?: string; keys?: string; Icon: typeof XIcon; fn: () => unknown; said?: string; danger?: boolean; any?: boolean; picks?: boolean; wide?: boolean }
+  const act = ({ id, label, tip, short, keys, Icon, fn, said, danger, any, picks, wide }: Act) => (
+    <Tip key={id} label={tip || label} keys={keys} side="bottom">
       <Button
         variant={danger ? "destructive-ghost" : "ghost"}
-        size="icon-sm"
+        size="sm"
         aria-label={label}
-        disabled={busy || adding}
-        aria-busy={(picks && adding) || undefined}
+        disabled={(!any && none) || blocked}
+        aria-busy={running === id || undefined}
         data-panel={picks ? "open" : undefined}
-        onClick={() => (picks ? add(() => change(tab, fn)) : change(tab, fn))}
+        // Below the width for words, a button is its icon alone.
+        className={cn("h-8 min-w-8 gap-1.5 px-2", wide ? "@[540px]:px-2.5" : "@[780px]:px-2.5")}
+        onClick={() => run(id, fn, said)}
       >
-        {picks && adding ? <Spinner /> : <Icon />}
+        {running === id ? <Spinner /> : <Icon />}
+        <span className={cn("hidden", wide ? "@[540px]:inline" : "@[780px]:inline")}>{short || label}</span>
       </Button>
     </Tip>
   )
+  const which = whichPages(sorted)
+
   return (
-    <div className="enter absolute bottom-3.5 left-1/2 z-20 flex h-[38px] -translate-x-1/2 items-center gap-0.5 rounded-lg border bg-popover p-[3px]">
-      {sorted.length ? (
-        <>
-          <span className="flex min-w-[96px] items-center gap-1.5 pr-1 pl-2.5 tabular-nums">
-            {busy ? <Spinner className="size-3.5" /> : null}
-            {sorted.length} selected
-          </span>
-          {act("Turn left", "⇧ R", RotateCcwIcon, () => rotatePages(sorted, -90))}
-          {act("Turn right", "R", RotateCwIcon, () => rotatePages(sorted, 90))}
-          {act("Duplicate", "⌘ D", CopyIcon, () => duplicatePages(sorted))}
-          {act("Open in a new tab", undefined, SquareArrowOutUpRightIcon, () => extractToTab(sorted))}
-          {act("Add pages after these", undefined, FilePlus2Icon, () => insertFiles(at), false, true)}
-          {act("Delete", "⌫", Trash2Icon, () => deletePages(sorted), true)}
-          <span className="mx-1 h-4 w-px bg-border" />
-          <Tip label="Clear selection" keys="Esc" side="top">
-            <Button variant="ghost" size="icon-sm" aria-label="Clear selection" onClick={() => setState({ pageSel: [] })}>
-              <XIcon />
-            </Button>
-          </Tip>
-        </>
-      ) : (
-        <>
-          <Button variant="ghost" size="sm" disabled={busy || adding} aria-busy={adding} data-panel="open" onClick={() => add(() => change(tab, () => insertFiles(tab.pages.length)))}>
-            {busy || adding ? <Spinner /> : <FilePlus2Icon />}
-            Add pages
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => runTool("split")}>
-            <ScissorsIcon />
-            Split
-          </Button>
-        </>
-      )}
+    <div className="@container relative z-10 flex h-12 shrink-0 items-center gap-0.5 border-b bg-panel px-3" role="toolbar" aria-label="Page actions">
+      <span className="flex min-w-[136px] items-center gap-1.5 px-1.5 tabular-nums" aria-hidden>
+        {none ? "No pages selected" : sorted.length === 1 ? `Page ${sorted[0] + 1} selected` : `${sorted.length} pages selected`}
+        {busy && running == null ? <Spinner className="size-3.5" /> : null}
+      </span>
+      <Tip label="Clear selection" keys="Esc" side="bottom">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Clear selection"
+          // Kept in place while hidden, so the buttons after it never move.
+          className={cn("transition-opacity duration-150", none && "invisible opacity-0")}
+          disabled={none}
+          onClick={() => setState({ pageSel: [] })}
+        >
+          <XIcon />
+        </Button>
+      </Tip>
+      <span className="mx-1.5 h-4 w-px bg-border" />
+      {act({ id: "left", label: "Turn left", keys: "⇧ R", Icon: ArrowCounterClockwiseIcon, fn: () => rotatePages(sorted, -90), said: `Turned ${which} left` })}
+      {act({ id: "right", label: "Turn right", keys: "R", Icon: ArrowClockwiseIcon, fn: () => rotatePages(sorted, 90), said: `Turned ${which} right` })}
+      {act({ id: "duplicate", label: "Duplicate", keys: "⌘ D", Icon: CopyIcon, fn: () => duplicatePages(sorted), said: `Duplicated ${which}` })}
+      {act({ id: "extract", label: "Open in a new tab", short: "New tab", Icon: ArrowSquareOutIcon, fn: () => extractToTab(sorted) })}
+      {act({ id: "delete", label: "Delete", keys: "⌫", Icon: TrashIcon, fn: () => deletePages(sorted), danger: true })}
+      <span className="ml-auto" />
+      {act({
+        id: "add",
+        label: "Add pages",
+        tip: none ? "Add pages at the end" : "Add pages after the selected ones",
+        Icon: FilePlusIcon,
+        fn: () => insertFiles(at),
+        any: true,
+        picks: true,
+        wide: true,
+      })}
+      <Tip label="Split into separate PDFs" side="bottom">
+        <Button variant="ghost" size="sm" aria-label="Split" disabled={blocked} className="h-8 min-w-8 gap-1.5 px-2 @[540px]:px-2.5" onClick={() => runTool("split")}>
+          <ScissorsIcon />
+          <span className="hidden @[540px]:inline">Split</span>
+        </Button>
+      </Tip>
     </div>
   )
 }
@@ -229,6 +329,13 @@ export function Organizer({ tab }: { tab: Tab }) {
   const grid = useRef<HTMLDivElement>(null)
   const sel = useApp((s) => s.pageSel)
   const [drag, setDrag] = useState<Drag | null>(null)
+  const current = useSyncExternalStore(onCursor, getCursor)
+  const tabRef = useRef(tab)
+  useLayoutEffect(() => {
+    tabRef.current = tab
+  })
+  /** Whether the grid had focus, so a change that replaces the thumbnails can give it back. */
+  const focused = useRef(false)
   const renderer = useMemo(() => new PageRenderer(tab.pages, BOX), [tab.pages])
   const byPage = useMemo(() => {
     const m = new Map<number, Anno[]>()
@@ -240,6 +347,14 @@ export function Organizer({ tab }: { tab: Tab }) {
     renderer.attach(scroller.current!, "600px 0px")
     return () => renderer.destroy()
   }, [renderer])
+
+  // A new document in the grid: the cursor starts on the first selected page.
+  useLayoutEffect(() => {
+    const first = [...getState().pageSel].sort((a, b) => a - b)[0] ?? 0
+    anchor = first
+    base = []
+    setCursor(Math.min(first, tabRef.current.pages.length - 1), false)
+  }, [tab.id])
 
   // Back from Sign: put the kept thumbnails up before the first paint.
   useLayoutEffect(() => {
@@ -266,10 +381,6 @@ export function Organizer({ tab }: { tab: Tab }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renderer])
   // Keep the thumbnails when Pages closes, for the next time it opens on this tab.
-  const tabRef = useRef(tab)
-  useLayoutEffect(() => {
-    tabRef.current = tab
-  })
   useLayoutEffect(
     () => () => {
       const t = tabRef.current
@@ -282,6 +393,27 @@ export function Organizer({ tab }: { tab: Tab }) {
     },
     []
   )
+
+  // After a page change the thumbnails are new elements: the cursor follows its page (or, when
+  // that page was deleted, lands on the next one), and focus comes back if the change took it.
+  const shown = useRef({ id: tab.id, version: tab.version })
+  useLayoutEffect(() => {
+    const was = shown.current
+    shown.current = { id: tab.id, version: tab.version }
+    if (was.id !== tab.id || was.version === tab.version) return
+    const plan = lastPlan?.tabId === tab.id && lastPlan.version === tab.version ? lastPlan.plan : null
+    let next = Math.min(cursor, tab.pages.length - 1)
+    if (plan) {
+      const self = (item: (typeof plan)[number]) => item.src === "self"
+      const same = plan.findIndex((item) => self(item) && item.index === cursor)
+      const after = plan.findIndex((item) => self(item) && item.index > cursor)
+      next = same >= 0 ? same : after >= 0 ? after : tab.pages.length - 1
+    }
+    anchor = next
+    base = []
+    const lost = !document.activeElement || document.activeElement === document.body
+    setCursor(Math.max(0, next), focused.current && lost)
+  }, [tab.id, tab.version, tab.pages.length])
 
   // After a page change: carry the old drawings over, then glide each page from its old place.
   useLayoutEffect(() => {
@@ -320,30 +452,15 @@ export function Organizer({ tab }: { tab: Tab }) {
     })
   }, [tab.id, tab.version, renderer])
 
-  const select = (i: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
-    const cur = getState().pageSel
-    if (e.metaKey || e.ctrlKey) {
-      setState({ pageSel: cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i] })
-    } else if (e.shiftKey && cur.length) {
-      const anchor = cur[cur.length - 1]
-      const [a, b] = anchor < i ? [anchor, i] : [i, anchor]
-      const range = Array.from({ length: b - a + 1 }, (_, k) => a + k)
-      setState({ pageSel: [...cur.filter((x) => !range.includes(x)), ...range.filter((x) => x !== anchor), anchor] })
-    } else {
-      setState({ pageSel: [i] })
-    }
-  }
-
   const onThumbDown = (e: React.PointerEvent, i: number) => {
     if (e.button !== 0) return
     e.stopPropagation()
-    if (e.metaKey || e.ctrlKey || e.shiftKey) {
-      select(i, e)
-      return
-    }
+    setCursor(i, false)
+    if (e.metaKey || e.ctrlKey) return toggle(i)
+    if (e.shiftKey) return extendTo(i)
     const cur = getState().pageSel
     const wasSelected = cur.includes(i)
-    if (!wasSelected) setState({ pageSel: [i] })
+    if (!wasSelected) selectOnly(i)
     const indices = wasSelected ? cur : [i]
     const sx = e.clientX
     const sy = e.clientY
@@ -401,8 +518,8 @@ export function Organizer({ tab }: { tab: Tab }) {
       window.removeEventListener("pointercancel", up)
       cancelAnimationFrame(frame)
       setDrag(null)
-      if (moving && to != null && ev.type === "pointerup") change(tab, () => movePages(indices, to!))
-      else if (!moving && wasSelected && cur.length > 1) setState({ pageSel: [i] })
+      if (moving && to != null && ev.type === "pointerup") change(tab, () => movePages(indices, to!), `Moved ${whichPages([...indices].sort((a, b) => a - b))}`)
+      else if (!moving && wasSelected && cur.length > 1) selectOnly(i)
     }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
@@ -410,38 +527,47 @@ export function Organizer({ tab }: { tab: Tab }) {
   }
 
   return (
-    <div className="relative min-h-0 flex-1">
-      <div
-        ref={scroller}
-        className="absolute inset-0 overflow-y-auto"
-        onPointerDown={() => setState({ pageSel: [] })}
-        role="listbox"
-        aria-label="Pages"
-        aria-multiselectable
-      >
-        <div
-          ref={grid}
-          className={cn("relative grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-x-4 gap-y-5 px-8 pt-7 pb-24", drag && "cursor-grabbing")}
-        >
-          {tab.pages.map((p, i) => (
-            <Thumb
-              key={`${tab.version}:${i}`}
-              i={i}
-              p={p}
-              renderer={renderer}
-              selected={sel.includes(i)}
-              dimmed={!!drag && drag.indices.includes(i)}
-              annos={byPage.get(i)}
-              onPointerDown={onThumbDown}
-            />
-          ))}
-          {drag?.line ? (
-            <div
-              className="pointer-events-none absolute w-0.5 rounded-full bg-[#2747c0] transition-[left,top] duration-75"
-              style={{ left: drag.line.left - 1, top: drag.line.top, height: drag.line.height - 8 }}
-            />
-          ) : null}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageActions tab={tab} />
+      <div className="relative min-h-0 flex-1">
+        <div ref={scroller} data-pages-scroller className="absolute inset-0 scroll-py-5 overflow-y-auto" onPointerDown={() => setState({ pageSel: [] })}>
+          <div
+            ref={grid}
+            data-pages-grid
+            role="listbox"
+            aria-label="Pages"
+            aria-multiselectable
+            className={cn("relative grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-x-4 gap-y-5 px-8 pt-7 pb-12", drag && "cursor-grabbing")}
+            onFocus={() => (focused.current = true)}
+            onBlur={(e) => {
+              // Focus that goes nowhere (a thumbnail was replaced) still belongs to the grid.
+              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focused.current = false
+            }}
+          >
+            {tab.pages.map((p, i) => (
+              <Thumb
+                key={`${tab.version}:${i}`}
+                i={i}
+                count={tab.pages.length}
+                p={p}
+                renderer={renderer}
+                selected={sel.includes(i)}
+                current={i === current}
+                dimmed={!!drag && drag.indices.includes(i)}
+                annos={byPage.get(i)}
+                onPointerDown={onThumbDown}
+              />
+            ))}
+            {drag?.line ? (
+              <div
+                aria-hidden
+                className="pointer-events-none absolute w-0.5 rounded-full bg-[#2747c0] transition-[left,top] duration-75"
+                style={{ left: drag.line.left - 1, top: drag.line.top, height: drag.line.height - 8 }}
+              />
+            ) : null}
+          </div>
         </div>
+        <div data-pages-status role="status" aria-live="polite" className="sr-only" />
       </div>
       {drag ? (
         <div
@@ -451,56 +577,82 @@ export function Organizer({ tab }: { tab: Tab }) {
           {drag.indices.length === 1 ? `Page ${drag.indices[0] + 1}` : `${drag.indices.length} pages`}
         </div>
       ) : null}
-      <ActionBar tab={tab} />
     </div>
   )
 }
 
-/** Keyboard actions in the Pages view. Returns true when the key was used. */
+const NAV_KEYS = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown"]
+
+/**
+ * Keyboard actions in the Pages view, following the listbox pattern. Arrows move the focused page
+ * (Up and Down by a row) and select it; Shift extends from the anchor; ⌘ moves focus alone, and
+ * Space then toggles. Returns true when the key was used.
+ */
 export function organizerKey(e: KeyboardEvent, tab: Tab) {
   const sel = [...getState().pageSel].sort((a, b) => a - b)
   const mod = e.metaKey || e.ctrlKey
   const key = e.key.toLowerCase()
-  const run = (fn: () => unknown) => {
+  const count = tab.pages.length
+  const active = document.activeElement
+  const inGrid = !!active?.closest("[data-pages-grid]")
+  // A button or menu outside the grid keeps Space, Enter and paging keys for itself.
+  const elsewhere = !inGrid && !!active && active !== document.body
+  const at = Math.min(cursor, count - 1)
+  const run = (fn: () => unknown, said?: string) => {
     e.preventDefault()
-    change(tab, fn)
+    change(tab, fn, said)
     return true
   }
   if (mod && key === "a") {
     e.preventDefault()
     setState({ pageSel: tab.pages.map((_, i) => i) })
+    announce(`Selected all ${pagesLabel(count)}`)
     return true
   }
   if (e.key === "Escape" && sel.length) {
     setState({ pageSel: [] })
+    announce("No pages selected")
     return true
   }
-  if (!sel.length) {
-    if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key) && !mod) {
-      e.preventDefault()
-      setState({ pageSel: [0] })
+  if (NAV_KEYS.includes(e.key) && !e.altKey) {
+    if (elsewhere && !e.key.startsWith("Arrow")) return false
+    e.preventDefault()
+    // From outside the grid, the first key brings focus to the page it left off on.
+    if (!inGrid) {
+      setCursor(at)
+      if (!sel.length) selectOnly(at)
       return true
     }
-    return false
+    const { cols, rows } = gridShape()
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols, PageDown: cols * rows, PageUp: -cols * rows }[e.key]
+    let next = e.key === "Home" ? 0 : e.key === "End" ? count - 1 : at + (step || 0)
+    // Up and Down stay in the same column: past the first or last row they stop.
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") next = next < 0 || next >= count ? at : next
+    next = Math.max(0, Math.min(count - 1, next))
+    setCursor(next)
+    if (e.shiftKey) extendTo(next)
+    else if (!mod) selectOnly(next)
+    return true
   }
-  if (mod && key === "d") return run(() => duplicatePages(sel))
-  if (mod) return false
-  if (e.key === "Delete" || e.key === "Backspace") return run(() => deletePages(sel))
-  if (key === "r") return run(() => rotatePages(sel, e.shiftKey ? -90 : 90))
-  if (e.key === "Enter") {
+  if (inGrid && e.key === " " && !mod) {
     e.preventDefault()
-    showPageLater(sel[0])
+    if (e.shiftKey) extendTo(at)
+    else toggle(at)
+    return true
+  }
+  if (e.key === "Enter" && !mod && !elsewhere) {
+    const page = inGrid ? at : sel[0]
+    if (page == null) return false
+    e.preventDefault()
+    showPageLater(page)
     setView("sign")
     return true
   }
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
-  if (step) {
-    e.preventDefault()
-    const last = getState().pageSel[getState().pageSel.length - 1]
-    const next = Math.max(0, Math.min(tab.pages.length - 1, last + step))
-    setState({ pageSel: e.shiftKey ? [...new Set([...getState().pageSel, next])] : [next] })
-    document.querySelector(`[data-thumb="${next}"]`)?.scrollIntoView({ block: "nearest" })
-    return true
-  }
+  if (!sel.length) return false
+  const which = whichPages(sel)
+  if (mod && key === "d") return run(() => duplicatePages(sel), `Duplicated ${which}`)
+  if (mod) return false
+  if (e.key === "Delete" || e.key === "Backspace") return run(() => deletePages(sel))
+  if (key === "r") return run(() => rotatePages(sel, e.shiftKey ? -90 : 90), `Turned ${which} ${e.shiftKey ? "left" : "right"}`)
   return false
 }

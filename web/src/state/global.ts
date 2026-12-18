@@ -2,46 +2,32 @@ import { toast } from "sonner"
 import { organizerKey } from "@/components/organizer"
 import { copyPdfPicture } from "@/components/viewer"
 import { collectLayout, aiMatches, fillKinds, ruleMatches, type Match } from "@/lib/autofill"
-import { clamp, formatDate } from "@/lib/constants"
+import { clamp } from "@/lib/constants"
 import { b64ToBytes, bytesToB64, callNative, isNative, tellNative } from "@/lib/native"
 import { baselineRatio, textWidth } from "@/lib/pdf"
-import { pictureFromBlob, pictureFromBytes } from "@/lib/picture"
-import { SHAPES } from "@/lib/shapes"
+import { pictureFromBlob } from "@/lib/picture"
 import { docName, isSignatureImage, signatureFromFile } from "@/lib/signature"
-import type { Slot, TextAnno } from "@/lib/types"
+import type { Slot } from "@/lib/types"
 import {
   addPastedText,
   addPicture,
-  closeTab,
-  commitEditing,
-  duplicateAnno,
   goToPage,
   nudge,
-  openDialog,
+  nudgeAnnos,
   openIncoming,
-  pickPicture,
-  placeDetail,
-  placeSlot,
-  redo,
-  removeAnno,
-  exportActive,
   scrollViewer,
-  selectedAnno,
   signedBytes,
   select,
+  selectAllOnPage,
   setMode,
-  smartFill,
   stepTab,
   switchTab,
-  toggleMode,
-  undo,
-  zoomFit,
-  zoomIn,
-  zoomOut,
 } from "./docs"
-import { saveActive, saveAll } from "./library"
-import { changeStyle, setSlot } from "./sets"
+import { saveAll } from "./library"
+import { setSlot } from "./sets"
 import { isCommandOpen, setCommandOpen } from "./command"
+import { applies, barMenus, barState, commandForKey, commandsFor, contextNow, findCommand, menuEntries, runCommand, sheetSections, type MenuKind } from "./commands"
+import { copyItems, pasteHereAt, pasteItemsFrom } from "./item-clipboard"
 import { activeSet, activeTab, getState, setState, subscribe } from "./store"
 import { applyTheme } from "./theme"
 
@@ -49,7 +35,7 @@ const isEditable = (el: Element | null) =>
   !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable)
 
 /** A dialog, menu or popover is open: the page's own shortcuts step aside. */
-function overlayOpen() {
+export function overlayOpen() {
   const s = getState()
   if (s.keysOpen || s.settingsOpen || s.aboutOpen || s.welcome || s.setDialog || s.draw || s.tool || s.confirm || s.renameOpen || isCommandOpen()) return true
   // Base UI keeps some closed popups in the page, marked data-closed.
@@ -58,29 +44,6 @@ function overlayOpen() {
       .map((sel) => `${sel}:not([data-closed])`)
       .join(", ")
   )
-}
-
-function needDoc() {
-  if (activeTab()) return true
-  toast("Open a PDF first.")
-  return false
-}
-
-// Single keys pick a tool, as in design apps. They are ignored while typing.
-function toolKey(key: string) {
-  const tools: Record<string, () => void> = {
-    s: () => placeSlot("signature"),
-    i: () => placeSlot("initials"),
-    t: () => needDoc() && toggleMode({ id: "text", type: "text" }),
-    d: () => needDoc() && placeDetail("Date", formatDate(activeSet().dateFormat), "detail:date"),
-    c: () => needDoc() && toggleMode({ id: "mark:check", type: "mark", kind: "check" }),
-    x: () => needDoc() && toggleMode({ id: "mark:cross", type: "mark", kind: "cross" }),
-    p: () => needDoc() && (getState().mode?.type === "image" ? setMode(null) : void pickPicture()),
-  }
-  for (const sh of SHAPES) tools[sh.key.toLowerCase()] = () => needDoc() && toggleMode({ id: `shape:${sh.kind}`, type: "shape", kind: sh.kind })
-  if (!tools[key]) return false
-  tools[key]()
-  return true
 }
 
 /** Moving through the document from the keyboard when nothing on the page is selected. */
@@ -122,9 +85,14 @@ const hasTextSelection = () => {
   return !!sel && !sel.isCollapsed && sel.toString().trim().length > 0
 }
 
-/** Copy on the page: a picked PDF picture is copied as a picture. Returns false to copy as usual. */
+/**
+ * Copy on the page: selected items, or a picked PDF picture. Returns false to copy as usual (text in
+ * a field, or the PDF's own text).
+ */
 function copyHere() {
-  if (isEditable(document.activeElement) || hasTextSelection() || !getState().pdfImage) return false
+  if (isEditable(document.activeElement) || hasTextSelection() || activeTab()?.view !== "sign") return false
+  if (copyItems()) return true
+  if (!getState().pdfImage) return false
   void copyPdfPicture()
   return true
 }
@@ -138,19 +106,17 @@ async function pasteBlob(blob: Blob) {
   }
 }
 
-/** Paste on the page: a picture becomes a picture on the page, text becomes a text item. */
+/** Paste on the page: copied items, or a picture or text from the clipboard as an item. */
 function pasteHere() {
   if (isEditable(document.activeElement) || overlayOpen() || !activeTab() || activeTab()!.view !== "sign") return false
-  callNative<{ image?: string; name?: string; text?: string }>("readPasteboard")
-    .then(async (r) => {
-      if (r?.image) addPicture(await pictureFromBytes(b64ToBytes(r.image), r.name || "Pasted picture.png"))
-      else if (r?.text?.trim()) addPastedText(r.text)
-      else toast("Nothing to paste.")
-    })
-    .catch((err) => {
-      console.error(err)
-      toast.error("Could not paste that.")
-    })
+  void pasteHereAt()
+  return true
+}
+
+/** Select All in the Mac's Edit menu: every item on the page in view. Returns false in a text field. */
+function selectAllHere() {
+  if (isEditable(document.activeElement) || overlayOpen() || activeTab()?.view !== "sign") return false
+  selectAllOnPage()
   return true
 }
 
@@ -168,12 +134,15 @@ function installClipboard() {
       toast("Copied")
       return
     }
-    if (!isNative && copyHere()) e.preventDefault()
+    if (isNative || isEditable(document.activeElement) || hasTextSelection() || activeTab()?.view !== "sign") return
+    if (copyItems(undefined, e)) return
+    if (copyHere()) e.preventDefault()
   })
   if (isNative) return
   // In a browser the paste event carries the clipboard. (The Mac app reads it in pasteHere.)
   document.addEventListener("paste", (e) => {
     if (isEditable(document.activeElement) || overlayOpen() || activeTab()?.view !== "sign") return
+    if (pasteItemsFrom(e)) return
     const items = [...(e.clipboardData?.items || [])]
     const pic = items.find((i) => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile()
     const text = e.clipboardData?.getData("text/plain")
@@ -193,6 +162,8 @@ function toggleSearch() {
   if (!overlayOpen()) setCommandOpen(true)
 }
 
+const isControl = (el: Element | null) => !!el?.closest?.('button, a, [role="tab"], [role="option"], [role="menuitem"], [role="checkbox"], [role="switch"]')
+
 function onKeyDown(e: KeyboardEvent) {
   // Works while typing too, as in Linear. In the Mac app it comes from the File menu.
   if (!isNative && e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === "k") {
@@ -201,27 +172,12 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (e.defaultPrevented || overlayOpen()) return
   const mod = e.metaKey || e.ctrlKey
-  const key = e.key.toLowerCase()
   const active = document.activeElement
   const inText = !!active?.hasAttribute("data-anno-text")
   const inField = isEditable(active) && !inText
   const t = activeTab()
 
-  // In the Mac app these come from the menu bar instead.
-  if (!isNative && mod) {
-    if (key === "s") return e.preventDefault(), void saveActive()
-    if (key === "e") return e.preventDefault(), void exportActive()
-    if (key === "o") return e.preventDefault(), void openDialog()
-    if (key === "f" && e.shiftKey) return e.preventDefault(), void smartFill()
-    if (key === "z" && !isEditable(active)) return e.preventDefault(), void (e.shiftKey ? redo() : undo())
-    if (key === "=" || key === "+") return e.preventDefault(), zoomIn()
-    if (key === "-") return e.preventDefault(), zoomOut()
-    if (key === "0") return e.preventDefault(), zoomFit()
-    if (key === ",") return e.preventDefault(), setState({ settingsOpen: true })
-  }
-
   // Tabs
-  if (e.ctrlKey && e.key === "Tab") return e.preventDefault(), stepTab(e.shiftKey ? -1 : 1)
   if (e.metaKey && e.shiftKey && (e.key === "]" || e.key === "}")) return e.preventDefault(), stepTab(1)
   if (e.metaKey && e.shiftKey && (e.key === "[" || e.key === "{")) return e.preventDefault(), stepTab(-1)
   if (e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
@@ -234,9 +190,19 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
 
-  if (!inField && !inText && !e.altKey && (e.key === "?" || (key === "/" && e.shiftKey)) && !mod) {
+  // Everything in the command list. In the Mac app, ⌘ shortcuts in the menu bar are left to it.
+  const c = contextNow("keys")
+  const cmd = commandForKey(e, c, inText, inField)
+  const bare = !mod && !e.altKey
+  const skip =
+    !cmd ||
+    (bare && e.repeat && cmd.group === "Place on the page") ||
+    // Place keys wait while items are selected, so a stray letter doesn't start placing.
+    (cmd.group === "Place on the page" && c.ids.length > 0) ||
+    (e.key === "Enter" && isControl(active))
+  if (!skip) {
     e.preventDefault()
-    setState({ keysOpen: true })
+    void runCommand(cmd, c)
     return
   }
 
@@ -245,21 +211,6 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
 
-  const a = selectedAnno()
-  if (mod && key === "d" && a) return e.preventDefault(), duplicateAnno(a.id)
-  // Font size steps, for the selected text or the text to come.
-  if (mod && !e.shiftKey && (e.key === "[" || e.key === "]") && !inField) {
-    e.preventDefault()
-    const size = a?.type === "text" ? a.size : activeSet().style.size
-    changeStyle({ size: clamp(e.key === "]" ? Math.floor(size) + 1 : Math.ceil(size) - 1, 5, 96) })
-    return
-  }
-  if (mod && a?.type === "text" && (key === "b" || key === "i" || key === "u")) {
-    e.preventDefault()
-    const k = ({ b: "bold", i: "italic", u: "underline" } as const)[key]
-    changeStyle({ [k]: !(a as TextAnno)[k] })
-    return
-  }
   if (e.key === "Escape") {
     if (getState().mode) setMode(null)
     else if (inText) (active as HTMLElement).blur()
@@ -268,15 +219,15 @@ function onKeyDown(e: KeyboardEvent) {
     return
   }
   if (inText || inField || mod || e.altKey) return
-  if (!a && !e.repeat && toolKey(key)) return e.preventDefault()
-  if (!a && !(active instanceof HTMLButtonElement && e.key === " ") && scrollKey(e)) return e.preventDefault()
-  if (!a) return
-  if (e.key === "Delete" || e.key === "Backspace") return e.preventDefault(), removeAnno(a.id)
+  const ids = c.ids
+  if (!ids.length && !(active instanceof HTMLButtonElement && e.key === " ") && scrollKey(e)) return e.preventDefault()
+  if (!ids.length) return
   const step = e.shiftKey ? 10 : 1
   const move = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key]
   if (move) {
     e.preventDefault()
-    nudge(a.id, move[0], move[1])
+    if (ids.length === 1) nudge(ids[0], move[0], move[1])
+    else nudgeAnnos(ids, move[0], move[1])
   }
 }
 
@@ -363,13 +314,35 @@ function installDrop() {
   })
 }
 
+// ---------- Opened with a document on first launch ----------
+/**
+ * The rule: a person who starts Smart Sign by opening a PDF (a double-click in Finder, Open With)
+ * lands on that PDF. If documents arrive while the first-launch welcome is showing and the person
+ * hasn't touched it yet, the welcome steps aside without being marked as seen. It plays on the next
+ * launch that starts without a document, and stays in Settings under Help. Once the person has
+ * clicked or typed in the welcome, a PDF opened later goes in behind it, as before: they chose to
+ * go through it, so it is not taken away from under them.
+ */
+let touched = false
+function noteTouch() {
+  touched = true
+  window.removeEventListener("pointerdown", noteTouch, true)
+  window.removeEventListener("keydown", noteTouch, true)
+}
+
+function deferWelcomeFor(files: unknown[]) {
+  if (!files.length || touched || !getState().welcome) return
+  setState({ welcome: false })
+}
+
 // ---------- Keeping the Mac app informed ----------
 function syncNative() {
   let dirty: boolean | null = null
   let doc: string | null | undefined
   subscribe(() => {
     const s = getState()
-    const d = s.tabs.some((t) => t.dirty)
+    // An export under way counts, so quitting waits for the file to be written.
+    const d = s.exporting || s.tabs.some((t) => t.dirty)
     if (d !== dirty) {
       dirty = d
       tellNative("dirty", { value: d })
@@ -381,6 +354,37 @@ function syncNative() {
       tellNative("doc", { name, path: t?.path || "" })
     }
   })
+}
+
+/**
+ * The Mac menu bar is built from the command list: the page sends the menus when they change, and
+ * which commands apply (and are ticked) whenever that changes, including when a dialog opens.
+ */
+function syncMenuBar() {
+  if (!isNative) return
+  let menus = ""
+  let state = ""
+  let timer = 0
+  const push = () => {
+    timer = 0
+    const c = contextNow("bar")
+    const m = JSON.stringify(barMenus(c))
+    const st = barState(c, overlayOpen())
+    const s = JSON.stringify(st)
+    if (m === menus && s === state) return
+    tellNative("menu", m === menus ? { state: st } : { menus: JSON.parse(m), state: st })
+    menus = m
+    state = s
+  }
+  // Soon, not every frame: typing changes the state on each key.
+  const later = () => {
+    if (!timer) timer = window.setTimeout(push, 40)
+  }
+  subscribe(later)
+  new MutationObserver(later).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-closed", "data-open"] })
+  document.addEventListener("focusin", later)
+  document.addEventListener("focusout", later)
+  push()
 }
 
 async function checkPdfDefault() {
@@ -406,17 +410,22 @@ export function installGlobal() {
   document.addEventListener("mousedown", onMouseDown)
   installDrop()
   installClipboard()
+  window.addEventListener("pointerdown", noteTouch, true)
+  window.addEventListener("keydown", noteTouch, true)
   syncNative()
+  syncMenuBar()
   if (isNative) callNative<{ version: string; updates: boolean; autoUpdate?: boolean }>("appInfo").then((appInfo) => setState({ appInfo }), () => {})
   checkAi()
   checkPdfDefault()
 
   if (isNative) {
     // No browser menu on right-click, except where text can be edited or is selected on the page.
+    // The page's own right-click menus (items, the page, blanks) open from the viewer.
     document.addEventListener("contextmenu", (e) => {
       const target = e.target as HTMLElement
-      if (isEditable(target) || target.closest?.("[data-anno-text]")) return
-      if (target.closest?.(".textLayer") && hasTextSelection()) return
+      if (target.closest?.("[data-anno-text]:focus") && !e.defaultPrevented) return
+      if (isEditable(target) && !target.closest?.("[data-anno-text]")) return
+      if (target.closest?.(".textLayer") && hasTextSelection() && !e.defaultPrevented) return
       e.preventDefault()
     })
   } else {
@@ -429,53 +438,25 @@ export function installGlobal() {
   window.signApp = {
     openPayload(p: { data: string; name: string; path: string } | { data: string; name: string; path: string }[]) {
       const list = Array.isArray(p) ? p : [p]
+      deferWelcomeFor(list)
       openIncoming(list.map((f) => ({ bytes: b64ToBytes(f.data), name: f.name, path: f.path || "" })))
     },
+    /** Runs a command from the list by id, or by the earlier names the menu bar and tests use. */
     command(cmd: string) {
-      if (cmd === "search") return toggleSearch()
-      const editing = isEditable(document.activeElement)
-      // With a dialog or menu open, menu bar commands would act on the page behind it.
-      if (overlayOpen() && !(editing && (cmd === "undo" || cmd === "redo"))) return
-      switch (cmd) {
-        case "open":
-        case "newTab":
-          return openDialog()
-        case "save":
-          return saveActive()
-        case "export":
-          return exportActive()
-        case "undo":
-          return editing ? document.execCommand("undo") : undo()
-        case "redo":
-          return editing ? document.execCommand("redo") : redo()
-        case "zoomIn":
-          return zoomIn()
-        case "zoomOut":
-          return zoomOut()
-        case "zoomFit":
-          return zoomFit()
-        case "autofill":
-          return smartFill()
-        case "shortcuts":
-          return setState({ keysOpen: true })
-        case "settings":
-          return setState({ settingsOpen: true })
-        case "about":
-          return setState({ aboutOpen: true })
-        case "closeTab":
-          commitEditing()
-          return closeTab()
-        case "nextTab":
-          return stepTab(1)
-        case "prevTab":
-          return stepTab(-1)
-        case "pdfDefaultChanged":
-          setState({ pdfDefault: true })
-          return toast("PDFs now open in Smart Sign")
+      if (cmd === "pdfDefaultChanged") {
+        setState({ pdfDefault: true })
+        return toast("PDFs now open in Smart Sign")
       }
+      const c = contextNow("bar")
+      const found = findCommand(cmd, c)
+      if (!found) return
+      // With a dialog or menu open, menu bar commands would act on the page behind it.
+      if (!found.overDialogs && overlayOpen() && !(c.typing && (found.id === "undo" || found.id === "redo"))) return
+      return runCommand(found, c)
     },
     copyHere,
     pasteHere,
+    selectAllHere,
     setTheme(v: "system" | "light" | "dark") {
       applyTheme(v, true)
     },
@@ -498,6 +479,26 @@ export function installGlobal() {
   window.__sign = {
     getState,
     setState,
+    /** The command list as it stands: what ⌘K, the menus and the sheet are built from. */
+    commands() {
+      const c = contextNow("bar")
+      return commandsFor(c).map((x) => ({
+        id: x.id,
+        label: x.label,
+        group: x.group,
+        keys: x.keys,
+        bar: x.bar,
+        menus: x.menus,
+        search: x.search,
+        sheet: x.sheet,
+        sheetLabel: x.sheetLabel,
+        runs: !!x.run,
+        applies: applies(x, c),
+      }))
+    },
+    sheet: sheetSections,
+    bar: () => barMenus(contextNow("bar")),
+    menu: (kind: MenuKind) => menuEntries(kind, contextNow("menu")).map((x) => x?.id ?? "-"),
     async debugMatches() {
       const t = activeTab()
       if (!t) return null

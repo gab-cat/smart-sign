@@ -1,33 +1,34 @@
 import { Collapsible } from "@base-ui/react/collapsible"
 import { NightSky } from "@/components/night-sky"
 import {
-  AlignLeftIcon,
+  TextAlignLeftIcon,
   ArrowUpRightIcon,
   BriefcaseIcon,
-  Building2Icon,
-  CalendarIcon,
+  BuildingsIcon,
+  CalendarBlankIcon,
   CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   CircleIcon,
   HashIcon,
   ImageIcon,
   KeyboardIcon,
-  MailIcon,
+  EnvelopeSimpleIcon,
   MapPinIcon,
-  PencilIcon,
+  PencilSimpleIcon,
   PhoneIcon,
   PlusIcon,
-  RefreshCwIcon,
-  Settings2Icon,
-  SlashIcon,
+  ArrowsClockwiseIcon,
+  SlidersHorizontalIcon,
+  LineSegmentIcon,
   SignatureIcon,
   SquareIcon,
   StampIcon,
-  TypeIcon,
+  TextTIcon,
   UserIcon,
+  IdentificationCardIcon,
   XIcon,
-} from "lucide-react"
+} from "@phosphor-icons/react"
 import { createElement, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -44,23 +45,28 @@ import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, Sele
 import { Spinner } from "@/components/ui/spinner"
 import { Toggle } from "@/components/ui/toggle"
 import { SlotTiles } from "@/components/slot-tiles"
+import { StampRow } from "@/components/stamp-row"
 import { StyleControls } from "@/components/style-controls"
 import { Tip } from "@/components/tip"
 import { formatDate, SWATCHES } from "@/lib/constants"
 import { callNative } from "@/lib/native"
 import { save } from "@/lib/persist"
 import { SHAPES, STROKES, isLine } from "@/lib/shapes"
-import { STAMPS } from "@/lib/stamps"
 import type { Anno, Mode, ShapeKind } from "@/lib/types"
 import { useBusy } from "@/lib/use-busy"
 import { cn } from "@/lib/utils"
 import { useBlanks } from "@/state/blanks"
+import { dismissBlank } from "@/state/finish"
+import { blankName, listedBlanks } from "@/lib/autofill"
 import { dragToPlace } from "@/state/drag"
-import { pickPicture, placeDate, placeDetail, placeSlot, removeAnno, revealBlank, revealItem, setMode, toggleMode } from "@/state/docs"
-import { changeShapeStyle, changeStyle, openSetDialog, selectSet } from "@/state/sets"
+import { pickPicture, placeDate, placeDetail, placeSlot, removeAnno, revealBlank, revealItem, setMode, setView, toggleMode } from "@/state/docs"
+import { changeShapeStyle, changeStyle, openSetDialog, selectSet, someoneElseSigns } from "@/state/sets"
 import { activeSet, activeTab, getState, setState, useApp } from "@/state/store"
+import { restyleAnnos, selectIds, selectedIds, toggleSelected } from "@/state/docs"
+import type { TextStyle } from "@/lib/types"
 
 const NEW_SET = "__new"
+const GUEST = "__guest"
 
 function Section({ title, action, fold, children }: { title: string; action?: ReactNode; fold?: boolean; children: ReactNode }) {
   const shut = useApp((s) => !!s.folded[title])
@@ -86,9 +92,9 @@ function Section({ title, action, fold, children }: { title: string; action?: Re
   return (
     <Collapsible.Root render={<section />} open={!shut} onOpenChange={toggle} className="flex flex-col pt-4">
       <h2 className="flex">
-        <Collapsible.Trigger className="group/fold -mx-1.5 flex h-6 flex-1 items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-press">
+        <Collapsible.Trigger data-keep-view className="group/fold -mx-1.5 flex h-6 flex-1 items-center gap-1 rounded-md px-1.5 text-xs font-semibold outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-press">
           {title}
-          <ChevronRightIcon aria-hidden className="size-3 transition-transform duration-150 group-data-[panel-open]/fold:rotate-90" />
+          <CaretRightIcon aria-hidden className="size-3 transition-transform duration-150 group-data-[panel-open]/fold:rotate-90" />
           <span className="ml-auto font-normal">{action}</span>
         </Collapsible.Trigger>
       </h2>
@@ -102,7 +108,7 @@ function Section({ title, action, fold, children }: { title: string; action?: Re
 function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
     <Tip label={label}>
-      <Button variant="ghost" size="icon-xs" aria-label={label} onClick={onClick}>
+      <Button variant="ghost" size="icon-xs" aria-label={label} data-keep-view onClick={onClick}>
         {children}
       </Button>
     </Tip>
@@ -111,15 +117,15 @@ function IconAction({ label, onClick, children }: { label: string; onClick: () =
 
 export function detailIcon(key: string) {
   const k = key.toLowerCase()
-  if (/\bdate\b|birth/.test(k)) return CalendarIcon
-  if (/e-?mail/.test(k)) return MailIcon
+  if (/\bdate\b|birth/.test(k)) return CalendarBlankIcon
+  if (/e-?mail/.test(k)) return EnvelopeSimpleIcon
   if (/phone|mobile|cell|\btel\b/.test(k)) return PhoneIcon
   if (/address|street|city|zip|postal/.test(k)) return MapPinIcon
-  if (/company|organi[sz]ation|employer|business|firm/.test(k)) return Building2Icon
+  if (/company|organi[sz]ation|employer|business|firm/.test(k)) return BuildingsIcon
   if (/title|position|role|job|designation/.test(k)) return BriefcaseIcon
   if (/\bno\b|number|\bid\b|#/.test(k)) return HashIcon
   if (/name/.test(k)) return UserIcon
-  return AlignLeftIcon
+  return TextAlignLeftIcon
 }
 
 function SetPicker() {
@@ -128,13 +134,14 @@ function SetPicker() {
   return (
     <Select
       value={activeSetId}
-      items={[...sets.map((s) => ({ value: s.id, label: s.name })), { value: NEW_SET, label: "New set…" }]}
+      items={[...sets.map((s) => ({ value: s.id, label: s.name })), { value: NEW_SET, label: "New set…" }, { value: GUEST, label: "Someone else signs…" }]}
       onValueChange={(v) => {
         if (v === NEW_SET) openSetDialog(null)
+        else if (v === GUEST) someoneElseSigns()
         else if (v) selectSet(String(v))
       }}
     >
-      <SelectTrigger aria-label="Signature set" className="h-8 w-full bg-card dark:bg-card dark:hover:bg-accent">
+      <SelectTrigger aria-label="Signature set" data-keep-view className="h-8 w-full bg-card dark:bg-card dark:hover:bg-accent">
         <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
@@ -148,6 +155,10 @@ function SetPicker() {
           <PlusIcon />
           New set…
         </SelectItem>
+        <SelectItem value={GUEST}>
+          <IdentificationCardIcon />
+          Someone else signs…
+        </SelectItem>
       </SelectContent>
     </Select>
   )
@@ -157,7 +168,7 @@ function SignatureSection() {
   const set = useApp(activeSet)
   const mode = useApp((s) => s.mode)
   return (
-    <Section title="Signatures" action={<IconAction label="Edit set" onClick={() => openSetDialog(set.id)}><PencilIcon /></IconAction>}>
+    <Section title="Signatures" action={<IconAction label="Edit set" onClick={() => openSetDialog(set.id)}><PencilSimpleIcon /></IconAction>}>
       <SetPicker />
       <div data-tour="signature">
       <SlotTiles
@@ -199,7 +210,7 @@ function DetailsSection() {
   const set = useApp(activeSet)
   const filled = set.details.filter((d) => d.key.trim() && d.value.trim())
   return (
-    <Section title="Details" action={<IconAction label="Edit details" onClick={() => openSetDialog(set.id, "details")}><PencilIcon /></IconAction>}>
+    <Section title="Details" action={<IconAction label="Edit details" onClick={() => openSetDialog(set.id, "details")}><PencilSimpleIcon /></IconAction>}>
       <div className="-mx-2 flex flex-col" key={set.id}>
         {!filled.length ? (
           <button
@@ -225,7 +236,7 @@ const SHAPE_ICONS: Record<ShapeKind | "check" | "cross", typeof SquareIcon> = {
   cross: XIcon,
   rect: SquareIcon,
   ellipse: CircleIcon,
-  line: SlashIcon,
+  line: LineSegmentIcon,
   arrow: ArrowUpRightIcon,
 }
 
@@ -262,7 +273,7 @@ function ShapeMenu() {
           }
         >
           <Icon />
-          <ChevronDownIcon className="size-3! opacity-70" />
+          <CaretDownIcon className="size-3! opacity-70" />
         </DropdownMenuTrigger>
       </Tip>
       <DropdownMenuContent align="end" className="w-44">
@@ -360,10 +371,19 @@ function TextSection() {
   const set = useApp(activeSet)
   const mode = useApp((s) => s.mode)
   const shapeStyle = useApp((s) => s.shapeStyle)
-  const selected = useApp((s) => {
+  const one = useApp((s) => {
     const t = activeTab(s)
     return t && s.selected != null ? t.annos.find((a) => a.id === s.selected) || null : null
   })
+  // Several selected: the style shown is the first text item's, and a change goes to all of them.
+  const many = useApp((s) => (s.selection.length > 1 ? s.selection.length : 0))
+  const firstText = useApp((s) => {
+    if (s.selection.length < 2) return null
+    const t = activeTab(s)
+    return t?.annos.find((a) => a.type === "text" && s.selection.includes(a.id)) || null
+  })
+  const selected = many ? firstText : one
+  const restyle = (patch: Partial<TextStyle>) => (many ? restyleAnnos(selectedIds(), patch) : changeStyle(patch))
   const shapeKind = selected?.type === "shape" ? selected.kind : mode?.type === "shape" ? mode.kind : null
   const style =
     selected?.type === "text"
@@ -371,8 +391,9 @@ function TextSection() {
       : selected?.type === "mark" || selected?.type === "stamp"
         ? { ...set.style, color: selected.color }
         : set.style
-  const title =
-    selected?.type === "text"
+  const title = many
+    ? `${many} items selected`
+    : selected?.type === "text"
       ? "Selected text"
       : selected?.type === "mark"
         ? "Selected mark"
@@ -394,7 +415,7 @@ function TextSection() {
             onPointerDown={(e) => dragToPlace(e, () => ({ id: "text", type: "text" }))}
             className="h-8 min-w-0 flex-1 justify-center gap-1.5 bg-card px-2 data-[pressed]:bg-brand-soft"
           >
-            <TypeIcon />
+            <TextTIcon />
             Text
           </Toggle>
         </Tip>
@@ -421,31 +442,16 @@ function TextSection() {
           line={isLine(shapeKind)}
         />
       ) : (
-        <StyleControls key="text" value={style} onChange={changeStyle} />
+        <StyleControls key="text" value={style} onChange={restyle} />
       )}
     </Section>
   )
 }
 
 function StampsSection() {
-  const mode = useApp((s) => s.mode)
   return (
     <Section title="Stamps" fold>
-      <div className="flex gap-1.5">
-        {STAMPS.map((st) => (
-          <Tip key={st.label} label={st.tip}>
-            <Toggle
-              variant="outline"
-              pressed={mode?.id === "stamp:" + st.label}
-              onPressedChange={needDoc(() => toggleMode({ id: "stamp:" + st.label, type: "stamp", label: st.label, dated: st.dated }))}
-              onPointerDown={(e) => dragToPlace(e, () => ({ id: "stamp:" + st.label, type: "stamp", label: st.label, dated: st.dated }))}
-              className="h-8 min-w-0 flex-auto justify-center bg-card px-2 text-xs font-medium data-[pressed]:bg-brand-soft"
-            >
-              {st.label}
-            </Toggle>
-          </Tip>
-        ))}
-      </div>
+      <StampRow />
     </Section>
   )
 }
@@ -461,7 +467,7 @@ function itemName(a: Anno) {
 
 function itemIcon(a: Anno) {
   if (a.type === "sig") return SignatureIcon
-  if (a.type === "text") return TypeIcon
+  if (a.type === "text") return TextTIcon
   if (a.type === "image") return ImageIcon
   if (a.type === "stamp") return StampIcon
   return SHAPE_ICONS[a.kind]
@@ -470,8 +476,10 @@ function itemIcon(a: Anno) {
 /** Everything placed on the document, by page, and the blanks nobody has filled yet. */
 function DocumentSection() {
   const tab = useApp(activeTab)
-  const selected = useApp((s) => s.selected)
-  const blanks = useBlanks(tab || null)
+  const selection = useApp((s) => s.selection)
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const all = useBlanks(tab || null)
+  const blanks = all && listedBlanks(all)
   if (!tab) return null
   const multi = tab.pages.length > 1
   const items = [...tab.annos].sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x)
@@ -487,7 +495,7 @@ function DocumentSection() {
             .map((a, i) => {
               const Icon = itemIcon(a)
               const name = itemName(a)
-              const active = a.id === selected
+              const active = selection.includes(a.id)
               return (
                 <div
                   key={a.id}
@@ -497,7 +505,18 @@ function DocumentSection() {
                 >
                   <button
                     type="button"
-                    onClick={() => revealItem(a.id)}
+                    onClick={(e) => {
+                      // Shift-click selects the run of items from the last one clicked; ⌘-click adds or removes one.
+                      if (e.shiftKey && anchor != null && items.some((x) => x.id === anchor)) {
+                        const from = items.findIndex((x) => x.id === anchor)
+                        const to = items.findIndex((x) => x.id === a.id)
+                        selectIds(items.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id))
+                        return
+                      }
+                      setAnchor(a.id)
+                      if (e.metaKey) return toggleSelected(a.id)
+                      revealItem(a.id)
+                    }}
                     className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-press"
                   >
                     <Icon className="size-3.5 shrink-0" />
@@ -524,17 +543,31 @@ function DocumentSection() {
             <span className="tabular-nums">{blanks.length}</span>
           </div>
           {blanks.map((b, i) => (
-            <button
-              key={`${b.page}:${Math.round(b.x0)}:${Math.round(b.y1)}`}
-              type="button"
+            <div
+              key={b.id}
               style={{ "--i": i } as React.CSSProperties}
-              onClick={() => revealBlank(b)}
-              className="enter flex h-7 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-press"
+              className="enter group/item flex h-7 items-center rounded-md transition-colors hover:bg-accent"
             >
-              <span aria-hidden className="size-3.5 shrink-0 rounded-[3px] border border-dashed border-current opacity-60" />
-              <span className="min-w-0 flex-1 truncate">{b.label}</span>
-              {multi ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">p. {b.page + 1}</span> : null}
-            </button>
+              <button
+                type="button"
+                onClick={() => revealBlank(b)}
+                className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-press"
+              >
+                <span aria-hidden className="size-3.5 shrink-0 rounded-[3px] border border-dashed border-current opacity-60" />
+                <span className="min-w-0 flex-1 truncate">{b.label || blankName(b)}</span>
+                {multi ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">p. {b.page + 1}</span> : null}
+              </button>
+              {/* Detected blanks can be wrong: this takes one off the list and the count, saved with the document. */}
+              <button
+                type="button"
+                aria-label={"Not a blank: " + (b.label || blankName(b))}
+                title="Not a blank"
+                onClick={() => dismissBlank(tab.id, b)}
+                className="mr-1 grid size-5 shrink-0 place-items-center rounded opacity-0 outline-none transition-[opacity,background-color] group-hover/item:opacity-100 hover:bg-destructive/10 hover:[&_svg]:text-destructive active:bg-destructive/15 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </div>
           ))}
         </div>
       ) : null}
@@ -554,7 +587,7 @@ function SettingsButton() {
         data-tour="settings"
         onClick={() => setState({ settingsOpen: true })}
       >
-        <Settings2Icon />
+        <SlidersHorizontalIcon />
         Settings
         {ready ? <span aria-hidden className="absolute top-1 left-5 size-1.5 rounded-full bg-brand ring-2 ring-background" /> : null}
       </Button>
@@ -582,9 +615,32 @@ function UpdateRow() {
         setBusy(false)
       }}
     >
-      {busy ? <Spinner /> : <RefreshCwIcon />}
+      {busy ? <Spinner /> : <ArrowsClockwiseIcon />}
       {busy ? "Restarting" : `Restart to update to ${version}`}
     </Button>
+  )
+}
+
+/**
+ * The tools that place things on the page. In Pages they have nothing to act on, so they are quieted
+ * (only faded, so the sidebar keeps its layout), and using one goes back to Sign, where it works.
+ * Choosing a set, editing it and folding a section still work in place.
+ */
+function SigningTools({ children }: { children: ReactNode }) {
+  const pages = useApp((s) => activeTab(s)?.view === "pages")
+  const toSign = (e: React.SyntheticEvent) => {
+    if (!pages || (e.target as HTMLElement).closest("[data-keep-view]")) return
+    setView("sign")
+  }
+  return (
+    <div
+      data-quiet={pages ? "" : undefined}
+      onPointerDownCapture={toSign}
+      onClickCapture={toSign}
+      className="transition-opacity duration-200 data-[quiet]:opacity-45 data-[quiet]:focus-within:opacity-90 data-[quiet]:hover:opacity-75"
+    >
+      {children}
+    </div>
   )
 }
 
@@ -596,10 +652,12 @@ export function Sidebar() {
         <SearchButton />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 pb-5">
-        <SignatureSection />
-        <DetailsSection />
-        <TextSection />
-        <StampsSection />
+        <SigningTools>
+          <SignatureSection />
+          <DetailsSection />
+          <TextSection />
+          <StampsSection />
+        </SigningTools>
         <DocumentSection />
       </div>
       <footer className="flex shrink-0 flex-col gap-2 border-t px-3.5 py-2.5">

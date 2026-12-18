@@ -1,5 +1,5 @@
 import { stampBorderPath, stampLayout, STAMP_BORDER } from "@/lib/stamps"
-import { CopyIcon, CopyPlusIcon, Trash2Icon } from "lucide-react"
+import { CopyIcon, StackPlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Tip } from "@/components/tip"
@@ -19,6 +19,10 @@ import {
   updateAnno,
 } from "@/state/docs"
 import { activeTab, getState, setState, useApp } from "@/state/store"
+import { groupMoveLimit, moveAnnos, selectedIds, toggleSelected } from "@/state/docs"
+import { keysOf } from "@/state/commands"
+import { blanksWithout, snapMove } from "@/state/finish"
+import type { Blank } from "@/lib/autofill"
 
 export function textCss(s: TextStyle, scale: number): React.CSSProperties {
   return {
@@ -123,19 +127,19 @@ function ItemBar({ id, leaving }: { id: number; leaving: boolean }) {
       onPointerDown={stop}
       className="enter-pop absolute bottom-[calc(100%+9px)] -left-[5px] z-10 flex gap-px rounded-md border bg-popover p-0.5 font-sans text-[13px] leading-none font-normal not-italic no-underline text-popover-foreground"
     >
-      <Tip label="Duplicate" keys="⌘ D" side="top">
+      <Tip label="Duplicate" keys={keysOf("duplicate")} side="top">
         <Button variant="ghost" size="icon-xs" aria-label="Duplicate" onClick={() => duplicateAnno(id)}>
           <CopyIcon />
         </Button>
       </Tip>
-      <Tip label="Copy to every page" side="top">
+      <Tip label="Copy to every page" keys={keysOf("copyToAll")} side="top">
         <Button variant="ghost" size="icon-xs" aria-label="Copy to every page" onClick={() => copyToAllPages(id)}>
-          <CopyPlusIcon />
+          <StackPlusIcon />
         </Button>
       </Tip>
-      <Tip label="Delete" keys="⌫" side="top">
+      <Tip label="Delete" keys={keysOf("delete")} side="top">
         <Button variant="destructive-ghost" size="icon-xs" aria-label="Delete" onClick={() => removeAnno(id)}>
-          <Trash2Icon />
+          <TrashIcon />
         </Button>
       </Tip>
     </div>
@@ -168,15 +172,17 @@ function TextBody({ a, scale, onEditing }: { a: TextAnno; scale: number; onEditi
   }, [wantsEdit])
 
   return (
+    <>
     <div
       ref={ref}
       className="anno-text"
+      data-cells={a.cell ? "" : undefined}
       // plaintext-only keeps pasted formatting out.
       contentEditable={"plaintext-only" as unknown as boolean}
       suppressContentEditableWarning
       spellCheck={false}
       data-anno-text
-      style={textCss(a, scale)}
+      style={{ ...textCss(a, scale), ...boxedCss(a, scale) }}
       onInput={(e) => {
         const t = activeTab()
         if (!t) return
@@ -193,6 +199,9 @@ function TextBody({ a, scale, onEditing }: { a: TextAnno; scale: number; onEditi
       }}
       onBlur={(e) => {
         onEditing(false)
+        // WebKit keeps the caret in a box that lost focus, and the next key (S, T, D…) would type into it.
+        const sel = window.getSelection()
+        if (sel?.anchorNode && e.currentTarget.contains(sel.anchorNode)) sel.removeAllRanges()
         const text = readText(e.currentTarget)
         const before = edit.current
         edit.current = null
@@ -210,23 +219,95 @@ function TextBody({ a, scale, onEditing }: { a: TextAnno; scale: number; onEditi
         if (a.fresh || text !== a.text) updateAnno(a.id, { text, fresh: false } as Partial<Anno>, "none")
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" || (e.key === "Enter" && a.cell)) {
           e.preventDefault()
           e.stopPropagation()
           e.currentTarget.blur()
         }
       }}
     />
+    {a.cell ? <CellLetters a={a} scale={scale} /> : null}
+    </>
   )
 }
 
-type Props = { a: Anno; scale: number; page: PageInfo; selected: boolean; flash: boolean }
+/**
+ * Text that fills a form's boxes. A multi-line field wraps at its width. On character boxes the
+ * typed text is laid out in a fixed-width font, one box per character, so the caret steps from box
+ * to box; it is drawn invisibly and CellLetters shows each letter centred in its box.
+ */
+function boxedCss(a: TextAnno, scale: number): React.CSSProperties {
+  if (a.cell) {
+    // Courier's characters are 0.6 of the font size wide; the spacing makes each one a box wide.
+    return {
+      fontFamily: FONT_CSS.courier,
+      fontWeight: 400,
+      fontStyle: "normal",
+      letterSpacing: (a.cell - 0.6 * a.size) * scale,
+      color: "transparent",
+      caretColor: a.color,
+      textDecoration: "none",
+    }
+  }
+  if (a.wrap) return { width: a.wrap * scale, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }
+  return {}
+}
 
-export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash }: Props) {
+function CellLetters({ a, scale }: { a: TextAnno; scale: number }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute top-0 left-0 flex whitespace-pre" style={textCss(a, scale)}>
+      {[...a.text].map((ch, k) => (
+        <span key={k} className="inline-block text-center" style={{ width: a.cell! * scale }}>
+          {ch}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** `group`: the item is one of several selected, so it shows no handles and no bar. */
+type Props = { a: Anno; scale: number; page: PageInfo; selected: boolean; group?: boolean; flash: boolean }
+
+/** Drags every selected item together, then moves them as one undo step. A click without a drag selects just this one. */
+function dragGroup(e: React.PointerEvent, id: number, ids: number[], scale: number) {
+  const box = e.currentTarget as HTMLElement
+  const t = activeTab()
+  if (!t) return
+  const items = ids.map((x) => t.annos.find((a) => a.id === x)).filter((a): a is Anno => !!a)
+  const els = items.map((a) => document.querySelector<HTMLElement>(`[data-anno="${a.id}"]`))
+  const sx = e.clientX
+  const sy = e.clientY
+  let moved = false
+  let d = { dx: 0, dy: 0 }
+  capturePointer(box, e.pointerId)
+  const move = (ev: PointerEvent) => {
+    if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return
+    moved = true
+    d = groupMoveLimit(ids, (ev.clientX - sx) / scale, (ev.clientY - sy) / scale)
+    items.forEach((a, k) => {
+      const n = els[k]
+      if (!n) return
+      n.style.left = `${(a.x + d.dx) * scale}px`
+      n.style.top = `${(a.y + d.dy) * scale}px`
+    })
+  }
+  const up = () => {
+    box.removeEventListener("pointermove", move)
+    box.removeEventListener("pointerup", up)
+    box.removeEventListener("pointercancel", up)
+    if (moved) moveAnnos(ids, d.dx, d.dy)
+    else select(id)
+  }
+  box.addEventListener("pointermove", move)
+  box.addEventListener("pointerup", up)
+  box.addEventListener("pointercancel", up)
+}
+
+export const AnnoView = memo(function AnnoView({ a, scale, page, selected, group = false, flash }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [barFor, barLeaving] = useLeaving(selected && !dragging ? a.id : null)
+  const [barFor, barLeaving] = useLeaving(selected && !group && !dragging ? a.id : null)
   // A shape's size while one of its handles is dragged.
   const [live, setLive] = useState<Partial<ShapeAnno> | null>(null)
 
@@ -239,6 +320,17 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
     if (isEditing && text!.contains(e.target as Node)) return // selecting text while editing
     e.preventDefault()
     e.stopPropagation()
+    // Shift-click adds the item to the selection, or takes it out.
+    if (e.shiftKey) {
+      if (isEditing) text!.blur()
+      toggleSelected(a.id)
+      return
+    }
+    const ids = selectedIds()
+    if (ids.length > 1 && ids.includes(a.id)) {
+      if (isEditing) text!.blur()
+      return dragGroup(e, a.id, ids, scale)
+    }
     select(a.id)
     if (isEditing) text!.blur()
 
@@ -250,6 +342,9 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
     const h0 = a.type === "text" ? box.offsetHeight / scale : a.h
     let next: Partial<Anno> & { x: number; y: number; w: number; h: number } = { x: a.x, y: a.y, w: w0, h: h0 }
     let moved = false
+    // The blanks it could snap into, read once the drag starts; and where it snaps to now.
+    let snapBlanks: Blank[] | undefined
+    let snapped: Partial<Anno> | null = null
     capturePointer(box, e.pointerId)
 
     const move = (ev: PointerEvent) => {
@@ -283,8 +378,21 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
         box.style.height = `${next.h * scale}px`
       } else {
         next = { ...next, x: clamp(a.x + dx, 0, Math.max(0, page.w - w0)), y: clamp(a.y + dy, 0, Math.max(0, page.h - h0)) }
-        box.style.left = `${next.x * scale}px`
-        box.style.top = `${next.y * scale}px`
+        // Near a blank, text, signatures and marks snap into it as Smart Fill places them; ⌘ moves freely.
+        const t = activeTab()
+        snapped = null
+        if (t && !ev.metaKey && (a.type === "text" || a.type === "sig" || a.type === "mark")) {
+          snapBlanks ??= blanksWithout(t, a.id)
+          snapped = snapMove(t, a, snapBlanks, next.x, next.y, w0, h0)
+        }
+        const at = snapped ? { ...next, ...(snapped as { x: number; y: number }) } : next
+        box.style.left = `${at.x * scale}px`
+        box.style.top = `${at.y * scale}px`
+        if (a.type !== "text") {
+          const s = snapped as { w?: number; h?: number } | null
+          box.style.width = `${(s?.w ?? a.w) * scale}px`
+          box.style.height = `${(s?.h ?? a.h) * scale}px`
+        }
       }
     }
     const up = (ev: PointerEvent) => {
@@ -295,6 +403,7 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
         setDragging(false)
         setLive(null)
         if (handle === "start" || handle === "end") updateAnno(a.id, next as Partial<Anno>)
+        else if (snapped && !resize) updateAnno(a.id, snapped)
         else updateAnno(a.id, resize ? ({ w: next.w, h: next.h } as Partial<Anno>) : { x: next.x, y: next.y })
       } else if (text && !handle) caretAt(text, ev.clientX, ev.clientY)
     }
@@ -327,6 +436,11 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       data-editing={editing ? "" : undefined}
       style={style}
       onPointerDown={onPointerDown}
+      onMouseDown={(e) => {
+        // A right-click opens the item's menu. It mustn't put a caret in a text item first.
+        const text = el.current?.querySelector("[data-anno-text]")
+        if (e.button === 2 && document.activeElement !== text) e.preventDefault()
+      }}
     >
       {a.type === "sig" ? <img src={a.src} alt={a.slot === "initials" ? "Initials" : "Signature"} draggable={false} /> : null}
       {a.type === "image" ? <img src={a.src} alt="Picture" draggable={false} /> : null}
@@ -334,12 +448,12 @@ export const AnnoView = memo(function AnnoView({ a, scale, page, selected, flash
       {a.type === "mark" ? <MarkSvg kind={a.kind} /> : null}
       {a.type === "stamp" ? <StampSvg label={a.label} date={a.date} /> : null}
       {a.type === "text" ? <TextBody a={a} scale={scale} onEditing={setEditing} /> : null}
-      {selected && ends ? (
+      {selected && !group && ends ? (
         <>
           <div data-handle="start" className="anno-handle cursor-move" style={{ left: pad + ends.start.x, top: pad + ends.start.y }} />
           <div data-handle="end" className="anno-handle cursor-move" style={{ left: pad + ends.end.x, top: pad + ends.end.y }} />
         </>
-      ) : selected && a.type !== "text" ? (
+      ) : selected && !group && a.type !== "text" ? (
         <div data-handle="resize" className="absolute -right-2 -bottom-2 size-[11px] cursor-nwse-resize rounded-[2px] border-[1.5px] border-[#2747c0] bg-white" />
       ) : null}
       {barFor != null ? <ItemBar id={barFor} leaving={barLeaving} /> : null}

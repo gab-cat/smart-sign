@@ -1,0 +1,156 @@
+/* Smart Sign's brand tokens: one source for the app and the website.
+   The app imports this file (web/src/index.css). The website gets a copy at site/assets/brand/tokens.css,
+   made by source/brand-sync.sh. Edit this file, never the copy, then run the sync.
+   Dark mode is the .dark class on <html> in both builds. */
+
+:root {
+  /* Brand colours, the same in both themes. */
+  --brand-blue: #1e3a8a; /* the accent in light mode */
+  --brand-blue-pale: #8ea8ff; /* the accent in dark mode */
+  --brand-paper: #faf8f5; /* warm paper: welcome, tour, About */
+  --brand-ink: #0f1b4d; /* text on the paper */
+  --brand-night: #050a1c; /* the sky at its darkest */
+  --brand-starlight: #f4efe6; /* stars and text on the night */
+
+  /* The sky. Night is midnight navy with an indigo glow; light mode is the same sky before dawn. */
+  --sky-night-top: #03061a;
+  --sky-night-mid: #07102f;
+  --sky-night-low: #0d1c52;
+  --sky-night-glow: rgb(120 92 255 / 0.2);
+  --sky-dawn-top: #93a6ea;
+  --sky-dawn-mid: #c6d0f5;
+  --sky-dawn-low: #f1e5e6;
+  --sky-dawn-glow: rgb(122 100 214 / 0.16);
+
+  /* Type: Inter for reading and controls, the serif for the wordmark and major headings, mono only for a
+     command to copy. The app uses Apple's New York (ui-serif); the website adds Source Serif 4 for other systems. */
+  --brand-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --brand-serif: ui-serif, "New York", "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --brand-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Shape: cards and fields 8px, controls 6px, the one main call to action on a brand screen is a pill. */
+  --radius: 0.5rem;
+  --radius-control: 6px;
+  --radius-cta: 999px;
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-glide: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --dur-press: 150ms;
+  --dur-enter: 180ms;
+  --dur-pop: 220ms;
+  --dur-scene: 1100ms;
+
+  /* Light theme */
+  color-scheme: light;
+  --background: #f3f4f6;
+  --panel: #fbfbfc;
+  --foreground: #15171c;
+  --card: #ffffff;
+  --card-foreground: #15171c;
+  --popover: #ffffff;
+  --popover-foreground: #15171c;
+  --primary: #1e3a8a;
+  --primary-hover: #1e40af;
+  --primary-foreground: #ffffff;
+  --secondary: #eceef2;
+  --secondary-foreground: #15171c;
+  --muted: #eceef2;
+  --muted-foreground: #646875;
+  --accent: rgba(17, 24, 39, 0.05);
+  --press: rgba(17, 24, 39, 0.09);
+  --accent-foreground: #15171c;
+  --destructive: #c8372d;
+  --border: #e1e3e8;
+  --input: #d9dce3;
+  --ring: #1e3a8a;
+  --brand: #1e3a8a;
+  --brand-soft: rgba(30, 58, 138, 0.09);
+  --icon: #24429a;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0b0d12;
+  --panel: #10131a;
+  --foreground: #e7e9ef;
+  --card: #151922;
+  --card-foreground: #e7e9ef;
+  --popover: #171b25;
+  --popover-foreground: #e7e9ef;
+  --primary: #2747c0;
+  --primary-hover: #2e52d2;
+  --primary-foreground: #ffffff;
+  --secondary: #1c2130;
+  --secondary-foreground: #e7e9ef;
+  --muted: #1b2030;
+  --muted-foreground: #8b91a1;
+  --accent: rgba(255, 255, 255, 0.06);
+  --press: rgba(255, 255, 255, 0.1);
+  --accent-foreground: #e7e9ef;
+  --destructive: #f0675a;
+  --border: #222838;
+  --input: #2b3245;
+  --ring: #6d8cf5;
+  --brand: #8ea8ff;
+  --brand-soft: rgba(110, 140, 255, 0.15);
+  --icon: #8ea8ff;
+}
+
+/* The sky's base layer: a gradient with a soft glow in the upper right. Night in dark mode, before dawn in light.
+   .sky-night keeps it night in either theme (the welcome's intro and About). */
+.sky {
+  --sky-top: var(--sky-dawn-top);
+  --sky-mid: var(--sky-dawn-mid);
+  --sky-low: var(--sky-dawn-low);
+  --sky-glow: var(--sky-dawn-glow);
+  --star-1: #ffffff;
+  --star-2: #f2f5ff;
+  --star-3: #fff3e2;
+  background:
+    radial-gradient(70% 55% at 88% 10%, var(--sky-glow), transparent 70%),
+    linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 48%, var(--sky-low) 100%);
+}
+.dark .sky,
+.sky.sky-night {
+  --sky-top: var(--sky-night-top);
+  --sky-mid: var(--sky-night-mid);
+  --sky-low: var(--sky-night-low);
+  --sky-glow: var(--sky-night-glow);
+  --star-1: #eef2ff;
+  --star-2: #c3d0ff;
+  --star-3: #ffe4c2;
+}
+
+/* The app icon's nib as a mask, so it takes the colour of the text around it. */
+.brand-nib {
+  display: inline-block;
+  aspect-ratio: 400 / 680;
+  background: currentColor;
+  -webkit-mask-image: var(--nib-url);
+  mask-image: var(--nib-url);
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* The signature stroke draws itself once (see sky.js). Finished and still when motion is reduced. */
+.sig-stroke-ink {
+  clip-path: inset(-20% 100% -20% -4%);
+  animation: sig-stroke-draw var(--sig-dur, 1600ms) cubic-bezier(0.45, 0, 0.25, 1) var(--sig-delay, 0ms) forwards;
+}
+@keyframes sig-stroke-draw {
+  to {
+    clip-path: inset(-20% -4% -20% -4%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sig-stroke-ink {
+    animation: none;
+    clip-path: none;
+  }
+}

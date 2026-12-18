@@ -15,6 +15,8 @@ export type LibEntry = {
   outName: string | null
   /** Where the last signed PDF was exported to, if it was. */
   exported: string
+  /** When it was last exported (Export, or Export with a password); 0 when never, or before this was kept. */
+  exportedAt?: number
   kind: "file" | "new"
   /** The file it was opened from and every PDF exported from it, so opening any of them finds it. */
   hashes: string[]
@@ -33,6 +35,12 @@ export type SavedState = {
   kind: "file" | "new"
   pagesChanged: boolean
   annos: Anno[]
+  /** Form fields whose own value the person removed. Missing in copies saved before forms were read. */
+  cleared?: string[]
+  /** It came in protected with a password; the copy has none. */
+  unlocked?: boolean
+  /** Blanks the person said are not blanks ("Not a blank"), by `Blank.id`. */
+  notBlanks?: string[]
 }
 
 const ID = /^[a-z0-9-]{4,64}$/
@@ -52,6 +60,7 @@ export function cleanLibrary(v: unknown): LibEntry[] {
         source: str(e.source, str(e.path)),
         outName: typeof e.outName === "string" ? e.outName : null,
         exported: str(e.exported),
+        exportedAt: num(e.exportedAt),
         kind: e.kind === "new" ? "new" : "file",
         hashes: Array.isArray(e.hashes) ? e.hashes.filter((h: unknown) => typeof h === "string").slice(0, 12) : [],
         openedAt: num(e.openedAt),
@@ -61,6 +70,29 @@ export function cleanLibrary(v: unknown): LibEntry[] {
       },
     ]
   })
+}
+
+/** What Files says about a document's export: one status, never several facts strung together. */
+export type ExportStatus = { kind: "none" | "exported" | "changed"; label: string; at: number }
+
+/**
+ * Not exported, Exported (with its date when it is known: entries from before the time was kept have none), or
+ * Changed since export, when its copy was saved after the export.
+ */
+export function exportStatus(e: LibEntry, now = new Date()): ExportStatus {
+  const at = e.exportedAt || 0
+  if (!e.exported && !at) return { kind: "none", label: "Not exported", at: 0 }
+  if (at && e.savedAt > at) return { kind: "changed", label: "Changed since export", at }
+  return { kind: "exported", label: at ? "Exported " + dayOf(at, now) : "Exported", at }
+}
+
+/** "today", "yesterday", "Dec 16", or "Dec 16, 2025" before this year. */
+function dayOf(ms: number, now: Date) {
+  const d = new Date(ms)
+  const day = (x: Date) => x.toDateString()
+  if (day(d) === day(now)) return "today"
+  if (day(d) === day(new Date(now.getTime() - 86_400_000))) return "yesterday"
+  return d.toLocaleDateString(undefined, d.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })
 }
 
 /** A short fingerprint of a file's bytes, to know a file seen before even if it moved. */
@@ -114,6 +146,7 @@ export async function writeDoc(id: string, state: SavedState, pdf?: Uint8Array) 
   await done(store.put({ pdf: bytes, state: json } satisfies Stored, id))
 }
 
+/** A document's copy. Null when there is none; throws when there is one that couldn't be read. */
 export async function readDoc(id: string): Promise<{ pdf: Uint8Array; state: SavedState } | null> {
   let raw: { pdf: Uint8Array; state: string } | null = null
   if (isNative) {
@@ -125,7 +158,7 @@ export async function readDoc(id: string): Promise<{ pdf: Uint8Array; state: Sav
   }
   if (!raw) return null
   const s = JSON.parse(raw.state)
-  if (!s || s.v !== 1 || !Array.isArray(s.annos)) return null
+  if (!s || s.v !== 1 || !Array.isArray(s.annos)) throw new Error("The copy’s items couldn’t be read.")
   return { pdf: raw.pdf, state: s as SavedState }
 }
 

@@ -30,5 +30,14 @@
       <key>LSItemContentTypes</key><array><string>public.png</string><string>public.jpeg</string></array>
     </dict>
   </array>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key><dict><key>default</key><string>Sign with Smart Sign</string></dict>
+      <key>NSMessage</key><string>signFiles</string>
+      <key>NSSendFileTypes</key><array><string>com.adobe.pdf</string></array>
+      <key>NSRequiredContext</key><dict/>
+    </dict>
+  </array>
 </dict>
 </plist>

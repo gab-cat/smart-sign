@@ -1,19 +1,21 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import {
-  AlignCenterIcon,
-  AlignRightIcon,
+  TextAlignCenterIcon,
+  TextAlignRightIcon,
   CheckIcon,
-  ChevronDownIcon,
-  DownloadIcon,
+  CaretDownIcon,
+  DownloadSimpleIcon,
   FileTextIcon,
   ImagesIcon,
-  LayoutGridIcon,
-  PenLineIcon,
-  PencilIcon,
+  SquaresFourIcon,
+  PenNibIcon,
+  PencilSimpleIcon,
   ScissorsIcon,
-  ShrinkIcon,
-  TextCursorInputIcon,
-} from "lucide-react"
+  ArrowsInIcon,
+  TextboxIcon,
+  LockIcon,
+  ExportIcon,
+} from "@phosphor-icons/react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -21,6 +23,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
+import { BlankCount, ExportTip } from "@/components/blank-count"
 import { SaveStatus } from "@/components/save-status"
 import { Tip } from "@/components/tip"
 import { save } from "@/lib/persist"
@@ -28,6 +31,9 @@ import { baseName, cleanFileName, docName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
 import { exportActive, setView, smartFill } from "@/state/docs"
+import { ExportPasswordDialog } from "@/components/export-password-dialog"
+import { isNative } from "@/lib/native"
+import { exportWithPassword, shareActive } from "@/state/docs"
 import { getState, setState, updateTab, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 
@@ -53,12 +59,20 @@ function RenameButton({ tab }: { tab: Tab }) {
         setState({ renameOpen: o })
       }}
     >
-      <Tip label={`Exports as ${outputName(tab)}`}>
+      {/* The name takes whatever room the bar has left. Hover or keyboard focus shows it in full. */}
+      <Tip
+        label={
+          <span className="flex flex-col gap-0.5 [overflow-wrap:anywhere]">
+            <span>{title}</span>
+            <span className="font-normal opacity-80">Exports as {outputName(tab)}</span>
+          </span>
+        }
+      >
         <PopoverTrigger
-          render={<Button variant="ghost" className="group/name max-w-full min-w-0 justify-start gap-1.5 px-2 font-semibold" />}
+          render={<Button variant="ghost" aria-label={`Rename ${title}`} className="group/name max-w-full min-w-0 shrink justify-start gap-1.5 px-2 font-semibold" />}
         >
           <span className="truncate">{title}</span>
-          <PencilIcon className="size-3.5 opacity-0 transition-opacity group-hover/name:opacity-100 group-aria-expanded/name:opacity-100" />
+          <PencilSimpleIcon className="size-3.5 opacity-0 transition-opacity group-hover/name:opacity-100 group-aria-expanded/name:opacity-100" />
         </PopoverTrigger>
       </Tip>
       <PopoverContent align="start" className="w-80 gap-2 p-3">
@@ -177,8 +191,8 @@ function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
   }
 
   const opts = [
-    ["sign", "Sign", PenLineIcon],
-    ["pages", "Pages", LayoutGridIcon],
+    ["sign", "Sign", "Place signatures, text and marks", PenNibIcon],
+    ["pages", "Pages", "Reorder, turn and delete pages", SquaresFourIcon],
   ] as const
   return (
     <ContextMenu.Root>
@@ -198,18 +212,21 @@ function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
         }}
         className="relative z-10 flex touch-none rounded-lg border bg-card p-0.5 transition-[box-shadow,background-color] data-[dragging]:cursor-grabbing data-[dragging]:bg-popover data-[dragging]:ring-2 data-[dragging]:ring-ring/40"
       >
-        {opts.map(([v, label, Icon]) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={tab.view === v}
-            onClick={() => setView(v)}
-            className="flex h-6 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-brand-soft"
-          >
-            <Icon className="size-3.5" />
-            {label}
-          </button>
+        {opts.map(([v, label, tip, Icon]) => (
+          <Tip key={v} label={tip}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={tab.view === v}
+              aria-label={label}
+              onClick={() => setView(v)}
+              className="flex h-6 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring aria-checked:bg-brand-soft"
+            >
+              <Icon className="size-3.5" />
+              {/* In a narrow window the switch keeps only its icons, so the document's name has room. */}
+              <span className="@max-[600px]/bar:hidden">{label}</span>
+            </button>
+          </Tip>
         ))}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -217,8 +234,8 @@ function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
           <ContextMenu.Popup className="popup-motion z-50 min-w-44 rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-foreground/10 outline-none">
             {(
               [
-                ["middle", "In the middle", AlignCenterIcon],
-                ["right", "On the right", AlignRightIcon],
+                ["middle", "In the middle", TextAlignCenterIcon],
+                ["right", "On the right", TextAlignRightIcon],
               ] as const
             ).map(([v, label, Icon]) => (
               <DropdownMenuItem key={v} onClick={() => placeSwitch(v, el.current?.getBoundingClientRect() || null)}>
@@ -244,7 +261,7 @@ function SmartFillButton() {
   return (
     <Tip label={label} keys="⇧ ⌘ F">
       <Button data-tour="smartfill" variant="outline" className="w-[128px]" disabled={filling} aria-busy={filling} onClick={smartFill}>
-        {filling ? <Spinner /> : <TextCursorInputIcon />}
+        {filling ? <Spinner /> : <TextboxIcon />}
         {filling ? "Smart Filling" : "Smart Fill"}
       </Button>
     </Tip>
@@ -255,9 +272,9 @@ function ExportButton() {
   const exporting = useApp((s) => s.exporting)
   return (
     <div className="flex">
-      <Tip label="Export the signed PDF" keys="⌘ E">
+      <Tip label={<ExportTip />} keys="⌘ E">
         <Button className="w-[96px] rounded-r-none" disabled={exporting} aria-busy={exporting} data-panel="save" onClick={exportActive}>
-          {exporting ? <Spinner /> : <DownloadIcon />}
+          {exporting ? <Spinner /> : <DownloadSimpleIcon />}
           {exporting ? "Exporting" : "Export"}
         </Button>
       </Tip>
@@ -265,17 +282,29 @@ function ExportButton() {
         <DropdownMenuTrigger
           render={<Button className="rounded-l-none border-l border-l-white/20 px-1.5" aria-label="More ways to export" />}
         >
-          <ChevronDownIcon />
+          <CaretDownIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuItem data-panel="save" onClick={exportActive}>
-            <DownloadIcon />
+            <DownloadSimpleIcon />
             Signed PDF
             <DropdownMenuShortcut>⌘E</DropdownMenuShortcut>
           </DropdownMenuItem>
+          {isNative ? (
+            <>
+              <DropdownMenuItem onClick={exportWithPassword}>
+                <LockIcon />
+                With a password…
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => shareActive()}>
+                <ExportIcon />
+                Share…
+              </DropdownMenuItem>
+            </>
+          ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => runTool("compress")}>
-            <ShrinkIcon />
+            <ArrowsInIcon />
             A compressed copy…
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => runTool("split")}>
@@ -292,6 +321,7 @@ function ExportButton() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {isNative ? <ExportPasswordDialog /> : null}
     </div>
   )
 }
@@ -299,17 +329,20 @@ function ExportButton() {
 export function DocToolbar({ tab }: { tab: Tab }) {
   const at = useApp((s) => s.switchAt)
   return (
-    <div data-doc-toolbar className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 border-b px-2">
-      <div className="flex min-w-0 items-center gap-1">
-        <RenameButton tab={tab} />
-        <SaveStatus tab={tab} />
-      </div>
-      <div className="flex justify-center">{at === "middle" ? <ViewSwitch tab={tab} at={at} /> : null}</div>
-      <div className="flex items-center justify-end gap-2">
-        {at === "right" ? <ViewSwitch tab={tab} at={at} /> : null}
-        <SmartFillButton />
-        <div data-tour="export" className="flex items-center">
-          <ExportButton />
+    <div data-doc-toolbar className="@container/bar shrink-0 border-b">
+      <div className="grid h-11 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 px-2">
+        <div className="flex min-w-0 items-center gap-1">
+          <RenameButton tab={tab} />
+          <SaveStatus tab={tab} />
+        </div>
+        <div className="flex justify-center">{at === "middle" ? <ViewSwitch tab={tab} at={at} /> : null}</div>
+        <div className="flex items-center justify-end gap-2">
+          {at === "right" ? <ViewSwitch tab={tab} at={at} /> : null}
+          <BlankCount tab={tab} />
+          <SmartFillButton />
+          <div data-tour="export" className="flex items-center">
+            <ExportButton />
+          </div>
         </div>
       </div>
     </div>

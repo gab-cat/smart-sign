@@ -1,4 +1,4 @@
-import type { Img } from "./types"
+import type { Img, Ink } from "./types"
 
 /**
  * Makes a signature image transparent (white paper becomes see-through), trims it to the ink
@@ -60,7 +60,7 @@ export function cleanSignature(source: CanvasImageSource, width: number, height:
 
 export const isSignatureImage = (file: File) => /^image\//.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name)
 
-/** Reads an image file as a cleaned signature. Throws when it can't be read; null when it's empty. */
+/** Reads an image file as a cleaned signature, marked as imported. Throws when it can't be read; null when it's empty. */
 export async function signatureFromFile(file: File): Promise<Img | null> {
   const url = URL.createObjectURL(file)
   try {
@@ -70,7 +70,9 @@ export async function signatureFromFile(file: File): Promise<Img | null> {
       im.onerror = rej
       im.src = url
     })
-    return cleanSignature(img, img.naturalWidth, img.naturalHeight)
+    const sig = cleanSignature(img, img.naturalWidth, img.naturalHeight)
+    // Kept as it came in, so its ink can be changed and changed back.
+    return sig && { ...sig, raw: sig.src }
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -122,4 +124,82 @@ export function outputName(tab: { name: string; outName: string | null; kind: "f
   const base = baseName(tab.name)
   if (!v || v === cleanFileName(base)) return tab.kind === "new" ? base + ".pdf" : base + "-signed.pdf"
   return v + ".pdf"
+}
+
+// ---------- Ink ----------
+
+/** The inks a signature can be in. Navy is the ink signatures always had. */
+export const INKS: { id: Exclude<Ink, "imported">; name: string; color: string }[] = [
+  { id: "navy", name: "Navy", color: "#17224f" },
+  { id: "black", name: "Black", color: "#141414" },
+  { id: "blue", name: "Blue", color: "#1f45c4" },
+]
+
+export const inkColor = (ink: Ink | undefined) => (INKS.find((i) => i.id === ink) || INKS[0]).color
+
+const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+
+/** Paints every inked pixel of a canvas in one colour, keeping how see-through each pixel is. */
+export function recolorCanvas(c: HTMLCanvasElement, color: string) {
+  const ctx = c.getContext("2d", { willReadFrequently: true })!
+  const data = ctx.getImageData(0, 0, c.width, c.height)
+  const d = data.data
+  const [r, g, b] = rgbOf(color)
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue
+    d[i] = r
+    d[i + 1] = g
+    d[i + 2] = b
+  }
+  ctx.putImageData(data, 0, 0)
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((res, rej) => {
+    const im = new Image()
+    im.onload = () => res(im)
+    im.onerror = rej
+    im.src = src
+  })
+}
+
+async function canvasOf(src: string, w: number, h: number) {
+  const im = await loadImage(src)
+  const c = document.createElement("canvas")
+  c.width = w
+  c.height = h
+  c.getContext("2d", { willReadFrequently: true })!.drawImage(im, 0, 0, w, h)
+  return c
+}
+
+/**
+ * The picture in an ink. An imported one is recoloured from the picture as it came in, and
+ * "imported" gives that back; a drawn or typed one has no other colours, so it keeps its own.
+ */
+export async function inInk(img: Img, ink: Ink): Promise<Img> {
+  if (ink === "imported") return img.raw ? { ...img, src: img.raw } : img
+  const c = await canvasOf(img.raw || img.src, img.w, img.h)
+  recolorCanvas(c, inkColor(ink))
+  return { ...img, src: c.toDataURL("image/png") }
+}
+
+/**
+ * A picture and the ink it is in. A signature saved before inks has no record of being imported:
+ * one whose ink is all one colour was drawn or typed here and is in the nearest ink; any other was
+ * imported, and keeps its pixels as the way it came in.
+ */
+export async function inkOf(img: Img): Promise<{ img: Img; ink: Ink }> {
+  if (img.raw) return { img, ink: "imported" }
+  const c = await canvasOf(img.src, img.w, img.h)
+  const d = c.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data
+  let first: number[] | null = null
+  for (let i = 0; i < d.length; i += 4) {
+    // Faint edge pixels carry rounded colour, so only solid ones are compared.
+    if (d[i + 3] < 200) continue
+    if (!first) first = [d[i], d[i + 1], d[i + 2]]
+    else if (Math.abs(d[i] - first[0]) + Math.abs(d[i + 1] - first[1]) + Math.abs(d[i + 2] - first[2]) > 24) return { img: { ...img, raw: img.src }, ink: "imported" }
+  }
+  const at = first || rgbOf(INKS[0].color)
+  const far = (hex: string) => rgbOf(hex).reduce((sum, v, k) => sum + Math.abs(v - at[k]), 0)
+  return { img, ink: INKS.reduce((a, b) => (far(b.color) < far(a.color) ? b : a)).id }
 }

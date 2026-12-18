@@ -1,3 +1,4 @@
+import { RENDER_MODE } from "./fields"
 import { imageBoxes } from "./page-objects"
 import type { Any, PageInfo } from "./types"
 
@@ -17,6 +18,8 @@ const SETTLE_MS = 140
  */
 export class PageRenderer {
   private entries = new Map<number, Entry>()
+  /** Pages just taken off screen, kept so their drawings can be handed to the next renderer. */
+  private gone = new Map<number, Entry>()
   private near = new Set<number>()
   private nearIo: IntersectionObserver | null = null
   private keepIo: IntersectionObserver | null = null
@@ -47,6 +50,8 @@ export class PageRenderer {
       (list) => {
         for (const e of list) {
           const i = index(e)
+          // Only pages near the view shimmer while they wait, so nothing animates out of sight.
+          ;(e.target as HTMLElement).toggleAttribute("data-near", e.isIntersecting)
           if (e.isIntersecting) this.near.add(i)
           else {
             this.near.delete(i)
@@ -79,17 +84,34 @@ export class PageRenderer {
     }
   }
 
+  /** The drawings on its pages, including pages that were just unmounted, by page index. */
+  drawings() {
+    const m = new Map<number, HTMLCanvasElement>()
+    for (const [i, e] of [...this.gone, ...this.entries]) {
+      const cv = e.holder.firstElementChild
+      if (cv instanceof HTMLCanvasElement && cv.width) m.set(i, cv)
+    }
+    this.gone.clear()
+    return m
+  }
+
   observe(i: number, el: HTMLElement, holder: HTMLElement, layers: PageLayers = {}) {
     el.dataset.index = String(i)
-    this.entries.set(i, { el, holder, layers, scale: 0, layered: false })
+    const entry: Entry = { el, holder, layers, scale: 0, layered: false }
+    this.entries.set(i, entry)
+    this.gone.delete(i)
     this.nearIo?.observe(el)
     this.keepIo?.observe(el)
     return () => {
       this.nearIo?.unobserve(el)
       this.keepIo?.unobserve(el)
       if (this.task?.i === i) this.cancelTask()
-      this.entries.delete(i)
+      if (this.entries.get(i) === entry) {
+        this.entries.delete(i)
+        this.gone.set(i, entry)
+      }
       this.near.delete(i)
+      delete el.dataset.near
     }
   }
 
@@ -109,6 +131,7 @@ export class PageRenderer {
 
   destroy() {
     this.dead = true
+    this.gone.clear()
     clearTimeout(this.settle)
     this.cancelTask()
     this.nearIo?.disconnect()
@@ -175,6 +198,8 @@ export class PageRenderer {
       canvasContext: canvas.getContext("2d"),
       viewport: vp,
       transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+      // Form fields draw with the values set in the document's annotation storage (see lib/fields).
+      annotationMode: RENDER_MODE,
     })
     this.task = { i, scale, job }
     let ok = true
@@ -244,6 +269,17 @@ export class PageRenderer {
         })
       )
     }
+  }
+
+  /** Draws these pages again, keeping their current drawing until the new one is ready. */
+  redraw(list: number[]) {
+    for (const i of list) {
+      const e = this.entries.get(i)
+      if (!e || !e.scale) continue
+      if (this.task?.i === i) this.cancelTask()
+      e.scale = -1
+    }
+    this.pump()
   }
 
   private unrender(i: number) {

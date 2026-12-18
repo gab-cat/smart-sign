@@ -2,16 +2,19 @@
 // page: one place to drop or open a PDF, and the PDF tools. Files (the folder button or ⇧⌘O) lists
 // recent documents, like Acrobat's Home.
 import {
-  ChevronRightIcon,
-  EllipsisIcon,
-  FileCheck2Icon,
-  FileQuestionMarkIcon,
+  CaretRightIcon,
+  DotsThreeIcon,
+  SealCheckIcon,
+  FileDashedIcon,
   FolderOpenIcon,
-  LayoutGridIcon,
-  LayoutListIcon,
-  SearchIcon,
+  SquaresFourIcon,
+  RowsIcon,
+  MagnifyingGlassIcon,
   XIcon,
-} from "lucide-react"
+  CheckCircleIcon,
+  CircleDashedIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react"
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { toast } from "sonner"
 import { RecentMenuItems, tildePath, whereOf } from "@/components/doc-menus"
@@ -24,8 +27,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortc
 import { Input } from "@/components/ui/input"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
-import type { LibEntry } from "@/lib/library"
-import { callNative, isNative } from "@/lib/native"
+import { exportStatus, type ExportStatus, type LibEntry } from "@/lib/library"
+import { callNative, dragOutProps, isNative } from "@/lib/native"
 import { load, save } from "@/lib/persist"
 import { docName } from "@/lib/signature"
 import { useThumb, type Thumb } from "@/lib/thumbs"
@@ -39,7 +42,8 @@ import { runTool, type ToolKey } from "@/state/tools"
 
 function Art() {
   return (
-    <svg width="84" height="100" viewBox="0 0 84 100" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="enter-seq mb-4 text-foreground">
+    // A short window gets a smaller drawing, so the button and the tools stay near the top.
+    <svg width="84" height="100" viewBox="0 0 84 100" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="enter-seq mb-4 shrink-0 text-foreground [@media(max-height:700px)]:mb-3 [@media(max-height:700px)]:h-[62px] [@media(max-height:700px)]:w-[52px]">
       <path d="M56 3H10a6 6 0 0 0-6 6v82a6 6 0 0 0 6 6h64a6 6 0 0 0 6-6V27Z" />
       <path d="M56 3v18a6 6 0 0 0 6 6h18" />
       <path className="opacity-25" d="M17 38h44M17 48h50M17 58h34M17 84h50" />
@@ -91,7 +95,7 @@ function DefaultAppPrompt({ className }: { className?: string }) {
         Not now
       </Button>
       <Button size="sm" variant="outline" disabled={busy} aria-busy={busy} onClick={makeDefault}>
-        {busy ? <Spinner /> : <FileCheck2Icon />}
+        {busy ? <Spinner /> : <SealCheckIcon />}
         Make default
       </Button>
     </div>
@@ -151,7 +155,7 @@ function PageThumb({ thumb, size, busy }: { thumb: Thumb | undefined; size: keyo
         {thumb?.kind === "page" ? <img src={thumb.url} alt="" draggable={false} className="enter-fade absolute inset-0 size-full" /> : null}
         {thumb && thumb.kind !== "page" ? (
           <span className="absolute inset-0 grid place-items-center text-foreground/55">
-            <FileQuestionMarkIcon className={size === "row" ? "size-3.5" : "size-6"} />
+            <FileDashedIcon className={size === "row" ? "size-3.5" : "size-6"} />
           </span>
         ) : null}
         {size === "card" && thumb?.kind === "page" && thumb.annos.length ? (
@@ -189,7 +193,7 @@ function RowMenu({ e, missing, className }: { e: LibEntry; missing: boolean; cla
             />
           }
         >
-          <EllipsisIcon />
+          <DotsThreeIcon />
         </DropdownMenuTrigger>
       </Tip>
       <DropdownMenuContent align="end" className="w-60">
@@ -204,6 +208,29 @@ function OpenTag() {
 }
 
 type ItemProps = { e: LibEntry; i: number; isOpen: boolean }
+
+const STATUS_ICON = { none: CircleDashedIcon, exported: CheckCircleIcon, changed: WarningCircleIcon }
+
+/** Not exported, Exported with its date, or Changed since export: one status, with the full time on hover. */
+function Status({ status, className }: { status: ExportStatus; className?: string }) {
+  const Icon = STATUS_ICON[status.kind]
+  const line = (
+    <span data-status={status.kind} className={cn("flex min-w-0 items-center gap-1.5", className)}>
+      <Icon className="size-3.5 shrink-0" />
+      <span className="truncate">{status.label}</span>
+    </span>
+  )
+  if (!status.at) return line
+  const at = new Date(status.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+  return (
+    <Tip label={status.kind === "changed" ? `Changed after the export on ${at}` : `Exported on ${at}`} side="bottom">
+      {line}
+    </Tip>
+  )
+}
+
+/** A document whose exported PDF is on disk can be dragged out of Files as that PDF. */
+const dragExported = (e: LibEntry) => dragOutProps(() => (isNative ? e.exported : null))
 
 function RecentRow({ e, i, isOpen }: ItemProps) {
   const el = useRef<HTMLDivElement>(null)
@@ -223,16 +250,18 @@ function RecentRow({ e, i, isOpen }: ItemProps) {
         data-nav
         aria-busy={busy}
         onClick={() => run(() => openRecent(e))}
-        className="grid h-12 w-full grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_84px] items-center gap-4 pr-11 pl-3 text-left outline-none focus-visible:bg-accent"
+        {...dragExported(e)}
+        className={cn("grid h-12 w-full items-center gap-4 pr-11 pl-3 text-left outline-none focus-visible:bg-accent", LIST_COLS)}
       >
         <span className="flex min-w-0 items-center gap-3">
           <PageThumb thumb={thumb} size="row" busy={busy} />
           <span className="truncate font-medium">{docName(e)}</span>
           {isOpen ? <OpenTag /> : null}
         </span>
-        <Tip label={<span className="whitespace-pre-line">{where.title}</span>} side="bottom">
-          <span className={cn("truncate", where.lost && "text-destructive")}>{[where.place, where.items].filter(Boolean).join(" · ")}</span>
+        <Tip label={<span className="whitespace-pre-line">{where.items ? `${where.title}\n${where.items}` : where.title}</span>} side="bottom">
+          <span className={cn("truncate", WIDE_ONLY, where.lost && "text-destructive")}>{where.place}</span>
         </Tip>
+        {isNative ? <Status status={exportStatus(e)} /> : null}
         <span className="tabular-nums">{when(e.openedAt)}</span>
       </button>
       <RowMenu e={e} missing={missing} className="absolute top-1/2 right-2 -translate-y-1/2" />
@@ -252,8 +281,9 @@ function RecentCard({ e, i, isOpen }: ItemProps) {
         type="button"
         data-nav
         aria-busy={busy}
-        title={where.title}
+        title={`${where.title}${where.items ? `\n${where.items}` : ""}\nOpened ${when(e.openedAt)}`}
         onClick={() => run(() => openRecent(e))}
+        {...dragExported(e)}
         className="flex w-full flex-col gap-2 rounded-lg border bg-card p-1.5 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-press"
       >
         <span className="grid h-[172px] w-full place-items-center rounded-md bg-background">
@@ -265,7 +295,7 @@ function RecentCard({ e, i, isOpen }: ItemProps) {
             {isOpen ? <OpenTag /> : null}
           </span>
           <span className={cn("truncate text-xs", where.lost && "text-destructive")}>{where.place}</span>
-          <span className="truncate text-xs tabular-nums">{[where.items, when(e.openedAt)].filter(Boolean).join(" · ")}</span>
+          {isNative ? <Status status={exportStatus(e)} className="text-xs" /> : null}
         </span>
       </button>
       <RowMenu e={e} missing={missing} className="absolute top-3 right-3 bg-card/90 hover:bg-card" />
@@ -299,7 +329,15 @@ function moveFocus(ev: ReactKeyboardEvent<HTMLElement>, grid: boolean) {
 /** How many documents show before "Show more", so the tools stay in reach. */
 const FIRST = 10
 
-type Filter = "all" | "saved"
+type Filter = "all" | "saved" | "unexported"
+
+/** Name, Location, Status and Opened, in the list and its header. A narrow list leaves out Location, so the name
+ * and the status keep their room. */
+const LIST_COLS = isNative
+  ? "grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_164px_84px] @max-[600px]/files:grid-cols-[minmax(0,1fr)_164px_84px]"
+  : // A browser downloads exports and can't know where they went, so it shows no export status.
+    "grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_84px]"
+const WIDE_ONLY = isNative ? "@max-[600px]/files:hidden" : ""
 type View = "list" | "grid"
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: React.ReactNode; tip?: string }[]; onChange: (v: T) => void; label: string }) {
@@ -346,7 +384,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (v: string)
   }, [])
   return (
     <div className="relative min-w-[120px] flex-[0_1_200px]">
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+      <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
       <Input
         ref={input}
         value={value}
@@ -388,7 +426,8 @@ function Recent({ recent }: { recent: LibEntry[] }) {
 
   const none = !recent.length
   const q = query.trim().toLowerCase()
-  const matching = recent.filter((e) => (filter === "all" || e.savedAt > 0) && (!q || docName(e).toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || tildePath(e.source).toLowerCase().includes(q)))
+  const kept = (e: LibEntry) => filter === "all" || (filter === "saved" ? e.savedAt > 0 : exportStatus(e).kind === "none")
+  const matching = recent.filter((e) => kept(e) && (!q || docName(e).toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || tildePath(e.source).toLowerCase().includes(q)))
   const shown = q || all ? matching : matching.slice(0, FIRST)
   const Item = view === "grid" ? RecentCard : RecentRow
 
@@ -406,6 +445,7 @@ function Recent({ recent }: { recent: LibEntry[] }) {
             options={[
               { value: "all", label: "All" },
               { value: "saved", label: "Saved" },
+              ...(isNative ? [{ value: "unexported" as const, label: "Not exported yet" }] : []),
             ]}
           />
         )}
@@ -421,8 +461,8 @@ function Recent({ recent }: { recent: LibEntry[] }) {
                   save("filesView", v)
                 }}
                 options={[
-                  { value: "grid", label: <LayoutGridIcon />, tip: "Pages" },
-                  { value: "list", label: <LayoutListIcon />, tip: "List" },
+                  { value: "grid", label: <SquaresFourIcon />, tip: "Pages" },
+                  { value: "list", label: <RowsIcon />, tip: "List" },
                 ]}
               />
             </>
@@ -442,13 +482,14 @@ function Recent({ recent }: { recent: LibEntry[] }) {
             className={
               view === "grid"
                 ? "grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-3"
-                : "flex flex-col overflow-hidden rounded-lg border bg-card"
+                : "@container/files flex flex-col overflow-hidden rounded-lg border bg-card"
             }
           >
             {view === "list" ? (
-              <div aria-hidden="true" className="grid h-8 grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_84px] items-center gap-4 border-b pr-11 pl-3 text-xs font-medium">
+              <div aria-hidden="true" className={cn("grid h-8 items-center gap-4 border-b pr-11 pl-3 text-xs font-medium", LIST_COLS)}>
                 <span className="pl-[38px]">Name</span>
-                <span>Location</span>
+                <span className={WIDE_ONLY}>Location</span>
+                {isNative ? <span>Status</span> : null}
                 <span>Opened</span>
               </div>
             ) : null}
@@ -462,7 +503,9 @@ function Recent({ recent }: { recent: LibEntry[] }) {
           <p>
             {q
               ? `No files match “${query.trim()}”.`
-              : "No saved documents yet. Save keeps a document here with its items still editable."}
+              : filter === "unexported"
+                ? "Every document here has been exported."
+                : "Nothing is saved in Files yet. A document you change saves here as you go, still editable."}
           </p>
           <Button variant="outline" size="sm" onClick={() => (q ? setQuery("") : setFilter("all"))}>
             {q ? "Clear search" : "Show all"}
@@ -524,7 +567,7 @@ function ToolButton({ id, i }: { id: ToolKey; i: number }) {
       {busy ? <Spinner className="size-4 shrink-0" /> : <t.icon className="size-4 shrink-0" />}
       <span className="font-medium">{t.name}</span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">{t.about}</span>
-      <ChevronRightIcon className="size-4 shrink-0 opacity-0 transition-opacity group-hover/tool:opacity-100" />
+      <CaretRightIcon className="size-4 shrink-0 opacity-0 transition-opacity group-hover/tool:opacity-100" />
     </button>
   )
 }
@@ -537,37 +580,41 @@ function Start({ late }: { late: boolean }) {
   const [held] = useState(late)
   const at = (i: number) => ({ "--i": i }) as CSSProperties
   return (
+    // The page scrolls when it is taller than the window. Its content is centred only when it fits
+    // (auto margins); otherwise it starts at the top, so the drawing and the first button are never cut.
     <div
       data-drag
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-8"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 [@media(max-height:700px)]:px-6 [@media(max-height:700px)]:py-5"
       style={held ? ({ "--enter-base": "220ms" } as CSSProperties) : undefined}
     >
-      <div
-        className={cn(
-          "enter-seq flex w-full max-w-[420px] flex-col items-center rounded-lg border border-dashed px-8 pt-9 pb-8 text-center transition-colors duration-150",
-          dropping ? "border-brand bg-brand-soft" : "border-input"
-        )}
-      >
-        <Art />
-        <h1 className="enter-seq text-[15px] font-semibold tracking-[-0.01em]" style={at(1)}>
-          Open a PDF to sign
-        </h1>
-        <p className="enter-seq mt-1 mb-5" style={at(2)}>
-          Drop PDFs or images here.
-        </p>
-        <div className="enter-seq" style={at(3)}>
-          <OpenButton label="Open files" />
+      <div data-drag className="m-auto flex w-full max-w-[420px] flex-col items-center gap-6 [@media(max-height:700px)]:gap-4">
+        <div
+          className={cn(
+            "enter-seq flex w-full flex-col items-center rounded-lg border border-dashed px-8 pt-9 pb-8 text-center transition-colors duration-150 [@media(max-height:700px)]:pt-6 [@media(max-height:700px)]:pb-6",
+            dropping ? "border-brand bg-brand-soft" : "border-input"
+          )}
+        >
+          <Art />
+          <h1 className="enter-seq text-[15px] font-semibold tracking-[-0.01em]" style={at(1)}>
+            Open a PDF to sign
+          </h1>
+          <p className="enter-seq mt-1 mb-5 [@media(max-height:700px)]:mb-4" style={at(2)}>
+            Drop PDFs or images here.
+          </p>
+          <div className="enter-seq" style={at(3)}>
+            <OpenButton label="Open files" />
+          </div>
         </div>
-      </div>
-      <DefaultAppPrompt />
-      <div className="w-full max-w-[420px]">
-        <h2 className="enter-seq mb-2 px-1 text-xs font-semibold" style={at(5)}>
-          PDF tools
-        </h2>
-        <div className="enter-seq flex flex-col overflow-hidden rounded-lg border bg-card" style={at(5)}>
-          {TOOLS.map((t, i) => (
-            <ToolButton key={t.id} id={t.id} i={i} />
-          ))}
+        <DefaultAppPrompt />
+        <div className="w-full">
+          <h2 className="enter-seq mb-2 px-1 text-xs font-semibold" style={at(5)}>
+            PDF tools
+          </h2>
+          <div className="enter-seq flex flex-col overflow-hidden rounded-lg border bg-card" style={at(5)}>
+            {TOOLS.map((t, i) => (
+              <ToolButton key={t.id} id={t.id} i={i} />
+            ))}
+          </div>
         </div>
       </div>
     </div>

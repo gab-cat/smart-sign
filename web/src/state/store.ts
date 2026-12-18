@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react"
 import { cleanLibrary, type LibEntry } from "@/lib/library"
 import { load, loadSets, loadTheme } from "@/lib/persist"
 import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
+import { cleanCustomStamps, type CustomStamp } from "@/lib/stamps"
+import type { Blank } from "@/lib/autofill"
 import type { Mode, ShapeKind, ShapeStyle, SigSet, Slot, Tab, Theme } from "@/lib/types"
 
 export type ToolId = "combine" | "convert" | "compress" | "split" | "images" | "text"
@@ -17,8 +19,8 @@ export type Confirm = {
 }
 export type Answer = "ok" | "alt" | "cancel"
 
-/** Where a drawn or imported signature goes: the set in use, or the set dialog's draft. */
-export type DrawTarget = { slot: Slot; into: "active" | "draft" }
+/** Where a drawn or imported signature goes: the set in use, the set dialog's draft, or someone else's signature to place once. */
+export type DrawTarget = { slot: Slot; into: "active" | "draft" | "guest" }
 
 export type AppState = {
   sets: SigSet[]
@@ -28,7 +30,10 @@ export type AppState = {
   tabs: Tab[]
   activeTabId: string | null
   mode: Mode | null
+  /** The one selected item, or null when nothing or several items are selected. */
   selected: number | null
+  /** Every selected item. Kept in step with `selected` by setState, so either can be set alone. */
+  selection: number[]
   editingText: number | null
   pageSel: number[]
   filling: boolean
@@ -75,6 +80,20 @@ export type AppState = {
   defaultAskDismissed: boolean
   /** A picture inside the PDF that was clicked, to copy or save. */
   pdfImage: { page: number; index: number } | null
+  /** A protected PDF waiting for its password. `submit` answers an error to show, or null once it opened. */
+  password: { name: string; submit: (password: string) => Promise<string | null>; cancel: () => void } | null
+  /** Stamps the person made, after the built-in four. */
+  customStamps: CustomStamp[]
+  /** The new-stamp popover in the Stamps section is open. */
+  newStamp: boolean
+  /** The tab Export with a password is asking about, while its dialog is open. */
+  exportPassword: string | null
+  /** The blank Tab is on (state/finish.ts): outlined on the page, filled by the next key. */
+  blank: { tabId: string; blank: Blank } | null
+  /** Stepping through what Smart Fill placed: the items in reading order and the one shown. */
+  review: { tabId: string; ids: number[]; at: number } | null
+  /** Labels the form asks for that the active set has no detail for, to ask in a dialog. */
+  missing: { tabId: string; labels: string[] } | null
 }
 
 function loadShapeStyle(): ShapeStyle {
@@ -96,6 +115,7 @@ let state: AppState = {
   activeTabId: null,
   mode: null,
   selected: null,
+  selection: [],
   editingText: null,
   pageSel: [],
   filling: false,
@@ -127,15 +147,42 @@ let state: AppState = {
   pdfDefault: null,
   defaultAskDismissed: !!load<boolean>("defaultAskDismissed", false),
   pdfImage: null,
+  password: null,
+  customStamps: cleanCustomStamps(load("customStamps", [])),
+  newStamp: false,
+  exportPassword: null,
+  blank: null,
+  review: null,
+  missing: null,
 }
 
 const listeners = new Set<() => void>()
+
+const NO_SELECTION: number[] = []
+/**
+ * Code that sets only `selected` (most of the app) or only `selection` (several items) leaves the
+ * other in step: one selected item is in both, several are only in `selection`.
+ */
+function selectionPatch(patch: Partial<AppState>): Partial<AppState> {
+  const one = "selected" in patch
+  const many = "selection" in patch
+  if (one && !many) {
+    const id = patch.selected
+    if (id == null) return { selection: NO_SELECTION }
+    return state.selection.length === 1 && state.selection[0] === id ? { selection: state.selection } : { selection: [id] }
+  }
+  if (many && !one) {
+    const list = patch.selection || NO_SELECTION
+    return { selection: list.length ? list : NO_SELECTION, selected: list.length === 1 ? list[0] : null }
+  }
+  return {}
+}
 
 export const getState = () => state
 
 export function setState(update: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   const patch = typeof update === "function" ? update(state) : update
-  state = { ...state, ...patch }
+  state = { ...state, ...patch, ...selectionPatch(patch) }
   listeners.forEach((l) => l())
 }
 

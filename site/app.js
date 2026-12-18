@@ -38,50 +38,27 @@
 
 	// ── Icons ─────────────────────────────────────────────────────────────────
 
-	const s20 = (p) =>
-		`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
-	// The app's own icons are Lucide, on a 24 grid.
-	const s24 = (p) =>
-		`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+	// The app's own icons are Phosphor (regular weight), on a 256 grid.
+	const ph = (p) => `<svg viewBox="0 0 256 256" fill="currentColor">${p}</svg>`;
 
 	const ICONS = {
-		fill: s24(
-			'<path d="M12 20h-1a2 2 0 0 1-2-2 2 2 0 0 1-2 2H6"/><path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/><path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1"/><path d="M6 4h1a2 2 0 0 1 2 2 2 2 0 0 1 2-2h1"/><path d="M9 6v12"/>',
-		),
-		download: s24('<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>'),
-		pen: s24(
-			'<path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
-		),
-		grid: s24(
-			'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
-		),
-		file: s24(
-			'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
-		),
-		combine: s24(
-			'<path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/>',
-		),
-		convert: s24(
-			'<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
-		),
-		scissors: s24(
-			'<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
-		),
-		shrink: s24(
-			'<path d="m15 15 6 6m-6-6v4.8m0-4.8h4.8"/><path d="M9 19.8V15m0 0H4.2M9 15l-6 6"/><path d="M15 4.2V9m0 0h4.8M15 9l6-6"/><path d="M9 4.2V9m0 0H4.2M9 9 3 3"/>',
-		),
-		images: s24(
-			'<path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/><circle cx="12" cy="8" r="2"/><rect width="16" height="16" x="6" y="2" rx="2"/>',
-		),
-		external: s24('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>'),
-		copy: s20(
-			'<rect x="7" y="7" width="9" height="9" rx="2"/><path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7"/>',
-		),
-		check: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5l3 3 7-7"/></svg>',
-		retry: s20('<path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9"/><path d="M14.5 3.5v3h-3"/>'),
-		chevron: s20('<path d="M6.5 8.5L10 12l3.5-3.5"/>'),
-		plus: s20('<path d="M10 5.5v9M5.5 10h9"/>'),
-		close: s20('<path d="M6.5 6.5l7 7M13.5 6.5l-7 7"/>'),
+		fill: ph('<path d="M112,40a8,8,0,0,0-8,8V64H24A16,16,0,0,0,8,80v96a16,16,0,0,0,16,16h80v16a8,8,0,0,0,16,0V48A8,8,0,0,0,112,40ZM24,176V80h80v96ZM248,80v96a16,16,0,0,1-16,16H144a8,8,0,0,1,0-16h88V80H144a8,8,0,0,1,0-16h88A16,16,0,0,1,248,80ZM88,112a8,8,0,0,1-8,8H72v24a8,8,0,0,1-16,0V120H48a8,8,0,0,1,0-16H80A8,8,0,0,1,88,112Z"></path>'),
+		download: ph('<path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"></path>'),
+		pen: ph('<path d="M248,92.68a15.86,15.86,0,0,0-4.69-11.31L174.63,12.68a16,16,0,0,0-22.63,0L123.57,41.11l-58,21.77A16.06,16.06,0,0,0,55.35,75.23L32.11,214.68A8,8,0,0,0,40,224a8.4,8.4,0,0,0,1.32-.11l139.44-23.24a16,16,0,0,0,12.35-10.17l21.77-58L243.31,104A15.87,15.87,0,0,0,248,92.68Zm-69.87,92.19L63.32,204l47.37-47.37a28,28,0,1,0-11.32-11.32L52,192.7,71.13,77.86,126,57.29,198.7,130ZM112,132a12,12,0,1,1,12,12A12,12,0,0,1,112,132Zm96-15.32L139.31,48l24-24L232,92.68Z"></path>'),
+		grid: ph('<path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"></path>'),
+		file: ph('<path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z"></path>'),
+		combine: ph('<path d="M192,40v64a8,8,0,0,1-2.34,5.66L136,163.31v49.38l18.34-18.35a8,8,0,0,1,11.32,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32a8,8,0,0,1,11.32-11.32L120,212.69V163.31L66.34,109.66A8,8,0,0,1,64,104V40a8,8,0,0,1,16,0v60.69l48,48,48-48V40a8,8,0,0,1,16,0Z"></path>'),
+		convert: ph('<path d="M224,152a8,8,0,0,1-8,8H192v16h16a8,8,0,0,1,0,16H192v16a8,8,0,0,1-16,0V152a8,8,0,0,1,8-8h32A8,8,0,0,1,224,152ZM92,172a28,28,0,0,1-28,28H56v8a8,8,0,0,1-16,0V152a8,8,0,0,1,8-8H64A28,28,0,0,1,92,172Zm-16,0a12,12,0,0,0-12-12H56v24h8A12,12,0,0,0,76,172Zm88,8a36,36,0,0,1-36,36H112a8,8,0,0,1-8-8V152a8,8,0,0,1,8-8h16A36,36,0,0,1,164,180Zm-16,0a20,20,0,0,0-20-20h-8v40h8A20,20,0,0,0,148,180ZM40,112V40A16,16,0,0,1,56,24h96a8,8,0,0,1,5.66,2.34l56,56A8,8,0,0,1,216,88v24a8,8,0,0,1-16,0V96H152a8,8,0,0,1-8-8V40H56v72a8,8,0,0,1-16,0ZM160,80h28.69L160,51.31Z"></path>'),
+		scissors: ph('<path d="M157.73,113.13A8,8,0,0,1,159.82,102L227.48,55.7a8,8,0,0,1,9,13.21l-67.67,46.3a7.92,7.92,0,0,1-4.51,1.4A8,8,0,0,1,157.73,113.13Zm80.87,85.09a8,8,0,0,1-11.12,2.08L136,137.7,93.49,166.78a36,36,0,1,1-9-13.19L121.83,128,84.44,102.41a35.86,35.86,0,1,1,9-13.19l143,97.87A8,8,0,0,1,238.6,198.22ZM80,180a20,20,0,1,0-5.86,14.14A19.85,19.85,0,0,0,80,180ZM74.14,90.13a20,20,0,1,0-28.28,0A19.85,19.85,0,0,0,74.14,90.13Z"></path>'),
+		shrink: ph('<path d="M144,104V64a8,8,0,0,1,16,0V84.69l42.34-42.35a8,8,0,0,1,11.32,11.32L171.31,96H192a8,8,0,0,1,0,16H152A8,8,0,0,1,144,104Zm-40,40H64a8,8,0,0,0,0,16H84.69L42.34,202.34a8,8,0,0,0,11.32,11.32L96,171.31V192a8,8,0,0,0,16,0V152A8,8,0,0,0,104,144Zm67.31,16H192a8,8,0,0,0,0-16H152a8,8,0,0,0-8,8v40a8,8,0,0,0,16,0V171.31l42.34,42.35a8,8,0,0,0,11.32-11.32ZM104,56a8,8,0,0,0-8,8V84.69L53.66,42.34A8,8,0,0,0,42.34,53.66L84.69,96H64a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V64A8,8,0,0,0,104,56Z"></path>'),
+		images: ph('<path d="M216,40H72A16,16,0,0,0,56,56V72H40A16,16,0,0,0,24,88V200a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V184h16a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM72,56H216v62.75l-10.07-10.06a16,16,0,0,0-22.63,0l-20,20-44-44a16,16,0,0,0-22.62,0L72,109.37ZM184,200H40V88H56v80a16,16,0,0,0,16,16H184Zm32-32H72V132l36-36,49.66,49.66a8,8,0,0,0,11.31,0L194.63,120,216,141.38V168ZM160,84a12,12,0,1,1,12,12A12,12,0,0,1,160,84Z"></path>'),
+		external: ph('<path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"></path>'),
+		copy: ph('<path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path>'),
+		check: ph('<path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"></path>'),
+		retry: ph('<path d="M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z"></path>'),
+		chevron: ph('<path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"></path>'),
+		plus: ph('<path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"></path>'),
+		close: ph('<path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"></path>'),
 		github:
 			'<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
 		apple:
@@ -97,18 +74,19 @@
 
 	const icon = (name) => `<span data-icon="${name}">${ICONS[name]}</span>`;
 
-	// The app icon's nib (source/icon.swift), tip at the bottom, with its slit and
-	// breather hole cut out.
-	let nibCount = 0;
-	function nibSVG() {
-		const id = `nib-cut-${++nibCount}`;
-		return `<svg viewBox="-200 -10 400 680" aria-hidden="true"><defs><mask id="${id}" maskUnits="userSpaceOnUse" x="-300" y="-100" width="600" height="900"><rect x="-300" y="-100" width="600" height="900" fill="#fff"/><circle cx="0" cy="300" r="44" fill="#000"/><rect x="-9" y="330" width="18" height="340" fill="#000"/><rect x="-240" y="96" width="480" height="22" fill="#000"/></mask></defs><path mask="url(#${id})" fill="currentColor" d="M0,650 C64,538 194,414 192,278 L124,22 Q118,0 100,0 L-100,0 Q-118,0 -124,22 L-192,278 C-194,414 -64,538 0,650 Z"/></svg>`;
-	}
+	// The app icon's nib: assets/brand/nib.svg, exported from source/icon.swift, drawn as a mask (.brand-nib).
+	const NIB = '<span class="brand-nib"></span>';
 
-	// Colours from the CSS tokens, as [r, g, b].
+	// Colours from the CSS tokens (assets/brand/tokens.css), as [r, g, b].
+	const probe = document.createElement("i");
 	function cssColor(name) {
-		const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-		return v.split(/\s+/).slice(0, 3).map(Number);
+		if (!probe.isConnected) {
+			probe.hidden = true;
+			document.body.append(probe);
+		}
+		probe.style.color = `var(${name})`;
+		const v = getComputedStyle(probe).color;
+		return (v.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number);
 	}
 
 	async function copyText(text) {
@@ -241,150 +219,25 @@
 		if (!animate) requestAnimationFrame(() => (thumb.style.transition = ""));
 	}
 
-	// ── Hero: a field of blank form lines ─────────────────────────────────────
-	// Rows of blanks on a desk receding from the viewer, drifting slowly closer.
-	// The pointer lifts and inks the blanks near it; Smart Fill sends a wave through.
+	// ── The sky: the same layers as the app's welcome (assets/brand/sky.js) ──
+	// The hero gets the full composition; the download section a crop. Stars and the signature stroke are drawn
+	// once; the star stream drifts only while it is on screen and the tab is showing.
 
-	const field = { pulse: -1e9, pulseX: 0, pulseY: 0 };
-
-	function buildField() {
-		const canvas = $("#hero-field");
-		const hero = $("#hero");
-		const ctx = canvas.getContext("2d");
-		let w = 0;
-		let h = 0;
-		let dpr = 1;
-		let mx = -1e4;
-		let my = -1e4;
-		let raf = 0;
-		let ink = cssColor("--ink");
-		let acc = cssColor("--accent-2");
-		const ROWS = 34;
-		const DEPTH = 34; // world units from the nearest row to the farthest
-		// Each row is a line of a form: a few blanks of different lengths.
-		const rows = Array.from({ length: ROWS }, (_, r) => {
-			let seed = (r + 1) * 9301;
-			const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-			const segs = [];
-			let x = -26 + rand() * 2;
-			while (x < 26) {
-				const lab = 0.6 + rand() * 1.6;
-				const len = 1.6 + rand() * 4.2;
-				segs.push({ x: x + lab + 0.25, lab, len, glow: 0, seed: rand() * 6.28 });
-				x += lab + len + 0.9 + rand() * 0.8;
-			}
-			return { z: (r / ROWS) * DEPTH, segs };
-		});
-		let lit = null;
-		let litT = 0;
-
-		const resize = () => {
-			dpr = Math.min(2, devicePixelRatio || 1);
-			w = hero.clientWidth;
-			h = hero.clientHeight;
-			canvas.width = Math.round(w * dpr);
-			canvas.height = Math.round(h * dpr);
-		};
-
-		hero.addEventListener("pointermove", (e) => {
-			const r = canvas.getBoundingClientRect();
-			mx = e.clientX - r.left;
-			my = e.clientY - r.top;
-		});
-		hero.addEventListener("pointerleave", () => {
-			mx = -1e4;
-			my = -1e4;
-		});
-		addEventListener("ss-theme", () => {
-			ink = cssColor("--ink");
-			acc = cssColor("--accent-2");
-		});
-
-		const draw = (now) => {
-			raf = reduced ? 0 : requestAnimationFrame(draw);
-			const t = now / 1000;
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			ctx.clearRect(0, 0, w, h);
-			const horizon = h * 0.3;
-			const f = Math.max(w, 900) * 0.62;
-			const camH = 2.4;
-			const drift = reduced ? 0 : (t * 0.55) % (DEPTH / ROWS);
-			const pulseAge = (now - field.pulse) / 1000;
-			const ringR = pulseAge * 1100;
-			// Now and then a blank gets written in, as if by hand.
-			if (!reduced && now - litT > 900) {
-				litT = now;
-				const row = rows[(Math.random() * ROWS) | 0];
-				lit = row.segs[(Math.random() * row.segs.length) | 0];
-				lit.glow = 1;
-			}
-			for (const row of rows) {
-				const z = row.z - drift + 2.2;
-				if (z <= 0.6) continue;
-				const sy = horizon + (camH * f) / z;
-				if (sy > h + 10) continue;
-				const k = f / z;
-				const depthFade = Math.min(1, (DEPTH + 2.2 - z) / 10) * Math.min(1, (sy - horizon) / 60);
-				const thick = Math.max(0.6, Math.min(2.6, 9 / z));
-				for (const s of row.segs) {
-					const x0 = w / 2 + s.x * k;
-					const x1 = x0 + s.len * k;
-					if (x1 < -20 || x0 > w + 20) continue;
-					const cx = (x0 + x1) / 2;
-					const d = Math.hypot(cx - mx, sy - my);
-					const near = Math.exp(-(d * d) / (2 * 140 * 140));
-					let ring = 0;
-					if (pulseAge < 2.2) {
-						const dr = Math.hypot(cx - field.pulseX, sy - field.pulseY) - ringR;
-						ring = Math.exp(-(dr * dr) / (2 * 60 * 60)) * (1 - pulseAge / 2.2);
-					}
-					s.glow *= 0.985;
-					const mix = Math.min(1, near + ring + s.glow * 0.9);
-					const lift = (near * 7 + ring * 10) * Math.min(1.4, 6 / z);
-					const wob = near * Math.sin(t * 7 + s.seed) * 1.2;
-					const a = (0.16 + 0.6 * mix) * depthFade;
-					const c = mix > 0.02 ? acc.map((v, i) => Math.round(ink[i] + (v - ink[i]) * mix)) : ink;
-					ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-					const span = x1 - x0;
-					ctx.fillRect(x0, sy - lift + wob, span, thick);
-					// The label before each blank, like "Name:", as a short soft bar.
-					const lx0 = w / 2 + (s.x - s.lab - 0.1) * k;
-					ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${a * 0.45})`;
-					ctx.fillRect(lx0, sy - lift + wob - thick * 2.2, (s.lab - 0.35) * k, thick * 2.2);
-					if (s.glow > 0.05) {
-						ctx.fillStyle = `rgba(${acc[0]},${acc[1]},${acc[2]},${0.75 * s.glow * depthFade})`;
-						ctx.fillRect(x0 + span * 0.08, sy - thick * 2.6 - lift, span * 0.6 * Math.min(1, (1 - s.glow) * 6 + 0.2), thick * 1.3);
-					}
-				}
-			}
-		};
-
-		resize();
-		let rt;
-		addEventListener("resize", () => {
-			clearTimeout(rt);
-			rt = setTimeout(() => {
-				resize();
-				if (reduced) draw(performance.now());
-			}, 100);
-		});
-		requestAnimationFrame(() => canvas.classList.add("ready"));
-		if (reduced) {
-			draw(performance.now());
+	async function buildSky() {
+		let sky;
+		try {
+			sky = await import("./assets/brand/sky.js");
+		} catch {
 			return;
 		}
-		new IntersectionObserver(([e]) => {
-			cancelAnimationFrame(raf);
-			if (e.isIntersecting) raf = requestAnimationFrame(draw);
-		}).observe(hero);
-	}
-
-	function pulseField(el) {
-		const hero = $("#hero").getBoundingClientRect();
-		const r = el.getBoundingClientRect();
-		field.pulseX = r.left + r.width / 2 - hero.left;
-		field.pulseY = r.top + r.height / 2 - hero.top;
-		field.pulse = performance.now();
+		for (const el of $$("[data-stars]")) {
+			const [w, h] = el.dataset.stars.split(" ").map(Number);
+			el.innerHTML = sky.starFieldSVG(w, h, { count: Number(el.dataset.count || 95), seed: Number(el.dataset.seed || 20261218) });
+		}
+		const sig = $("#hero-sig");
+		if (sig) sig.innerHTML = sky.signatureSVG({ ink: "var(--sky-ink)", head: "var(--sky-head)", id: "hero-sig" });
+		const stream = $("#hero-stream");
+		if (stream) sky.mountStream(stream, { count: innerWidth < 700 ? 320 : 560, seed: 3, pour: !OG, still: reduced || OG });
 	}
 
 	// ── Hero: the small app window, with Smart Fill and a line to sign ────────
@@ -403,7 +256,7 @@
 		idle: `Press Smart Fill, or sign the line with your ${touch ? "finger" : "mouse"}.`,
 		signed: "Signed. Press Smart Fill for the rest.",
 		filling: "Finding the blanks that ask for you",
-		done: "Saving names the copy equipment-loan-form-signed.pdf.",
+		done: "Export names the copy equipment-loan-form-signed.pdf.",
 	};
 
 	const hero = { state: "idle", drew: false, token: 0 };
@@ -518,7 +371,6 @@
 		}
 		const token = ++hero.token;
 		setHeroState("filling");
-		pulseField($("#sheet"));
 		$("#mini-toast").classList.remove("on");
 		await sleep(reduced || OG ? 0 : 520);
 		for (const f of FILLS) {
@@ -656,7 +508,7 @@
 	}
 
 	function buildHero() {
-		$("#nib").innerHTML = nibSVG();
+		$("#nib").innerHTML = NIB;
 		pad = wirePad();
 		$("#mini-fill").addEventListener("click", runFill);
 		$("#mini-save").addEventListener("click", () => {
@@ -858,7 +710,7 @@
 		const steps = $$(".pipe-step");
 		const fill = $("#pipe-fill");
 		const nib = $("#pipe-nib");
-		nib.innerHTML = nibSVG();
+		nib.innerHTML = NIB;
 		const n = steps.length;
 		let i = -1;
 		let timer = 0;
@@ -1089,7 +941,7 @@
 			["file", "Text", "nda.pdf", "nda.txt"],
 		];
 		box.innerHTML = `
-			<div class="ui mt-size"><span class="mono tabular"></span><span class="mt-bar"><i></i></span><span class="mono tabular"></span></div>
+			<div class="ui mt-size"><span class="tabular"></span><span class="mt-bar"><i></i></span><span class="tabular"></span></div>
 			<div class="mt-chips">${TOOLS.map(([ic, name]) => `<span class="chip">${icon(ic)}${esc(name)}</span>`).join("")}</div>`;
 		const chips = $$(".chip", box);
 		const [from, , to] = $(".mt-size", box).children;
@@ -1232,118 +1084,18 @@
 		}
 	}
 
-	// ── Footer: the wordmark, drawn as ruled form lines ───────────────────────
-
-	async function buildLineWord() {
-		const host = $("#line-word");
-		const canvas = $("canvas", host);
-		const ctx = canvas.getContext("2d");
-		try {
-			await document.fonts.load('600 200px "Clash Display"');
-		} catch {}
-		let runs = [];
-		let w = 0;
-		let h = 0;
-		let dpr = 1;
-		let mx = -1e4;
-		let my = -1e4;
-		let raf = 0;
-		let rowH = 6;
-
-		const build = () => {
-			dpr = Math.min(2, devicePixelRatio || 1);
-			w = host.clientWidth;
-			h = host.clientHeight;
-			rowH = Math.max(3, Math.round(h / 22));
-			canvas.width = Math.round(w * dpr);
-			canvas.height = Math.round(h * dpr);
-			const off = document.createElement("canvas");
-			off.width = w;
-			off.height = h;
-			const o = off.getContext("2d", { willReadFrequently: true });
-			let size = h * 0.92;
-			o.font = `600 ${size}px "Clash Display", sans-serif`;
-			const tw = o.measureText("Smart Sign").width;
-			if (tw > w) {
-				size *= w / tw;
-				o.font = `600 ${size}px "Clash Display", sans-serif`;
-			}
-			o.textBaseline = "middle";
-			o.textAlign = "center";
-			o.fillText("Smart Sign", w / 2, h / 2);
-			const img = o.getImageData(0, 0, w, h).data;
-			runs = [];
-			for (let y = Math.floor(rowH / 2); y < h; y += rowH) {
-				let x0 = -1;
-				for (let x = 0; x <= w; x++) {
-					const on = x < w && img[(y * w + x) * 4 + 3] > 120;
-					if (on && x0 < 0) x0 = x;
-					if (!on && x0 >= 0) {
-						if (x - x0 > 2) runs.push({ x0, x1: x, y, seed: Math.random() * 6.28 });
-						x0 = -1;
-					}
-				}
-			}
-		};
-
-		host.addEventListener("pointermove", (e) => {
-			const r = host.getBoundingClientRect();
-			mx = e.clientX - r.left;
-			my = e.clientY - r.top;
-		});
-		host.addEventListener("pointerleave", () => {
-			mx = -1e4;
-			my = -1e4;
-		});
-
-		const draw = (now) => {
-			raf = reduced ? 0 : requestAnimationFrame(draw);
-			const t = now / 1000;
-			const ink = cssColor("--ink");
-			const acc = cssColor("--accent-2");
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-			ctx.clearRect(0, 0, w, h);
-			const th = Math.max(1.5, rowH * 0.42);
-			// A pen passes along the word every few seconds and inks the lines it crosses.
-			const pass = reduced ? -1e4 : ((t % 6) / 4.2) * (w + 300) - 150;
-			for (const r of runs) {
-				const cx = (r.x0 + r.x1) / 2;
-				const d = Math.hypot(Math.max(r.x0 - mx, 0, mx - r.x1), r.y - my);
-				const near = Math.exp(-(d * d) / (2 * 50 * 50));
-				const dp = cx - pass;
-				const inked = dp < 0 ? Math.exp(dp / 220) * 0.55 : 0;
-				const mix = Math.min(1, near + inked);
-				const c = mix > 0.02 ? acc.map((v, i) => Math.round(ink[i] + (v - ink[i]) * mix)) : ink;
-				const dy = near * Math.sin(t * 8 + r.seed) * rowH * 0.25;
-				ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.92)`;
-				ctx.beginPath();
-				ctx.roundRect(r.x0, r.y - th / 2 + dy, r.x1 - r.x0, th, th / 2);
-				ctx.fill();
-			}
-		};
-
-		build();
-		let rt;
-		addEventListener("resize", () => {
-			clearTimeout(rt);
-			rt = setTimeout(() => {
-				build();
-				if (reduced) draw(performance.now());
-			}, 120);
-		});
-		addEventListener("ss-theme", () => reduced && draw(performance.now()));
-		if (reduced) return draw(performance.now());
-		new IntersectionObserver(([e]) => {
-			cancelAnimationFrame(raf);
-			if (e.isIntersecting) raf = requestAnimationFrame(draw);
-		}).observe(host);
-	}
-
 	// ── Appearance ────────────────────────────────────────────────────────────
 
 	function currentTheme() {
 		const t = document.documentElement.getAttribute("data-theme");
 		return t === "light" || t === "dark" ? t : "auto";
+	}
+
+	// Dark mode is the .dark class on <html>, as in the app, so both read the same tokens.css.
+	function applyDark() {
+		const t = currentTheme();
+		const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+		document.documentElement.classList.toggle("dark", dark);
 	}
 
 	function wireTheme() {
@@ -1357,6 +1109,7 @@
 				const pref = b.dataset.themeOpt;
 				if (pref === "auto") document.documentElement.removeAttribute("data-theme");
 				else document.documentElement.setAttribute("data-theme", pref);
+				applyDark();
 				try {
 					if (pref === "auto") localStorage.removeItem("ss-theme");
 					else localStorage.setItem("ss-theme", pref);
@@ -1364,7 +1117,10 @@
 				sync(true);
 				dispatchEvent(new Event("ss-theme"));
 			});
-		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => dispatchEvent(new Event("ss-theme")));
+		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+			applyDark();
+			dispatchEvent(new Event("ss-theme"));
+		});
 		document.fonts?.ready.then(() => sync(false));
 		requestAnimationFrame(() => sync(false));
 	}
@@ -1466,11 +1222,11 @@
 	function init() {
 		if (OG) {
 			document.documentElement.setAttribute("data-theme", "dark");
-			document.documentElement.classList.add("og");
+			document.documentElement.classList.add("og", "dark");
 		}
 		smoothScroll();
 		paintIcons();
-		buildField();
+		buildSky();
 		buildHero();
 		buildDemo();
 		buildPipe();
@@ -1481,7 +1237,6 @@
 		buildPages();
 		buildKeys();
 		buildSnippets();
-		buildLineWord();
 		wireTheme();
 		buildNav();
 		stickyNav();

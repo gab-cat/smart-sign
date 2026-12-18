@@ -470,6 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             window.makeKeyAndOrderFront(nil)
         }
         keepWindowButtonsPlaced()
+        sending.start(self)
         #if SIGN_DEV
         if let path = env["SIGN_DEBUG_HITTEST"] { debugHitTest(to: path) }
         #endif
@@ -517,6 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func applicationWillTerminate(_ notification: Notification) {
         // A downloaded update goes in as Sign quits, so the next launch is the new version.
         if updater.installReady(), relaunchAfterUpdate { Updater.relaunch(Bundle.main.bundleURL) }
+        sending.cleanUp()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -660,6 +662,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             .appendingPathComponent(id, isDirectory: true)
     }
 
+    /// Copies are read, written and deleted one at a time, in the order asked, so a read never
+    /// sees half of a write.
+    static let docQueue = DispatchQueue(label: "smart-sign.documents", qos: .userInitiated)
+
+    /// Writes a document's copy in one step: both files go into a new folder that then takes the
+    /// old folder's place. A write that fails or is cut short leaves the previous complete copy.
+    static func writeDoc(_ dir: URL, pdf: Data?, state: String) throws {
+        let fm = FileManager.default
+        let parent = dir.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        // Ids never start with a dot, so this can't be taken for a copy.
+        let temp = parent.appendingPathComponent(".\(dir.lastPathComponent)-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: temp, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: temp) }
+        let pdfURL = temp.appendingPathComponent("document.pdf")
+        if let pdf { try pdf.write(to: pdfURL) }
+        // Unchanged pages: a copy of the last ones, which APFS makes without copying the bytes.
+        else { try fm.copyItem(at: dir.appendingPathComponent("document.pdf"), to: pdfURL) }
+        try Data(state.utf8).write(to: temp.appendingPathComponent("state.json"))
+        if fm.fileExists(atPath: dir.path) { _ = try fm.replaceItemAt(dir, withItemAt: temp) }
+        else { try fm.moveItem(at: temp, to: dir) }
+    }
+
     // MARK: Pasting onto the page
 
     /// What is on the clipboard, for pasting onto a page: a picture (as PNG or JPEG bytes) or plain text.
@@ -728,14 +753,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // MARK: Storage
 
     func loadStore() {
+        // Folders left by a write that was cut short (the app quit or the Mac lost power).
+        let docs = storeURL.deletingLastPathComponent().appendingPathComponent("Documents", isDirectory: true)
+        Self.docQueue.async {
+            let fm = FileManager.default
+            for name in (try? fm.contentsOfDirectory(atPath: docs.path)) ?? [] where name.hasPrefix(".") && name.contains("-") {
+                var isDir: ObjCBool = false
+                let url = docs.appendingPathComponent(name)
+                if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { try? fm.removeItem(at: url) }
+            }
+        }
         guard let data = try? Data(contentsOf: storeURL),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         store = obj
     }
 
-    func saveStore() {
-        guard let data = try? JSONSerialization.data(withJSONObject: store, options: [.prettyPrinted]) else { return }
-        try? data.write(to: storeURL, options: .atomic)
+    /// Writes the settings. Returns why it couldn't, so the page can say so.
+    @discardableResult
+    func saveStore() -> String? {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: store, options: [.prettyPrinted])
+            try data.write(to: storeURL, options: .atomic)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     // MARK: Messages from the page
@@ -752,50 +794,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         case "set":
             guard let key = body["key"] as? String else { replyHandler(nil, "Missing key"); return }
             if let value = body["value"], !(value is NSNull) { store[key] = value } else { store.removeValue(forKey: key) }
-            saveStore()
-            replyHandler(true, nil)
+            if let error = saveStore() { replyHandler(["error": error], nil) } else { replyHandler(true, nil) }
 
         case "open":
+            mark("received")
             let kinds = body["kinds"] as? [String] ?? ["pdf", "image"]
             let multiple = body["multiple"] as? Bool ?? true
             #if SIGN_DEV
-            // Test runs pick this file without a panel.
-            if let path = env["SIGN_DEBUG_PICK"] { Self.send([URL(fileURLWithPath: path)], to: replyHandler); return }
+            // Test runs pick these files (paths separated by colons) without a panel.
+            if let paths = env["SIGN_DEBUG_PICK"] {
+                Self.send(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) }, to: replyHandler); return
+            }
             #endif
             present(NSOpenPanel.self, setUp: { panel in
                 panel.allowedContentTypes = (kinds.contains("pdf") ? [UTType.pdf] : []) + (kinds.contains("image") ? [.png, .jpeg] : [])
                     + (kinds.contains("picture") ? [.image] : [])
                 panel.allowsMultipleSelection = multiple
-            }) { panel, result in
-                guard result == .OK else { replyHandler(nil, nil); return }
-                Self.send(panel.urls, to: replyHandler)
+            }) { urls in
+                guard let urls else { replyHandler(nil, nil); return }
+                Self.send(urls, to: replyHandler)
             }
 
-        case "saveFiles":
-            let raw = body["files"] as? [[String: Any]] ?? []
-            let files = raw.compactMap { f -> (name: String, data: Data)? in
-                guard let name = f["name"] as? String, let b64 = f["data"] as? String,
-                      let data = Data(base64Encoded: b64) else { return nil }
-                return (name, data)
-            }
-            guard !files.isEmpty else { replyHandler(["error": "Nothing to save."], nil); return }
-            let dir = body["dir"] as? String ?? ""
-            present(NSOpenPanel.self, setUp: { panel in
-                panel.canChooseFiles = false
-                panel.canChooseDirectories = true
-                panel.canCreateDirectories = true
-                panel.prompt = "Save Here"
-                panel.message = files.count == 1 ? "Choose a folder for the file." : "Choose a folder for the \(files.count) files."
-                if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
-            }) { panel, result in
-                guard result == .OK, let dir = panel.url else { replyHandler(nil, nil); return }
-                do {
-                    let count = try PDFTools.write(files, into: dir)
-                    replyHandler(["dir": dir.path, "count": count], nil)
-                } catch {
-                    replyHandler(["error": error.localizedDescription], nil)
-                }
-            }
+        case "pickSave":
+            mark("received")
+            pickSave(body, replyHandler)
+
+        case "writeTo":
+            writeTo(body, replyHandler)
 
         case "compress":
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
@@ -812,77 +837,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 DispatchQueue.main.async { replyHandler(reply, nil) }
             }
 
+        // A password-protected PDF, unlocked with the password the person typed. Answers {data} with
+        // a copy that has no password, or {error: "wrong"}. Nothing is written to disk here.
+        case "unlockPdf":
+            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64), let password = body["password"] as? String else {
+                replyHandler(["error": "Nothing to unlock."], nil); return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let reply: [String: Any]
+                do {
+                    reply = ["data": try PDFTools.unlock(data, password: password).base64EncodedString()]
+                } catch is PDFTools.WrongPassword {
+                    reply = ["error": "wrong"]
+                } catch {
+                    reply = ["error": error.localizedDescription]
+                }
+                DispatchQueue.main.async { replyHandler(reply, nil) }
+            }
+
         case "convert":
+            mark("received")
+            let types = PDFTools.convertTypes(body["types"] as? [String] ?? [])
+            #if SIGN_DEV
+            if let paths = env["SIGN_DEBUG_PICK"] {
+                PDFTools.convert(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) }) { replyHandler($0, nil) }
+                return
+            }
+            #endif
             present(NSOpenPanel.self, setUp: { panel in
-                panel.allowedContentTypes = PDFTools.imageTypes + PDFTools.documentTypes
+                panel.allowedContentTypes = types
                 panel.allowsMultipleSelection = true
                 panel.message = "Choose images or documents to turn into PDFs."
                 panel.prompt = "Convert"
-            }) { panel, result in
-                guard result == .OK else { replyHandler(nil, nil); return }
-                // Documents use AppKit's text layout, so this stays on the main thread.
-                DispatchQueue.main.async {
-                    var files: [[String: Any]] = []
-                    var failed: [String] = []
-                    for url in panel.urls {
-                        do {
-                            let pdf = try PDFTools.convert(url)
-                            let name = url.deletingPathExtension().lastPathComponent + ".pdf"
-                            files.append(["data": pdf.base64EncodedString(), "name": name, "path": ""])
-                        } catch {
-                            failed.append(url.lastPathComponent)
-                        }
-                    }
-                    replyHandler(["files": files, "failed": failed], nil)
-                }
+            }) { urls in
+                guard let urls else { replyHandler(nil, nil); return }
+                PDFTools.convert(urls) { replyHandler($0, nil) }
             }
+
+        #if SIGN_DEV
+        // Timing marks for panel tests; reading them starts the stall meter and clears both.
+        case "debugMarks":
+            replyHandler(["marks": panelMarks, "stall": worstStall], nil)
+            panelMarks = []
+            worstStall = 0
+            if heartbeat == nil {
+                var last = ProcessInfo.processInfo.systemUptime
+                let beat = Timer(timeInterval: 0.002, repeats: true) { [weak self] _ in
+                    let now = ProcessInfo.processInfo.systemUptime
+                    self?.worstStall = max(self?.worstStall ?? 0, (now - last) * 1000)
+                    last = now
+                }
+                RunLoop.main.add(beat, forMode: .common)
+                heartbeat = beat
+            }
+        #endif
 
         case "warmPanels":
             warmFilePanels()
             replyHandler(true, nil)
 
         case "preparePanel":
+            mark("received")
+            // Saving several files asks for a folder, which an open panel does.
             preparePanel(body["kind"] as? String == "save" ? NSSavePanel.self : NSOpenPanel.self)
             replyHandler(true, nil)
 
         case "closeWindow":
             window.performClose(nil)
             replyHandler(true, nil)
-
-        case "save":
-            guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
-                replyHandler(["error": "Nothing to save."], nil); return
-            }
-            #if SIGN_DEV
-            // Test runs write into a folder instead of asking where.
-            if let dir = env["SIGN_DEBUG_SAVE_DIR"] {
-                let url = URL(fileURLWithPath: dir).appendingPathComponent(body["name"] as? String ?? "signed.pdf")
-                do {
-                    try data.write(to: url, options: .atomic)
-                    replyHandler(["path": url.path, "name": url.lastPathComponent], nil)
-                } catch {
-                    replyHandler(["error": error.localizedDescription], nil)
-                }
-                return
-            }
-            #endif
-            let png = body["type"] as? String == "png"
-            let name = body["name"] as? String ?? "signed.pdf"
-            let dir = body["dir"] as? String ?? ""
-            present(NSSavePanel.self, setUp: { panel in
-                panel.allowedContentTypes = png ? [.png] : [.pdf]
-                panel.canCreateDirectories = true
-                panel.nameFieldStringValue = name
-                if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
-            }) { panel, result in
-                guard result == .OK, let url = panel.url else { replyHandler(nil, nil); return }
-                do {
-                    try data.write(to: url, options: .atomic)
-                    replyHandler(["path": url.path, "name": url.lastPathComponent], nil)
-                } catch {
-                    replyHandler(["error": error.localizedDescription], nil)
-                }
-            }
 
         case "copyImage":
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
@@ -899,6 +921,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         case "readPasteboard":
             replyHandler(readPasteboard(), nil)
 
+        // The menu bar from the page's command list: the menus when they change, and enabled states and ticks.
+        case "menu":
+            if let menus = body["menus"] as? [[String: Any]] { buildPageMenu(menus) }
+            if let state = body["state"] as? [String: Any] { applyMenuState(state) }
+            replyHandler(true, nil)
+
+        // Plain text for the clipboard, from copying text items on the page.
+        case "copyText":
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(body["text"] as? String ?? "", forType: .string)
+            replyHandler(true, nil)
+
         case "pdfDefault":
             replyHandler(isDefaultPDFApp(), nil)
 
@@ -906,9 +941,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             makeDefaultPDFApp { ok, error in replyHandler(["ok": ok, "error": error ?? ""], nil) }
 
         case "reveal":
-            if let path = body["path"] as? String {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-            }
+            // False when the file is gone, so the page can say so instead of doing nothing.
+            guard let path = body["path"] as? String, FileManager.default.fileExists(atPath: path) else { replyHandler(false, nil); return }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             replyHandler(true, nil)
 
         case "droppedPath":
@@ -1024,43 +1059,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 replyHandler(["error": "Bad document."], nil); return
             }
             let pdf = (body["pdf"] as? String).flatMap { Data(base64Encoded: $0) }
-            DispatchQueue.global(qos: .userInitiated).async {
+            Self.docQueue.async {
                 do {
-                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    if let pdf { try pdf.write(to: dir.appendingPathComponent("document.pdf"), options: .atomic) }
-                    try Data(state.utf8).write(to: dir.appendingPathComponent("state.json"), options: .atomic)
+                    try Self.writeDoc(dir, pdf: pdf, state: state)
                     DispatchQueue.main.async { replyHandler(true, nil) }
                 } catch {
                     DispatchQueue.main.async { replyHandler(["error": error.localizedDescription], nil) }
                 }
             }
 
+        // Null when there is no copy. A copy that is there but can't be read is an error, so the
+        // page keeps it in Files and can try again.
         case "docRead":
             guard let dir = docDir(body["id"]) else { replyHandler(nil, nil); return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                let pdf = (try? Data(contentsOf: dir.appendingPathComponent("document.pdf")))?.base64EncodedString()
-                let state = (try? Data(contentsOf: dir.appendingPathComponent("state.json"))).flatMap { String(data: $0, encoding: .utf8) }
-                DispatchQueue.main.async {
-                    guard let pdf, let state else { replyHandler(nil, nil); return }
-                    replyHandler(["pdf": pdf, "state": state], nil)
+            Self.docQueue.async {
+                let pdfURL = dir.appendingPathComponent("document.pdf"), stateURL = dir.appendingPathComponent("state.json")
+                let fm = FileManager.default
+                guard fm.fileExists(atPath: pdfURL.path) || fm.fileExists(atPath: stateURL.path) else {
+                    DispatchQueue.main.async { replyHandler(nil, nil) }
+                    return
+                }
+                do {
+                    let pdf = try Data(contentsOf: pdfURL).base64EncodedString()
+                    guard let state = String(data: try Data(contentsOf: stateURL), encoding: .utf8) else {
+                        throw CocoaError(.fileReadInapplicableStringEncoding)
+                    }
+                    DispatchQueue.main.async { replyHandler(["pdf": pdf, "state": state], nil) }
+                } catch {
+                    DispatchQueue.main.async { replyHandler(nil, error.localizedDescription) }
                 }
             }
 
-        // A file from Recent. Only PDFs and pictures, the kinds the app opens.
+        // A file from Recent. Only PDFs and pictures, the kinds the app opens. A preview (a picture
+        // in Files) only looks, so it isn't added to the Mac's recent documents.
         case "readFile":
             let path = body["path"] as? String ?? ""
             let url = URL(fileURLWithPath: path)
             guard !path.isEmpty, ["pdf", "png", "jpg", "jpeg"].contains(url.pathExtension.lowercased()),
                   FileManager.default.isReadableFile(atPath: path) else { replyHandler(nil, nil); return }
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            if body["preview"] as? Bool != true { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
             DispatchQueue.global(qos: .userInitiated).async {
                 let file = Self.payload(for: url)
                 DispatchQueue.main.async { replyHandler(file, nil) }
             }
 
         case "docDelete":
-            if let dir = docDir(body["id"]) { try? FileManager.default.removeItem(at: dir) }
-            replyHandler(true, nil)
+            // A copy that can't be deleted is reported, so Files can keep it and say so.
+            guard let dir = docDir(body["id"]) else { replyHandler(true, nil); return }
+            Self.docQueue.async {
+                var failure: String?
+                if FileManager.default.fileExists(atPath: dir.path) {
+                    do { try FileManager.default.removeItem(at: dir) } catch { failure = error.localizedDescription }
+                }
+                DispatchQueue.main.async { if let failure { replyHandler(nil, failure) } else { replyHandler(true, nil) } }
+            }
 
         case "installUpdate":
             DispatchQueue.main.async { [self] in
@@ -1068,7 +1120,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 replyHandler(false, nil) // still running: the person kept their unsaved changes
             }
 
+        // Share, Print, dragging a file out, Import from iPhone or iPad and Export with a password. See Sending.
+        case "share", "printPdf", "dragFile", "importDevice", "writeProtected":
+            sending.handle(cmd, body, replyHandler)
+
         #if SIGN_DEV
+        case "debugSending", "debugImport", "debugService":
+            sending.debug(cmd, body, replyHandler)
+        #endif
+
+        #if SIGN_DEV
+        // The Mac's recent documents for this app, so a test can tell an open from a preview.
+        case "debugRecents":
+            replyHandler(NSDocumentController.shared.recentDocumentURLs.map(\.path), nil)
+
         case "debugWrite":
             if let out = env["SIGN_DEBUG_OUT"], let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) {
                 try? data.write(to: URL(fileURLWithPath: out))
@@ -1151,10 +1216,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
                 webView.mouseMoved(with: move)
             }
-            if let down = event(.leftMouseDown) { webView.mouseDown(with: down) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) { [self] in
-                if let up = event(.leftMouseUp) { webView.mouseUp(with: up) }
-                replyHandler(true, nil)
+            // clicks 0 only moves the pointer there.
+            if clicks == 0 { replyHandler(true, nil); return }
+            // "hover" rests the pointer there first and "hold" keeps the button down, both in ms.
+            let hover = (body["hover"] as? Double ?? 0) / 1000, hold = (body["hold"] as? Double ?? 70) / 1000
+            DispatchQueue.main.asyncAfter(deadline: .now() + hover) { [self] in
+                if let down = event(.leftMouseDown) { webView.mouseDown(with: down) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
+                    if let up = event(.leftMouseUp) { webView.mouseUp(with: up) }
+                    replyHandler(true, nil)
+                }
             }
 
         case "debugSheet":
@@ -1174,6 +1245,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 replyHandler(false, nil)
             }
 
+        // The menu bar as built: titles, key equivalents, enabled states and ticks.
+        case "debugMenu":
+            func dump(_ menu: NSMenu) -> [[String: Any]] {
+                menu.items.map { i in
+                    if i.isSeparatorItem { return ["sep": true] }
+                    var d: [String: Any] = ["title": i.title, "key": i.keyEquivalent, "state": i.state == .on]
+                    var mods: [String] = []
+                    if i.keyEquivalentModifierMask.contains(.command) { mods.append("cmd") }
+                    if i.keyEquivalentModifierMask.contains(.shift) { mods.append("shift") }
+                    if i.keyEquivalentModifierMask.contains(.control) { mods.append("ctrl") }
+                    if i.keyEquivalentModifierMask.contains(.option) { mods.append("opt") }
+                    d["mods"] = mods.joined(separator: " ")
+                    d["enabled"] = i.action == #selector(menuRun(_:)) ? pageItemEnabled(i) : true
+                    if let hint = menuKeys.hints[i] { d["hint"] = hint }
+                    if let id = i.representedObject as? String { d["id"] = id }
+                    if let sub = i.submenu { d["items"] = dump(sub) }
+                    return d
+                }
+            }
+            replyHandler(NSApp.mainMenu.map(dump) ?? [], nil)
+
+        // What a menu shows while open: opens it to the delegate as AppKit does, reads it, then closes it.
+        case "debugMenuOpen":
+            let title = body["title"] as? String ?? ""
+            guard let menu = NSApp.mainMenu?.items.first(where: { $0.submenu?.title == title })?.submenu else { replyHandler(nil, "No such menu"); return }
+            menu.delegate?.menuWillOpen?(menu)
+            let shown = menu.items.filter { !$0.isSeparatorItem }.map { ["title": $0.title, "key": $0.keyEquivalent] }
+            menu.delegate?.menuDidClose?(menu)
+            DispatchQueue.main.async { replyHandler(["open": shown, "closed": menu.items.filter { !$0.isSeparatorItem }.map { ["title": $0.title, "key": $0.keyEquivalent] }], nil) }
+
+        // A real key press through AppKit, menu bar first, as a person's would go.
+        case "debugKey":
+            let chars = body["chars"] as? String ?? ""
+            let mods = body["mods"] as? String ?? ""
+            var flags: NSEvent.ModifierFlags = []
+            if mods.contains("cmd") { flags.insert(.command) }
+            if mods.contains("shift") { flags.insert(.shift) }
+            if mods.contains("ctrl") { flags.insert(.control) }
+            if mods.contains("opt") { flags.insert(.option) }
+            let code = UInt16(body["code"] as? Int ?? 0)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: chars,
+                                            charactersIgnoringModifiers: body["plain"] as? String ?? chars, isARepeat: false, keyCode: code) {
+                    NSApp.sendEvent(e)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { replyHandler(true, nil) }
+
+        // A real right-click on the page at (x, y) in page pixels.
+        case "debugRightClick":
+            let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
+            let at = webView.convert(NSPoint(x: x, y: webView.isFlipped ? y : webView.bounds.height - y), to: nil)
+            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .rightMouseDown ? 1 : 0) {
+                    if type == .rightMouseDown { webView.rightMouseDown(with: e) } else { webView.rightMouseUp(with: e) }
+                }
+            }
+            replyHandler(true, nil)
+
+        // Picks a menu bar item by its path of titles, as a click would.
+        case "debugMenuPick":
+            let path = body["path"] as? [String] ?? []
+            var menu = NSApp.mainMenu
+            var found: (NSMenu, Int)?
+            for (k, title) in path.enumerated() {
+                guard let m = menu else { break }
+                let idx = k == 0 ? m.items.firstIndex { $0.submenu?.title == title } : m.indexOfItem(withTitle: title)
+                guard let i = idx, i >= 0 else { break }
+                if k == path.count - 1 { found = (m, i) } else { menu = m.items[i].submenu }
+            }
+            if let (m, i) = found {
+                m.update()
+                let ok = m.items[i].isEnabled
+                if ok { m.performActionForItem(at: i) }
+                replyHandler(ok, nil)
+            } else {
+                replyHandler(nil, "No such item")
+            }
+
         case "debugQuit":
             relaunchAfterUpdate = body["relaunch"] as? Bool ?? false
             dirty = false
@@ -1188,10 +1340,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     /// Reads the chosen files and hands them to the page. Reading and encoding a large PDF takes a moment, so it
     /// happens off the main thread and the app keeps drawing meanwhile.
+    /// Files that cannot be read are named in "failed", so the page can say so instead of looking cancelled.
     nonisolated static func send(_ urls: [URL], to replyHandler: @escaping (Any?, String?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let files = urls.compactMap(payload(for:))
-            DispatchQueue.main.async { replyHandler(["files": files], nil) }
+            var files: [[String: Any]] = []
+            var failed: [String] = []
+            for url in urls {
+                if let file = payload(for: url) { files.append(file) } else { failed.append(url.lastPathComponent) }
+            }
+            DispatchQueue.main.async { replyHandler(["files": files, "failed": failed], nil) }
         }
     }
 
@@ -1268,16 +1425,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
         let multiple = parameters.allowsMultipleSelection
+        #if SIGN_DEV
+        // Test runs pick these files without a panel, as Open does.
+        if let paths = env["SIGN_DEBUG_PICK"] {
+            completionHandler(paths.split(separator: ":").map { URL(fileURLWithPath: String($0)) }); return
+        }
+        #endif
+        // The page's only file input is Import image, which takes PNG, JPEG and WebP. WebKit keeps the input's
+        // accept list to itself, so it is read where present and the image types are the fallback.
+        var types: [UTType] = [.png, .jpeg, .webP]
+        let accepted = NSSelectorFromString("_acceptedMIMETypes")
+        if parameters.responds(to: accepted), let mimes = parameters.perform(accepted)?.takeUnretainedValue() as? [String] {
+            let listed = mimes.compactMap { UTType(mimeType: $0) }
+            if !listed.isEmpty { types = listed }
+        }
         present(NSOpenPanel.self, setUp: { panel in
             panel.allowsMultipleSelection = multiple
             panel.canChooseDirectories = false
-            panel.allowedContentTypes = [.png, .jpeg, .webP, .pdf]
-        }) { panel, result in
-            completionHandler(result == .OK ? panel.urls : nil)
+            panel.allowedContentTypes = types
+        }) { urls in
+            completionHandler(urls)
         }
     }
 
     // MARK: File panels
+
+    /** A file panel is up or about to be; see present. */
+    var panelUp = false
+
+    #if SIGN_DEV
+    /// Dev builds note when each step of showing a file panel happens, for timing tests. No paths, no content.
+    var panelMarks: [[Any]] = []
+    /// The longest the main thread went without running a 2 ms timer since the marks were last read, in ms.
+    var worstStall: Double = 0
+    var heartbeat: Timer?
+    #endif
+
+    func mark(_ name: String) {
+        #if SIGN_DEV
+        panelMarks.append([name, Date().timeIntervalSince1970 * 1000])
+        #endif
+    }
 
     // A sheet slides down over about a quarter of a second, and AppKit plays that slide while holding up the whole
     // app. Add the tenth of a second macOS takes to build a panel (a third the first time), and every Open, Picture
@@ -1305,11 +1493,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     /// meant to move, and letting go shows it at once. It is used within seconds or dropped: a panel kept longer
     /// could outlive the helper that draws it, and showing it then crashes the app.
     func preparePanel(_ kind: NSSavePanel.Type) {
-        guard NSApp.modalWindow == nil, sparePanel.map({ type(of: $0.panel) != kind }) ?? true else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // One at a time; a panel prepared a moment ago is still good, an older one is swapped for a fresh one.
+        guard NSApp.modalWindow == nil, sparePanel.map({ type(of: $0.panel) != kind || now - $0.at > 2.5 }) ?? true else { return }
         // The pressed button reaches the screen first.
         CATransaction.flush()
         let at = ProcessInfo.processInfo.systemUptime
         sparePanel = (kind == NSOpenPanel.self ? NSOpenPanel() : NSSavePanel(), at)
+        mark("prepared")
         panelsWarm = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             if self?.sparePanel?.at == at { self?.sparePanel = nil }
@@ -1327,24 +1518,128 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     /// Builds a file panel, shows it in front of the window, and answers once it is closed.
-    func present<P: NSSavePanel>(
-        _ kind: P.Type, setUp: @escaping (P) -> Void, _ done: @escaping (P, NSApplication.ModalResponse) -> Void
-    ) {
+    /// Answers with the chosen files or folder, or nil when cancelled. A request that comes while a panel is up
+    /// (a second ⌘O, say) is answered as cancelled rather than queued behind it, so two never show in a row.
+    func present<P: NSSavePanel>(_ kind: P.Type, setUp: @escaping (P) -> Void, _ done: @escaping ([URL]?) -> Void) {
+        guard !panelUp else { done(nil); return }
+        panelUp = true
         // From the run loop, not inside the page's message, so the page's other messages keep flowing meanwhile.
         RunLoop.main.perform(inModes: [.default]) { [self] in
             // The pressed button and its spinner reach the screen before building the panel holds up the app.
             CATransaction.flush()
+            mark("run loop")
             let panel = takePanel(kind)
             setUp(panel)
             panelsWarm = true
+            mark("built")
             #if SIGN_DEV
+            // Notes when the panel is ordered on screen.
+            let seen = Timer(timeInterval: 0.001, repeats: true) { [weak self, weak panel] t in
+                if panel?.isVisible ?? true { self?.mark("shown"); t.invalidate() }
+            }
+            RunLoop.main.add(seen, forMode: .common)
             // Test runs close the panel by themselves after a moment.
             if let ms = env["SIGN_DEBUG_CANCEL_PANELS"].flatMap(Double.init) {
                 let close = Timer(timeInterval: ms / 1000, repeats: false) { _ in panel.cancel(nil) }
                 RunLoop.main.add(close, forMode: .common)
             }
             #endif
-            done(panel, panel.runModal())
+            let result = panel.runModal()
+            mark("answered")
+            panelUp = false
+            // A save panel's chosen file is its url; an open panel lists its choices in urls.
+            done(result != .OK ? nil : (panel as? NSOpenPanel)?.urls ?? panel.url.map { [$0] })
+        }
+    }
+
+    // MARK: Saving to a place the person picks
+
+    /// Places picked in a save panel, by one-use token. The page asks where first and makes the file after, so
+    /// cancelling costs nothing; it can then write only to the place picked here, never a path of its own.
+    var picked: [String: (url: URL, folder: Bool)] = [:]
+
+    /// Asks where to save, with a save panel for one file or a folder panel for several, and answers with a token
+    /// for writeTo, the file or folder name, and its path (for Show in Finder). Null when cancelled.
+    func pickSave(_ body: [String: Any], _ replyHandler: @escaping (Any?, String?) -> Void) {
+        let folder = body["folder"] as? Bool ?? false
+        let name = body["name"] as? String ?? "signed.pdf"
+        let dir = body["dir"] as? String ?? ""
+        let count = body["count"] as? Int ?? 0
+        let grant = { [self] (url: URL) in
+            let token = UUID().uuidString
+            picked[token] = (url, folder)
+            replyHandler(["token": token, "name": url.lastPathComponent, "path": url.path], nil)
+        }
+        #if SIGN_DEV
+        // Test runs save into a folder instead of asking where.
+        if let debugDir = env["SIGN_DEBUG_SAVE_DIR"] {
+            let base = URL(fileURLWithPath: debugDir, isDirectory: true)
+            grant(folder ? base : base.appendingPathComponent(PDFTools.safeName(name)))
+            return
+        }
+        #endif
+        if folder {
+            present(NSOpenPanel.self, setUp: { panel in
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.canCreateDirectories = true
+                panel.allowsMultipleSelection = false
+                panel.prompt = "Save Here"
+                panel.message = count == 1 ? "Choose a folder for the file." : count > 1 ? "Choose a folder for the \(count) files." : "Choose a folder for the files."
+                if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
+            }) { urls in
+                guard let url = urls?.first else { replyHandler(nil, nil); return }
+                grant(url)
+            }
+            return
+        }
+        let types: [UTType] = switch body["type"] as? String {
+        case "png": [.png]
+        case "txt": [.plainText]
+        default: [.pdf]
+        }
+        present(NSSavePanel.self, setUp: { panel in
+            panel.allowedContentTypes = types
+            panel.canCreateDirectories = true
+            panel.nameFieldStringValue = name
+            if !dir.isEmpty { panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true) }
+        }) { urls in
+            guard let url = urls?.first else { replyHandler(nil, nil); return }
+            grant(url)
+        }
+    }
+
+    /// Writes to a picked place: "data" (base64) for one file, or "files" ([{name, data}]) into a folder, or
+    /// "cancel" to let the place go. Decoding and writing happen off the main thread; one file replaces whatever
+    /// was there in a single step (the panel already asked about replacing it), files in a folder never replace.
+    func writeTo(_ body: [String: Any], _ replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let token = body["token"] as? String, let place = picked.removeValue(forKey: token) else {
+            replyHandler(["error": "Choose where to save it again."], nil); return
+        }
+        if body["cancel"] as? Bool == true { replyHandler(true, nil); return }
+        let data = body["data"] as? String
+        let raw = body["files"] as? [[String: Any]]
+        DispatchQueue.global(qos: .userInitiated).async {
+            var reply: [String: Any]
+            do {
+                if place.folder {
+                    let files = try (raw ?? []).map { f -> (name: String, data: Data) in
+                        guard let name = f["name"] as? String, let b64 = f["data"] as? String, let bytes = Data(base64Encoded: b64) else {
+                            throw ToolError("A file could not be read.")
+                        }
+                        return (name, bytes)
+                    }
+                    guard !files.isEmpty else { throw ToolError("Nothing to save.") }
+                    reply = ["dir": place.url.path, "count": try PDFTools.write(files, into: place.url)]
+                } else {
+                    guard let data, let bytes = Data(base64Encoded: data) else { throw ToolError("Nothing to save.") }
+                    try bytes.write(to: place.url, options: .atomic)
+                    reply = ["path": place.url.path, "name": place.url.lastPathComponent]
+                }
+            } catch {
+                reply = ["error": error.localizedDescription]
+            }
+            DispatchQueue.main.async { replyHandler(reply, nil) }
         }
     }
 
@@ -1358,6 +1653,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         appMenu.addItem(item("About \(appName)", #selector(menuAbout), ""))
         appMenu.addItem(.separator())
         appMenu.addItem(item("Settings…", #selector(menuSettings), ","))
+        addAppItems(to: appMenu)
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+        buildStaticMenus(main)
+    }
+
+    /// Updates, the default PDF app, Hide and Quit: the Smart Sign menu's own items, after the page's.
+    func addAppItems(to appMenu: NSMenu) {
         if updater.isEnabled {
             let check = item("Check for Updates…", #selector(menuCheckUpdates), "")
             let auto = item("Update Automatically", #selector(menuToggleAutoUpdate), "")
@@ -1379,20 +1682,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
+    }
 
+    /// The menu before the page has loaded and sent its own.
+    func buildStaticMenus(_ main: NSMenu) {
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(item("New Tab", #selector(menuNewTab), "t"))
         fileMenu.addItem(item("Open…", #selector(menuOpen), "o"))
-        let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
-        let recentMenu = NSMenu(title: "Open Recent")
-        let setName = NSSelectorFromString("_setMenuName:")
-        if recentMenu.responds(to: setName) { recentMenu.perform(setName, with: "NSRecentDocumentsMenu") }
-        recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
-        recentItem.submenu = recentMenu
-        fileMenu.addItem(recentItem)
+        fileMenu.addItem(recentMenuItem("Open Recent"))
         fileMenu.addItem(item("Search…", #selector(menuSearch), "k"))
         fileMenu.addItem(.separator())
         fileMenu.addItem(item("Save", #selector(menuSave), "s"))
@@ -1441,9 +1739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        windowMenu.addItem(.separator())
+        addWindowItems(to: windowMenu)
         windowMenu.addItem(item("Show Next Tab", #selector(menuNextTab), "\t", [.control]))
         windowMenu.addItem(item("Show Previous Tab", #selector(menuPrevTab), "\t", [.control, .shift]))
         windowItem.submenu = windowMenu
@@ -1458,6 +1754,180 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.helpMenu = helpMenu
 
         NSApp.mainMenu = main
+    }
+
+    func recentMenuItem(_ title: String) -> NSMenuItem {
+        let recentItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: title)
+        let setName = NSSelectorFromString("_setMenuName:")
+        if recentMenu.responds(to: setName) { recentMenu.perform(setName, with: "NSRecentDocumentsMenu") }
+        recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
+        recentItem.submenu = recentMenu
+        return recentItem
+    }
+
+    func addWindowItems(to windowMenu: NSMenu) {
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windowMenu.addItem(.separator())
+    }
+
+    // The page's menus, built from its command list (web/src/state/commands.ts). Hide, Quit, the
+    // Window menu's own items and the text-field Edit items (Cut, Copy, Paste, Select All) stay AppKit's.
+
+    /// Menu items by command id, for enabled states and ticks.
+    var pageItems: [String: NSMenuItem] = [:]
+    /// [enabled, ticked] by command id, as the page last sent them.
+    var menuState: [String: [Bool]] = [:]
+    let menuKeys = MenuKeys()
+
+    func buildPageMenu(_ menus: [[String: Any]]) {
+        pageItems = [:]
+        menuKeys.hints = [:]
+        menuKeys.enabled = { [weak self] item in self?.pageItemEnabled(item) ?? true }
+        let main = NSMenu()
+        var windowMenu: NSMenu?
+        var helpMenu: NSMenu?
+        for spec in menus {
+            guard let kind = spec["menu"] as? String, let items = spec["items"] as? [[String: Any]] else { continue }
+            let top = NSMenuItem()
+            let menu = NSMenu(title: kind == "App" ? appName : (spec["title"] as? String ?? kind))
+            menu.delegate = menuKeys
+            if kind == "Window" { addWindowItems(to: menu); windowMenu = menu }
+            if kind == "Help" { helpMenu = menu }
+            addPageItems(items, to: menu)
+            if kind == "App" {
+                menu.addItem(.separator())
+                addAppItems(to: menu)
+            }
+            top.submenu = menu
+            main.addItem(top)
+        }
+        NSApp.mainMenu = main
+        if let windowMenu { NSApp.windowsMenu = windowMenu }
+        if let helpMenu { NSApp.helpMenu = helpMenu }
+    }
+
+    func addPageItems(_ items: [[String: Any]], to menu: NSMenu) {
+        for spec in items {
+            if spec["sep"] as? Bool == true {
+                if menu.items.last.map({ !$0.isSeparatorItem }) ?? false { menu.addItem(.separator()) }
+                continue
+            }
+            let title = spec["title"] as? String ?? ""
+            if let sub = spec["items"] as? [[String: Any]] {
+                let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                let subMenu = NSMenu(title: title)
+                subMenu.delegate = menuKeys
+                addPageItems(sub, to: subMenu)
+                holder.submenu = subMenu
+                menu.addItem(holder)
+                continue
+            }
+            let id = spec["id"] as? String ?? ""
+            let key = spec["key"] as? String ?? ""
+            let mods = spec["mods"] as? String ?? ""
+            var mask: NSEvent.ModifierFlags = []
+            if mods.contains("cmd") { mask.insert(.command) }
+            if mods.contains("shift") { mask.insert(.shift) }
+            if mods.contains("ctrl") { mask.insert(.control) }
+            if mods.contains("opt") { mask.insert(.option) }
+            let made: NSMenuItem
+            switch spec["native"] as? String {
+            case "cut": made = NSMenuItem(title: title, action: #selector(NSText.cut(_:)), keyEquivalent: key)
+            case "copy": made = item(title, #selector(menuCopy), key, mask)
+            case "paste": made = item(title, #selector(menuPaste), key, mask)
+            case "selectAll": made = item(title, #selector(menuSelectAll), key, mask)
+            case "closeWindow": made = NSMenuItem(title: title, action: #selector(NSWindow.performClose(_:)), keyEquivalent: key)
+            case "recent":
+                menu.addItem(recentMenuItem(title))
+                continue
+            case "importDevice":
+                menu.addItem(Sending.importItem(title))
+                continue
+            default:
+                made = item(title, #selector(menuRun(_:)), key, mask)
+                made.representedObject = id
+                if let st = menuState[id], st.count == 2 { made.state = st[1] ? .on : .off }
+                pageItems[id] = made
+            }
+            made.keyEquivalentModifierMask = mask
+            // A bare key (S, I, T, ⌫…) is only a hint: see MenuKeys. The page handles it, so typing keeps working.
+            if !key.isEmpty && !mask.contains(.command) && !mask.contains(.control) {
+                menuKeys.hints[made] = key
+                made.keyEquivalent = ""
+            }
+            menu.addItem(made)
+        }
+    }
+
+    func applyMenuState(_ state: [String: Any]) {
+        for (id, value) in state {
+            guard let pair = value as? [Bool], pair.count == 2 else { continue }
+            menuState[id] = pair
+            pageItems[id]?.state = pair[1] ? .on : .off
+        }
+    }
+
+    func pageItemEnabled(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(menuRun(_:)), let id = item.representedObject as? String else { return true }
+        return menuState[id]?.first ?? true
+    }
+
+    /// Runs a page command by its id. The id is passed as JSON, so any name is safe.
+    @objc func menuRun(_ sender: Any?) {
+        let picked = (sender as? NSMenuItem) ?? menuKeys.lastItem
+        guard let id = picked?.representedObject as? String,
+              let json = try? JSONSerialization.data(withJSONObject: [id]), let arg = String(data: json, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.signApp && window.signApp.command(\(arg)[0])")
+    }
+
+    @objc func menuSelectAll() { editAction("selectAllHere", #selector(NSText.selectAll(_:))) }
+
+    /**
+     * Bare keys (S for Signature, ⌫ for Delete) show in the menu as hints, and must never fire from it:
+     * AppKit matches a menu item's key equivalent with no modifier too, and takes the key whenever the
+     * page doesn't, even with menuHasKeyEquivalent answering no (tested). So a bare key is set on its
+     * item only while the menu is open on screen, and cleared when it closes.
+     * menuHasKeyEquivalent matches the ⌘ and ⌃ shortcuts, so AppKit doesn't fill the menus to search them.
+     */
+    final class MenuKeys: NSObject, NSMenuDelegate {
+        var enabled: (NSMenuItem) -> Bool = { _ in true }
+        var hints: [NSMenuItem: String] = [:]
+        weak var lastItem: NSMenuItem?
+        static let mods: NSEvent.ModifierFlags = [.command, .shift, .control, .option]
+
+        func menuWillOpen(_ menu: NSMenu) {
+            for item in menu.items { if let key = hints[item] { item.keyEquivalent = key } }
+        }
+
+        func menuDidClose(_ menu: NSMenu) {
+            let items = menu.items.filter { hints[$0] != nil }
+            // After the item picked (if any) has run.
+            DispatchQueue.main.async { items.forEach { $0.keyEquivalent = "" } }
+        }
+
+        func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+                                  action: UnsafeMutablePointer<Selector?>) -> Bool {
+            var flags = event.modifierFlags.intersection(Self.mods)
+            guard flags.contains(.command) || flags.contains(.control) else { return false }
+            var key = (event.charactersIgnoringModifiers ?? "").lowercased()
+            if key == "\u{19}" { key = "\t" }  // Shift-Tab
+            if key == "+" { key = "="; flags.remove(.shift) }  // ⌘+ is ⌘=
+            for item in menu.items where item.submenu == nil && !item.keyEquivalent.isEmpty {
+                var mask = item.keyEquivalentModifierMask.intersection(Self.mods)
+                guard mask.contains(.command) || mask.contains(.control) else { continue }
+                if key == "=" { mask.remove(.shift) }
+                guard item.keyEquivalent.lowercased() == key, mask == flags else { continue }
+                // A greyed-out command lets the key go on, as AppKit does.
+                guard enabled(item) else { return false }
+                lastItem = item
+                target.pointee = item.target
+                action.pointee = item.action
+                return true
+            }
+            return false
+        }
     }
 
     func item(_ title: String, _ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
@@ -1508,6 +1978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(menuCheckUpdates) { return !updater.isChecking }
+        if menuItem.action == #selector(menuRun(_:)) { return pageItemEnabled(menuItem) }
         return true
     }
 
@@ -1632,6 +2103,427 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #endif
     }
 }
+
+// MARK: Sending
+
+/// Share, Print, dragging a file out, Import from iPhone or iPad (Continuity Camera), the Finder service and Export
+/// with a password: the ways a signed PDF leaves the app, or a scan comes in. Test runs (SIGN_DEV) note the share
+/// sheet, print dialog, drag or menu they would show, and skip showing it, so nothing appears on screen.
+final class Sending: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate, NSDraggingSource {
+    weak var app: AppDelegate?
+    var webView: DropWebView { app!.webView }
+    var debugMode: Bool { app?.debugMode ?? false }
+
+    /// Share from the menu writes the signed PDF here, one folder per share, under the export name. A folder goes
+    /// once its share is over, and all of them at quit and at the next launch. Nothing outside it is ever deleted.
+    lazy var tempRoot: URL = {
+        #if SIGN_DEV
+        if let dir = app?.env["SIGN_DEBUG_STORE"] { return URL(fileURLWithPath: dir).appendingPathComponent("Sending", isDirectory: true) }
+        #endif
+        let id = Bundle.main.bundleIdentifier ?? "io.github.gab-cat.smart-sign"
+        return FileManager.default.temporaryDirectory.appendingPathComponent("\(id).sending", isDirectory: true)
+    }()
+
+    /// The share sheets that are up, each with the temporary folder it was given (none for a file already
+    /// exported). Each share keeps its own, so one share never deletes another's file.
+    var pickers: [ObjectIdentifier: (picker: NSSharingServicePicker, temp: URL?)] = [:]
+
+    #if SIGN_DEV
+    /// What test runs would have shown, oldest first.
+    var shown: [[String: Any]] = []
+    #endif
+
+    func start(_ app: AppDelegate) {
+        self.app = app
+        NSApp.servicesProvider = self
+        NSApp.registerServicesMenuSendTypes([], returnTypes: Self.importTypes)
+        cleanUp()
+    }
+
+    /// At launch and quit: every file Share made.
+    func cleanUp() {
+        pickers = [:]
+        removeTemp(tempRoot)
+    }
+
+    /// Deletes a folder only when it is the app's own temporary folder or inside it.
+    func removeTemp(_ url: URL) {
+        let root = tempRoot.standardizedFileURL.path, path = url.standardizedFileURL.path
+        guard path == root || path.hasPrefix(root + "/") else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func handle(_ cmd: String, _ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        switch cmd {
+        case "share": share(body, reply)
+        case "printPdf": printPdf(body, reply)
+        case "dragFile": reply(dragFile(body), nil)
+        case "importDevice": importMenu(body, reply)
+        case "writeProtected": writeProtected(body, reply)
+        default: reply(nil, "Unknown command")
+        }
+    }
+
+    /// A rectangle the page gave in CSS pixels from its top left, in the web view's own coordinates.
+    func viewRect(_ value: Any?) -> NSRect {
+        let r = value as? [String: Any] ?? [:]
+        let x = r["x"] as? Double ?? 0, y = r["y"] as? Double ?? 0, w = r["w"] as? Double ?? 0, h = r["h"] as? Double ?? 0
+        let b = webView.bounds
+        guard w > 0, h > 0 else { return NSRect(x: b.midX, y: b.midY, width: 1, height: 1) }
+        return NSRect(x: x, y: webView.isFlipped ? y : b.height - y - h, width: w, height: h)
+    }
+
+    // MARK: Share
+
+    /// The share sheet for a file: an exported PDF ({path}), or the signed PDF made now ({data, name}), written to
+    /// the temporary folder under its export name. Answers false when the exported file is gone.
+    func share(_ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        let rect = viewRect(body["rect"])
+        if let path = body["path"] as? String {
+            guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { reply(false, nil); return }
+            showShare(URL(fileURLWithPath: path), temp: nil, rect: rect, reply)
+            return
+        }
+        guard let b64 = body["data"] as? String else { reply(["error": "Nothing to share."], nil); return }
+        let name = PDFTools.safeName(body["name"] as? String ?? "signed.pdf")
+        let dir = tempRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            var error: String?
+            do {
+                guard let data = Data(base64Encoded: b64) else { throw ToolError("Nothing to share.") }
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try data.write(to: dir.appendingPathComponent(name), options: .atomic)
+            } catch let e {
+                error = e.localizedDescription
+            }
+            DispatchQueue.main.async { [self] in
+                if let error {
+                    removeTemp(dir)
+                    reply(["error": error], nil)
+                } else {
+                    showShare(dir.appendingPathComponent(name), temp: dir, rect: rect, reply)
+                }
+            }
+        }
+    }
+
+    func showShare(_ url: URL, temp: URL?, rect: NSRect, _ reply: @escaping (Any?, String?) -> Void) {
+        let picker = NSSharingServicePicker(items: [url])
+        picker.delegate = self
+        pickers[ObjectIdentifier(picker)] = (picker, temp)
+        #if SIGN_DEV
+        if debugMode {
+            shown.append(["kind": "share", "path": url.path, "temp": temp != nil, "rect": [rect.minX, rect.minY, rect.width, rect.height]])
+            reply(["ok": true], nil)
+            return
+        }
+        #endif
+        picker.show(relativeTo: rect, of: webView, preferredEdge: .minY)
+        reply(["ok": true], nil)
+    }
+
+    /// A share sheet is gone without a service: its file goes now.
+    func endShare(_ picker: NSSharingServicePicker) {
+        if let temp = pickers.removeValue(forKey: ObjectIdentifier(picker))?.temp { removeTemp(temp) }
+    }
+
+    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, delegateFor sharingService: NSSharingService) -> NSSharingServiceDelegate? {
+        self
+    }
+
+    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        guard service != nil else { endShare(sharingServicePicker); return }
+        // The service has the file from here on, and says below when it is done with it.
+        pickers.removeValue(forKey: ObjectIdentifier(sharingServicePicker))
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+        // Mail and Messages copy the file when they take it; AirDrop has sent it by now. A minute's grace, then it goes.
+        for temp in shareFolders(items) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.removeTemp(temp) }
+        }
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
+        for temp in shareFolders(items) { removeTemp(temp) }
+    }
+
+    /// The temporary folders the shared files sit in: each file names its own share, whichever service took it.
+    /// A file that was already exported sits elsewhere and has none.
+    func shareFolders(_ items: [Any]) -> [URL] {
+        let root = tempRoot.standardizedFileURL.path
+        return items.compactMap { ($0 as? URL)?.standardizedFileURL.deletingLastPathComponent() }
+            .filter { $0.path.hasPrefix(root + "/") }
+    }
+
+    // MARK: Print
+
+    /// The system print dialog, as a sheet on the window, for the signed PDF the page made.
+    func printPdf(_ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        guard let window = app?.window, let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
+            reply(["error": "Nothing to print."], nil); return
+        }
+        let title = (body["name"] as? String ?? "Smart Sign").replacingOccurrences(of: ".pdf", with: "", options: [.caseInsensitive, .anchored, .backwards])
+        do {
+            let (op, pages) = try PDFTools.printOperation(data, title: title)
+            #if SIGN_DEV
+            if debugMode {
+                shown.append(["kind": "print", "pages": pages, "title": op.jobTitle ?? "", "text": PDFTools.text(data)])
+                reply(["ok": true], nil)
+                return
+            }
+            #endif
+            _ = pages
+            if window.attachedSheet != nil { reply(["error": "Close the open sheet first."], nil); return }
+            op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+            reply(["ok": true], nil)
+        } catch {
+            reply(["error": error.localizedDescription], nil)
+        }
+    }
+
+    // MARK: Drag a file out
+
+    /// Starts dragging a file (an exported PDF) out of the window, from the click still held down on the page, as
+    /// the window drag does. Mail, Slack and Finder take it as the file. False when the file is gone.
+    func dragFile(_ body: [String: Any]) -> Bool {
+        guard let path = body["path"] as? String, !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return false }
+        let url = URL(fileURLWithPath: path)
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        icon.size = NSSize(width: 32, height: 32)
+        let down = webView.lastMouseDown
+        let at = down.map { webView.convert($0.locationInWindow, from: nil) } ?? NSPoint(x: webView.bounds.midX, y: webView.bounds.midY)
+        item.setDraggingFrame(NSRect(x: at.x - 16, y: at.y - 16, width: 32, height: 32), contents: icon)
+        #if SIGN_DEV
+        if debugMode {
+            shown.append(["kind": "drag", "path": (item.item as? NSURL)?.path ?? "", "fileURL": (item.item as? NSURL)?.isFileURL ?? false])
+            return true
+        }
+        #endif
+        // Only for the click that is still held down: a stale one would start a drag nobody is making.
+        guard let down, NSEvent.pressedMouseButtons & 1 == 1, ProcessInfo.processInfo.systemUptime - down.timestamp < 10 else { return false }
+        webView.beginDraggingSession(with: [item], event: down, source: self)
+        return true
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        // Dropped back on this window it would only open the same PDF again.
+        context == .outsideApplication ? .copy : []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        webView.evaluateJavaScript("window.signApp && window.signApp.endDrag && window.signApp.endDrag()")
+    }
+
+    // MARK: Import from iPhone or iPad
+
+    /// What Continuity Camera can hand over: a scan comes as a PDF, a photo as an image.
+    static let importTypes: [NSPasteboard.PasteboardType] =
+        [.pdf, .png, .tiff, NSPasteboard.PasteboardType(UTType.jpeg.identifier), NSPasteboard.PasteboardType(UTType.heic.identifier)]
+
+    /// The system's Continuity Camera item. AppKit names it, fills it with the iPhones and iPads nearby and their
+    /// Take Photo and Scan Documents, and shows it unavailable when there are none.
+    static func importItem(_ title: String) -> NSMenuItem {
+        let item = ImportItem(title: title, action: nil, keyEquivalent: "")
+        item.identifier = NSMenuItem.importFromDeviceIdentifier
+        return item
+    }
+
+    /// AppKit renames the item when it fills it in. On macOS 27 with no device to offer it names it
+    /// "<<Import From Device - unlocalized>>" (seen in a bare test app too), so that name is refused.
+    final class ImportItem: NSMenuItem {
+        override var title: String {
+            get { super.title }
+            set { if !(newValue.hasPrefix("<<") && newValue.hasSuffix(">>")) { super.title = newValue } }
+        }
+    }
+
+    /// From the + menu: the same system item, in a small menu where the page's item was.
+    func importMenu(_ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        let menu = NSMenu()
+        menu.addItem(Self.importItem("Import from iPhone or iPad"))
+        let rect = viewRect(body["rect"])
+        #if SIGN_DEV
+        if debugMode {
+            menu.update()
+            shown.append(["kind": "importMenu", "items": menu.items.map { describe($0) }])
+            reply(true, nil)
+            return
+        }
+        #endif
+        reply(true, nil)
+        // From the run loop, so the page's message is answered first; the menu then tracks on its own.
+        DispatchQueue.main.async { [self] in
+            menu.popUp(positioning: nil, at: NSPoint(x: rect.minX, y: webView.isFlipped ? rect.minY : rect.maxY), in: webView)
+        }
+    }
+
+    /// A scan or a photo from Continuity Camera (or a service that returns one). A scan opens in a new tab as it
+    /// is; a photo becomes a PDF the way Convert makes one. False when the pasteboard holds neither.
+    func importFrom(_ pboard: NSPasteboard) -> Bool {
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let when = stamp.string(from: Date())
+        if let pdf = pboard.data(forType: .pdf) {
+            openInPage([["data": pdf.base64EncodedString(), "name": "Scan \(when).pdf", "path": ""]])
+            return true
+        }
+        var photo: (data: Data, ext: String)?
+        for type in Self.importTypes.dropFirst() {
+            if let data = pboard.data(forType: type) {
+                photo = (data, UTType(type.rawValue)?.preferredFilenameExtension ?? "png")
+                break
+            }
+        }
+        if photo == nil, let image = NSImage(pasteboard: pboard), let tiff = image.tiffRepresentation { photo = (tiff, "tiff") }
+        guard let photo else { return false }
+        let dir = tempRoot.appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
+        let file = dir.appendingPathComponent("Photo \(when).\(photo.ext)")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try photo.data.write(to: file)
+        } catch {
+            removeTemp(dir)
+            return false
+        }
+        PDFTools.convert([file]) { [weak self] reply in
+            self?.removeTemp(dir)
+            if let files = reply["files"] as? [[String: Any]], !files.isEmpty { self?.openInPage(files) }
+        }
+        return true
+    }
+
+    /// Opens files in tabs, as the page's payload ({data, name, path}).
+    func openInPage(_ list: [[String: Any]]) {
+        guard let json = try? JSONSerialization.data(withJSONObject: list), let str = String(data: json, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.signApp && window.signApp.openPayload(\(str))")
+    }
+
+    // MARK: Finder service
+
+    /// "Sign with Smart Sign" in Finder's Services menu (NSServices in Info.plist): opens the PDFs in tabs, the way
+    /// Open With does.
+    @objc func signFiles(_ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let urls = Self.pdfURLs(on: pboard)
+        guard !urls.isEmpty, let app else {
+            error.pointee = "Choose PDF files to sign."
+            return
+        }
+        if !debugMode {
+            NSApp.activate(ignoringOtherApps: true)
+            app.window.makeKeyAndOrderFront(nil)
+        }
+        app.application(NSApp, open: urls)
+    }
+
+    static func pdfURLs(on pboard: NSPasteboard) -> [URL] {
+        let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return urls.filter { url in
+            let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
+            return type?.conforms(to: .pdf) ?? false
+        }
+    }
+
+    // MARK: Export with a password
+
+    /// Writes the signed PDF to a picked place (see pickSave), protected with the password. Answers {path, name,
+    /// data}: the protected file's bytes, so the page can know it when it is opened again. The password is used
+    /// here and dropped; it is never stored or logged.
+    func writeProtected(_ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        guard let app, let token = body["token"] as? String, let place = app.picked.removeValue(forKey: token), !place.folder else {
+            reply(["error": "Choose where to save it again."], nil); return
+        }
+        guard let b64 = body["data"] as? String, let password = body["password"] as? String, !password.isEmpty else {
+            reply(["error": "Nothing to save."], nil); return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var result: [String: Any]
+            do {
+                guard let data = Data(base64Encoded: b64) else { throw ToolError("Nothing to save.") }
+                let out = try PDFTools.protect(data, password: password)
+                try out.write(to: place.url, options: .atomic)
+                result = ["path": place.url.path, "name": place.url.lastPathComponent, "data": out.base64EncodedString()]
+            } catch {
+                result = ["error": error.localizedDescription]
+            }
+            DispatchQueue.main.async { reply(result, nil) }
+        }
+    }
+
+    // MARK: Test hooks
+
+    #if SIGN_DEV
+    func describe(_ item: NSMenuItem) -> [String: Any] {
+        ["title": item.title, "enabled": item.isEnabled, "hidden": item.isHidden, "submenu": item.submenu?.items.map(\.title) ?? [],
+         "identifier": item.identifier?.rawValue ?? ""]
+    }
+
+    func debug(_ cmd: String, _ body: [String: Any], _ reply: @escaping (Any?, String?) -> Void) {
+        switch cmd {
+        // What test runs would have shown, the files Share made, and the menu bar's import item.
+        // {finish: true} closes the share sheet first, as a person would.
+        case "debugSending":
+            if body["finish"] as? Bool == true { for p in pickers.values.map(\.picker) { endShare(p) } }
+            let files = (FileManager.default.enumerator(at: tempRoot, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+                .filter { !$0.hasDirectoryPath }.map(\.path)
+            var bar: [String: Any]?
+            for top in NSApp.mainMenu?.items ?? [] {
+                if let found = top.submenu?.items.first(where: { $0.identifier == NSMenuItem.importFromDeviceIdentifier }) {
+                    top.submenu?.update()
+                    bar = describe(found)
+                    bar?["menu"] = top.submenu?.title ?? ""
+                }
+            }
+            reply(["shown": shown, "temp": tempRoot.path, "tempFiles": files, "barItem": bar ?? NSNull(),
+                   "requestor": webView.validRequestor(forSendType: nil, returnType: .pdf) as AnyObject? === webView], nil)
+
+        // A scan ({pdf}) or a photo ({image, type}) as Continuity Camera hands one over, through the web view's
+        // readSelection, the method AppKit calls.
+        case "debugImport":
+            let board = NSPasteboard(name: NSPasteboard.Name("SmartSignDebug-\(UUID().uuidString)"))
+            board.clearContents()
+            if let b64 = body["pdf"] as? String, let data = Data(base64Encoded: b64) { board.setData(data, forType: .pdf) }
+            if let b64 = body["image"] as? String, let data = Data(base64Encoded: b64) {
+                board.setData(data, forType: NSPasteboard.PasteboardType(body["type"] as? String ?? UTType.png.identifier))
+            }
+            let ok = webView.readSelection(from: board)
+            board.releaseGlobally()
+            reply(ok, nil)
+
+        // The Finder service with a pasteboard of file URLs ({paths}).
+        case "debugService":
+            let board = NSPasteboard(name: NSPasteboard.Name("SmartSignDebug-\(UUID().uuidString)"))
+            board.clearContents()
+            board.writeObjects((body["paths"] as? [String] ?? []).map { URL(fileURLWithPath: $0) as NSURL })
+            var error: NSString?
+            signFiles(board, userData: nil, error: &error)
+            board.releaseGlobally()
+            reply(["error": error ?? NSNull()], nil)
+
+        default:
+            reply(nil, "Unknown command")
+        }
+    }
+    #endif
+}
+
+/// Continuity Camera asks the responder chain who takes a photo or a scan; the web view, the window's first
+/// responder, says it does. See Sending.importFrom.
+extension DropWebView: NSServicesMenuRequestor {
+    override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
+        if sendType == nil || sendType?.rawValue.isEmpty == true, let type = returnType, NSImage.imageTypes.contains(type.rawValue) {
+            return self
+        }
+        return super.validRequestor(forSendType: sendType, returnType: returnType)
+    }
+
+    func readSelection(from pboard: NSPasteboard) -> Bool {
+        sending.importFrom(pboard)
+    }
+}
+
+let sending = Sending()
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

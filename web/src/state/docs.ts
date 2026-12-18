@@ -1,7 +1,8 @@
 import { toast } from "sonner"
-import { findMatches, placeMatches } from "@/lib/autofill"
+import { cellsAt, fieldBlank, findMatches, layoutNow, placeInBlank, placeMatches, type Blank, type FillWhat } from "@/lib/autofill"
+import { fieldsNow, fieldsOf, hiddenFields, onField, repairForm, type Field } from "@/lib/fields"
 import { clamp, formatDate, LINE_HEIGHT, newId } from "@/lib/constants"
-import { b64ToBytes, callNative, isNative, reveal, saveFile, type NativeFile } from "@/lib/native"
+import { b64ToBytes, bytesToB64, callNative, isNative, saveFile, type NativeFile } from "@/lib/native"
 import {
   annoHeight,
   annoWidth,
@@ -20,15 +21,19 @@ import { pictureFromBytes, pictureSize } from "@/lib/picture"
 import { boxFromDrag, defaultShapeSize, isLine, turnShape } from "@/lib/shapes"
 import { stampLayout } from "@/lib/stamps"
 import { defaultImageSize, docName, outputName } from "@/lib/signature"
-import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, Snap, Tab } from "@/lib/types"
+import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, SigSet, Snap, Tab } from "@/lib/types"
 import { hashBytes } from "@/lib/library"
 import { LiftError, picturePixels, removePicture } from "@/lib/lift"
 import { imageBoxes } from "@/lib/page-objects"
 import { isFilesView, setFilesView } from "./files-view"
 import { crossfade } from "@/lib/crossfade"
 import { saveNow } from "./autosave"
-import { afterExport, noteOpened, openSaved } from "./library"
-import { activeSet, activeTab, choose, getState, setState, updateTab } from "./store"
+import { blanksNote, movedNotBlanks, smartFillResult, snapPlace } from "./finish"
+import { afterExport, forgetDoc, noteOpened, openSaved } from "./library"
+import { dropDestination, pickSave, printBytes, shareBytes, writeProtected } from "@/lib/native"
+import { showExported } from "@/components/export-notice"
+import { rememberSent } from "./library"
+import { activeSet, activeTab, choose, getState, setState, subscribe, updateTab } from "./store"
 
 let nextAnnoId = 1
 const hist = new Map<string, { key: string | null; time: number }>()
@@ -196,7 +201,7 @@ export function checkpoint(tabId: string, key?: string, snap?: Snap) {
     return
   }
   hist.set(tabId, { key: key || null, time: now })
-  updateTab(tabId, (t) => ({ undo: [...t.undo.slice(-199), snap || { annos: t.annos }], redo: [] }))
+  updateTab(tabId, (t) => ({ undo: [...t.undo.slice(-199), snap || { annos: t.annos, cleared: t.cleared || [], notBlanks: t.notBlanks || [] }], redo: [] }))
 }
 
 /**
@@ -205,40 +210,64 @@ export function checkpoint(tabId: string, key?: string, snap?: Snap) {
  */
 export let carryPages: { tabId: string; version: number } | null = null
 
-async function restore(t: Tab, snap: Snap) {
-  if (snap.bytes && snap.bytes !== t.bytes) {
-    const { doc, pages } = await openPdf(snap.bytes)
-    const old = t.doc
-    if (snap.same) carryPages = { tabId: t.id, version: t.version + 1 }
-    updateTab(t.id, (x) => ({ bytes: snap.bytes!, doc, pages, annos: snap.annos, version: x.version + 1, dirty: true }))
-    old.destroy()
-  } else {
-    updateTab(t.id, { annos: snap.annos, dirty: true })
+/**
+ * Steps back (or forward) one change. A step that only moves items happens at once. A step that
+ * brings other pages back reads them first, holding page changes meanwhile; if the document
+ * changed or closed while they were read, the step is dropped rather than undoing the wrong state.
+ */
+async function step(from: "undo" | "redo") {
+  commitEditing()
+  const to = from === "undo" ? "redo" : "undo"
+  const t = activeTab()
+  if (!t || !t[from].length || getState().pageBusy) return
+  const snap = t[from][t[from].length - 1]
+  hist.set(t.id, { key: null, time: 0 })
+  if (!snap.bytes || snap.bytes === t.bytes) {
+    const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined, same: snap.same, cleared: t.cleared || [], notBlanks: t.notBlanks || [] }
+    updateTab(t.id, (x) => ({
+      [from]: x[from].slice(0, -1),
+      [to]: [...x[to], current],
+      annos: snap.annos,
+      dirty: true,
+      ...(snap.cleared ? { cleared: snap.cleared } : {}),
+      ...(snap.notBlanks ? { notBlanks: snap.notBlanks } : {}),
+    }))
+    if (getState().activeTabId === t.id) setState({ selected: null, pageSel: [] })
+    return
   }
-  setState({ selected: null, pageSel: [] })
+  setState({ pageBusy: true })
+  try {
+    const { doc, pages } = await openPdf(snap.bytes)
+    const x = getState().tabs.find((y) => y.id === t.id)
+    if (!x || x.bytes !== t.bytes || x[from][x[from].length - 1] !== snap) {
+      await doc.destroy()
+      return
+    }
+    const current: Snap = { annos: x.annos, bytes: x.bytes, same: snap.same, notBlanks: x.notBlanks || [] }
+    if (snap.same) carryPages = { tabId: x.id, version: x.version + 1 }
+    updateTab(x.id, (y) => ({
+      [from]: y[from].slice(0, -1),
+      [to]: [...y[to], current],
+      bytes: snap.bytes!,
+      doc,
+      pages,
+      annos: snap.annos,
+      ...(snap.notBlanks ? { notBlanks: snap.notBlanks } : {}),
+      version: y.version + 1,
+      dirty: true,
+    }))
+    if (getState().activeTabId === x.id) setState({ selected: null, pageSel: [] })
+    setTimeout(() => void x.doc.destroy(), 300)
+  } catch (err) {
+    console.error(err)
+    toast.error(`Could not ${from} that change.`)
+  } finally {
+    setState({ pageBusy: false })
+  }
 }
 
-export async function undo() {
-  commitEditing()
-  const t = activeTab()
-  if (!t || !t.undo.length || getState().pageBusy) return
-  const snap = t.undo[t.undo.length - 1]
-  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined, same: snap.same }
-  hist.set(t.id, { key: null, time: 0 })
-  updateTab(t.id, (x) => ({ undo: x.undo.slice(0, -1), redo: [...x.redo, current] }))
-  await restore(t, snap)
-}
-
-export async function redo() {
-  commitEditing()
-  const t = activeTab()
-  if (!t || !t.redo.length || getState().pageBusy) return
-  const snap = t.redo[t.redo.length - 1]
-  const current: Snap = { annos: t.annos, bytes: snap.bytes ? t.bytes : undefined, same: snap.same }
-  hist.set(t.id, { key: null, time: 0 })
-  updateTab(t.id, (x) => ({ redo: x.redo.slice(0, -1), undo: [...x.undo, current] }))
-  await restore(t, snap)
-}
+export const undo = () => step("undo")
+export const redo = () => step("redo")
 
 // ---------- Items on the page ----------
 export function selectedAnno() {
@@ -248,30 +277,44 @@ export function selectedAnno() {
 }
 
 export function select(id: number | null) {
-  if (getState().selected === id) return
+  const s = getState()
+  // Several selected items have `selected` null, so check the whole selection too.
+  if (s.selected === id && s.selection.length === (id == null ? 0 : 1)) return
   setState({ selected: id })
 }
 
-export function addAnnos(list: NewAnno[], opts: { select?: boolean; checkpoint?: boolean } = {}) {
-  const t = activeTab()
+/**
+ * Adds items to the active document, or to `tabId` when given: a caller that waited on something
+ * names the document it started with. Only a document on screen gets its new item selected.
+ */
+export function addAnnos(list: NewAnno[], opts: { select?: boolean; checkpoint?: boolean; tabId?: string } = {}) {
+  const s = getState()
+  const t = opts.tabId ? s.tabs.find((x) => x.id === opts.tabId) : activeTab(s)
   if (!t || !list.length) return []
   if (opts.checkpoint !== false) checkpoint(t.id)
   const made = list.map((p) => ({ ...p, id: nextAnnoId++ }) as Anno)
   updateTab(t.id, (x) => ({ annos: [...x.annos, ...made], dirty: true }))
-  if (opts.select !== false && made.length === 1) setState({ selected: made[0].id })
+  if (opts.select !== false && made.length === 1 && s.activeTabId === t.id) setState({ selected: made[0].id })
   return made.map((a) => a.id)
 }
 
+/** The document holding an item. Item ids are unique across documents, so a late change finds its own. */
+function tabOfAnno(id: number) {
+  const s = getState()
+  const t = activeTab(s)
+  return t?.annos.some((a) => a.id === id) ? t : s.tabs.find((x) => x.annos.some((a) => a.id === id)) || null
+}
+
 export function updateAnno(id: number, patch: Partial<Anno>, key?: string) {
-  const t = activeTab()
+  const t = tabOfAnno(id)
   if (!t) return
   if (key !== "none") checkpoint(t.id, key)
   updateTab(t.id, (x) => ({ annos: x.annos.map((a) => (a.id === id ? ({ ...a, ...patch } as Anno) : a)), dirty: true }))
 }
 
 export function removeAnno(id: number, silent = false) {
-  const t = activeTab()
-  if (!t || !t.annos.some((a) => a.id === id)) return
+  const t = tabOfAnno(id)
+  if (!t) return
   if (!silent) checkpoint(t.id)
   updateTab(t.id, (x) => ({ annos: x.annos.filter((a) => a.id !== id), dirty: silent ? x.dirty : true }))
   if (getState().selected === id) setState({ selected: null })
@@ -343,8 +386,11 @@ export const markSize = () => Math.max(10, Math.round(activeSet().style.size * 1
 /** Stamps follow the text size a little, so they suit the form: 1 at 11 pt text. */
 export const stampScale = () => clamp(activeSet().style.size / 11, 0.75, 1.6)
 
-/** Places what the current mode holds, centred where the person clicked (PDF points). */
-export function placeAt(page: number, x: number, y: number) {
+/**
+ * Places what the current mode holds, centred where the person clicked (PDF points). Near a blank
+ * it snaps into it as Smart Fill would place it, unless `free` (⌘ held); `blank` is a right-clicked one.
+ */
+export function placeAt(page: number, x: number, y: number, opts: { free?: boolean; blank?: Blank } = {}) {
   const s = getState()
   const t = activeTab(s)
   const m = s.mode
@@ -352,6 +398,7 @@ export function placeAt(page: number, x: number, y: number) {
   const pg = t.pages[page]
   const set = activeSet(s)
   if (m.type !== "mark") setMode(null)
+  if (!opts.free && snapPlace(t, m, page, x, y, opts.blank)) return
   if (m.type === "image") {
     const { w, h } = pictureSize(m, pg)
     addAnnos([{ type: "image", page, src: m.src, w, h, x: clamp(x - w / 2, 0, Math.max(0, pg.w - w)), y: clamp(y - h / 2, 0, Math.max(0, pg.h - h)) }])
@@ -360,7 +407,7 @@ export function placeAt(page: number, x: number, y: number) {
     const { w, h } = defaultShapeSize(m.kind)
     addAnnos([newShape(m.kind, page, clamp(x - w / 2, 0, Math.max(0, pg.w - w)), clamp(y - h / 2, 0, Math.max(0, pg.h - h)), w, h, "tl")])
   } else if (m.type === "sig") {
-    const sig = set[m.slot]
+    const sig = m.img || set[m.slot]
     if (!sig) return
     const { w, h } = defaultImageSize(sig, m.slot)
     addAnnos([{ type: "sig", slot: m.slot, page, src: sig.src, w, h, x: clamp(x - w / 2, 0, pg.w - w), y: clamp(y - h / 2, 0, pg.h - h) }])
@@ -384,6 +431,9 @@ export function placeAt(page: number, x: number, y: number) {
 export function addText(page: number, x: number, y: number, text: string) {
   const t = activeTab()
   if (!t) return
+  // On character boxes, text spreads one character per box.
+  const cells = cellsAt(layoutNow(t.pages), fieldsNow(t.pages)?.fields || [], page, x, y)
+  if (cells && fillBlank(t.id, cells, { text }, { edit: !text }) != null) return
   const st = activeSet().style
   const pg = t.pages[page]
   const lh = st.size * LINE_HEIGHT
@@ -424,7 +474,8 @@ export async function pickPicture() {
     const [f] = await pickFiles({ multiple: false, kinds: ["picture"] })
     if (!f) return
     const pic = await pictureFromBytes(f.bytes, f.name)
-    setMode({ id: "image", type: "image", ...pic })
+    // Placing needs a document on screen; Files or the start page may be showing by now.
+    if (activeTab()) setMode({ id: "image", type: "image", ...pic })
   } catch (err) {
     console.error(err)
     toast.error("Could not read that picture.")
@@ -556,15 +607,22 @@ export async function openIncoming(
     try {
       const hash = await hashBytes(f.bytes)
       const saved = opts.fresh || kind === "new" ? null : await openSaved(hash, f)
+      // False: its saved copy couldn't be read just now, and the person was told.
+      if (saved === false) continue
       if (saved) {
         last = saved
         continue
       }
       const conv = await asPdfBytes(f.bytes, f.name)
-      const { doc, pages } = await openPdf(conv.bytes)
-      const tab = makeTab(conv.bytes, conv.name, conv.name === f.name ? f.path : "", kind, doc, pages)
+      const opened = await openOrUnlock(conv.bytes, conv.name)
+      if (!opened) continue
+      const { doc, pages } = opened
+      const tab = makeTab(opened.bytes, conv.name, conv.name === f.name ? f.path : "", kind, doc, pages)
       tab.view = view
       if (opts.practice) tab.practice = true
+      // Kept at once: the dialog said Smart Sign keeps an unlocked copy.
+      if (opened.unlocked) tab.unlocked = tab.dirty = true
+      tellAboutForm(tab)
       tab.docId = noteOpened(tab, hash, f.path, opts.fresh)
       setState((s) => ({ tabs: [...s.tabs, tab] }))
       last = tab.id
@@ -647,18 +705,51 @@ export function stepTab(dir: 1 | -1) {
   switchTab(s.tabs[(i + dir + n) % n].id)
 }
 
-export async function closeTab(id?: string) {
+/** Tabs being closed, so a second ⌘W waits on the first instead of saving twice. */
+const closing = new Map<string, Promise<void>>()
+
+export function closeTab(id?: string): Promise<void> {
   const s = getState()
   const t = s.tabs.find((x) => x.id === (id || s.activeTabId))
   if (!t) {
-    if (id) return
+    if (id) return Promise.resolve()
     // ⌘W closes Files like a tab. On the start page it closes the window, once no documents are open.
     if (isFilesView()) leaveFiles()
     else if (isNative && !s.tabs.length) callNative("closeWindow").catch(() => {})
-    return
+    return Promise.resolve()
   }
-  // Changes save on their own; one still waiting is saved now. Only a failed save asks.
-  if (t.dirty && !(await saveNow(t.id))) {
+  let run = closing.get(t.id)
+  if (!run) {
+    run = finishClose(t.id).finally(() => closing.delete(t.id))
+    closing.set(t.id, run)
+  }
+  return run
+}
+
+/** Resolves once no export is under way. */
+export function exportDone() {
+  return new Promise<void>((done) => {
+    const stop = subscribe(() => {
+      if (getState().exporting) return
+      stop()
+      done()
+    })
+  })
+}
+
+/**
+ * Changes save on their own; one still waiting is saved now. The tab stays open until its newest
+ * change is kept, so an edit made while it saves (an Undo, a rename) is saved too, not dropped.
+ * Only a failed save asks.
+ */
+async function finishClose(id: string) {
+  for (;;) {
+    // An export under way finishes first, so the exported PDF is known when it's opened again.
+    if (getState().exporting) await exportDone()
+    const t = getState().tabs.find((x) => x.id === id)
+    if (!t) return
+    if (!t.dirty || t.practice) break
+    if (await saveNow(id)) continue
     const answer = await choose({
       title: `Close ${docName(t)} without saving?`,
       body: "Smart Sign couldn’t save your latest changes. If you close it, they’re lost.",
@@ -666,22 +757,27 @@ export async function closeTab(id?: string) {
       alt: "Close without saving",
     })
     if (answer === "cancel") return
-    if (answer === "ok") return void closeTab(t.id)
+    if (answer === "alt") break
   }
   const tabs = getState().tabs
-  const i = tabs.findIndex((x) => x.id === t.id)
-  const rest = tabs.filter((x) => x.id !== t.id)
-  const next = getState().activeTabId === t.id ? rest[Math.min(i, rest.length - 1)]?.id || null : getState().activeTabId
+  const i = tabs.findIndex((x) => x.id === id)
+  if (i < 0) return
+  const t = tabs[i]
+  const rest = tabs.filter((x) => x.id !== id)
+  const next = getState().activeTabId === id ? rest[Math.min(i, rest.length - 1)]?.id || null : getState().activeTabId
   setState({ tabs: rest, activeTabId: next, selected: null, mode: null, pageSel: [] })
-  hist.delete(t.id)
-  setTimeout(() => t.doc.destroy(), 300)
+  hist.delete(id)
+  forgetDoc(t.docId)
+  // The page view may still be drawing from it for a moment.
+  setTimeout(() => void t.doc.destroy(), 300)
 }
 
 /** Opens the system file dialog (or a browser file picker) and returns the chosen files. */
 export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "image" | "picture")[] } = {}): Promise<Incoming[]> {
   const kinds = opts.kinds || ["pdf", "image"]
   if (isNative) {
-    const r = await callNative<{ files: NativeFile[] } | null>("open", { multiple: opts.multiple !== false, kinds })
+    const r = await callNative<{ files: NativeFile[]; failed?: string[] } | null>("open", { multiple: opts.multiple !== false, kinds })
+    if (r?.failed?.length) unreadable(r.failed)
     return (r?.files || []).map((f) => ({ bytes: b64ToBytes(f.data), name: f.name, path: f.path }))
   }
   return new Promise((resolve) => {
@@ -695,16 +791,32 @@ export async function pickFiles(opts: { multiple?: boolean; kinds?: ("pdf" | "im
     ]
       .filter(Boolean)
       .join(",")
+    let answered = false
+    const finish = (files: Incoming[]) => {
+      answered = true
+      window.removeEventListener("focus", onFocus)
+      resolve(files)
+    }
     input.onchange = async () => {
       const list = Array.from(input.files || [])
-      resolve(await Promise.all(list.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, path: "" }))))
+      // Files that cannot be read are named; the others still open.
+      const read = await Promise.all(list.map((f) => f.arrayBuffer().then((b): Incoming | string => ({ bytes: new Uint8Array(b), name: f.name, path: "" }), () => f.name)))
+      const failed = read.filter((x): x is string => typeof x === "string")
+      if (failed.length) unreadable(failed)
+      finish(read.filter((x): x is Incoming => typeof x !== "string"))
     }
-    input.addEventListener("cancel", () => resolve([]))
+    input.addEventListener("cancel", () => finish([]))
     // Browsers without the cancel event: once the page has focus again and nothing was chosen,
     // the dialog was dismissed, so buttons waiting on it stop showing they are busy.
-    window.addEventListener("focus", () => setTimeout(() => input.files?.length || resolve([]), 1000), { once: true })
+    const onFocus = () => setTimeout(() => answered || input.files?.length || finish([]), 1000)
+    window.addEventListener("focus", onFocus, { once: true })
     input.click()
   })
+}
+
+/** Says which picked files could not be read, so a failed read does not look like a cancel. */
+function unreadable(names: string[]) {
+  toast.error(names.length === 1 ? `Could not read ${names[0]}.` : `Could not read ${names.length} files: ${names.join(", ")}.`)
 }
 
 export async function openDialog() {
@@ -739,17 +851,36 @@ export async function smartFill() {
   const set = activeSet(s)
   setState({ mode: null, filling: true, selected: null })
   try {
-    const { matches, layout } = await findMatches(t.pages, set, s.aiState === "available")
-    const current = activeTab()?.annos || []
-    const props = placeMatches(matches, layout, t.pages, set, current)
-    if (!props.length) {
-      const hasAny = set.signature || set.details.some((d) => d.key.trim() && d.value.trim())
-      toast(hasAny ? "Found no empty fields for your details." : "Add your details first.")
+    const [{ matches, layout }, form] = await Promise.all([
+      findMatches(t.pages, set, s.aiState === "available"),
+      fieldsOf(t.pages, t.doc).catch(() => null),
+    ])
+    // Reading the pages takes a moment. Whatever happened meanwhile, the result only goes into
+    // the document it was read from, and only if its pages and the details used are unchanged.
+    const now = getState()
+    const x = now.tabs.find((y) => y.id === t.id)
+    if (!x) return
+    if (x.bytes !== t.bytes || x.pages !== t.pages) {
+      toast(`${docName(x)} changed while Smart Fill read it. Run Smart Fill again.`)
       return
     }
-    const ids = addAnnos(props, { select: false })
-    setState({ flash: ids })
-    toast(`Filled ${ids.length} ${ids.length === 1 ? "place" : "places"}. Check them before saving.`)
+    if (now.activeSetId !== s.activeSetId || activeSet(now) !== set) {
+      toast("Your details changed while Smart Fill ran. Run Smart Fill again.")
+      return
+    }
+    const props = placeMatches(matches, layout, x.pages, set, x.annos, form?.fields, x.cleared)
+    const fields = form?.fields || []
+    if (!props.length) {
+      const hasAny = set.signature || set.details.some((d) => d.key.trim() && d.value.trim())
+      // With nothing missing, the result reads as it always has. See state/finish.
+      smartFillResult({ tabId: x.id, ids: [], filled: "", layout, fields, set, none: hasAny ? "Found no empty fields for your details." : "Add your details first." })
+      return
+    }
+    const ids = addAnnos(props, { select: false, tabId: x.id })
+    const shown = now.activeTabId === x.id
+    if (shown) setState({ flash: ids })
+    const filled = `Filled ${ids.length} ${ids.length === 1 ? "place" : "places"}${shown ? "" : ` in ${docName(x)}`}.`
+    smartFillResult({ tabId: x.id, ids, filled, layout, fields, set })
   } catch (err) {
     console.error(err)
     toast.error("Could not read the text in this PDF.")
@@ -760,8 +891,16 @@ export async function smartFill() {
 
 // ---------- Saving ----------
 export async function signedBytes(t: Tab) {
-  return buildPdf(t.bytes, t.pages, t.annos)
+  const form = await fieldsOf(t.pages, t.doc).catch(() => null)
+  if (!form?.fields.length) return buildPdf(t.bytes, t.pages, t.annos)
+  const hidden = hiddenFields(form.fields, t.annos.map(boxOf), t.cleared)
+  // A protected original is redrawn from its pages. That drawing gets these fields empty by itself, so
+  // the page on screen stays as the latest edit has it.
+  return buildPdf(t.bytes, t.pages, t.annos, { fields: form.fields, hidden, doc: t.doc })
 }
+
+/** Nothing to export yet: no items, the pages as they came, and no field's own value cleared. */
+const untouched = (t: Tab) => !t.annos.length && !t.pagesChanged && !t.cleared?.length && t.kind !== "new"
 
 /** Export: writes the signed PDF where the person picks, and keeps the editable copy. */
 export async function exportActive() {
@@ -770,22 +909,137 @@ export async function exportActive() {
   if (!t || s.exporting) return
   commitEditing()
   const tab = activeTab()!
-  if (!tab.annos.length && !tab.pagesChanged && tab.kind !== "new") {
+  if (untouched(tab)) {
     toast("Nothing added yet. Place a signature or some text first.")
     return
   }
   setState({ exporting: true })
+  const startedAt = Date.now()
   try {
-    const { bytes, flattened } = await signedBytes(tab)
-    const r = await saveFile(bytes, outputName(tab), tab.dir)
-    if (!r) return
-    updateTab(tab.id, { dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
-    await afterExport(tab.id, bytes, r.path || "")
-    const note = flattened ? " The original is protected, so its pages were saved as images." : ""
-    toast(`Exported ${r.name}.${note}`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
+    // Asks where first and makes the PDF after, from the document as it was when Export was pressed, so
+    // cancelling makes nothing and later edits do not slip into this copy.
+    const made: { pdf?: Awaited<ReturnType<typeof signedBytes>> } = {}
+    const r = await saveFile(async () => (made.pdf = await signedBytes(tab)).bytes, outputName(tab), tab.dir)
+    if (!r || !made.pdf) return
+    const { bytes, flattened } = made.pdf
+    if (getState().tabs.some((x) => x.id === tab.id)) {
+      updateTab(tab.id, { dir: r.path ? r.path.replace(/\/[^/]*$/, "") : tab.dir })
+    }
+    await afterExport(tab.id, bytes, r.path || "", { from: tab, startedAt })
+    const note =
+      (tab.unlocked ? " It has no password." : "") + (flattened ? " The original is protected, so its pages were saved as images." : "") + blanksNote(tab)
+    showExported(r, note)
   } catch (err) {
     console.error(err)
     toast.error("Could not export the PDF. " + ((err as Error)?.message || ""))
+  } finally {
+    setState({ exporting: false })
+  }
+}
+
+// ---------- Sending: Share, Print, Export with a password (Mac only) ----------
+/** Share or Print is making its PDF. */
+let sending = false
+
+/** The active document, ready to send: null (and says why) when there is nothing to send. */
+function sendable() {
+  const s = getState()
+  if (!activeTab(s) || s.exporting || sending) return null
+  commitEditing()
+  const tab = activeTab()!
+  if (untouched(tab)) {
+    toast("Nothing added yet. Place a signature or some text first.")
+    return null
+  }
+  return tab
+}
+
+/** Says something is being made, once it takes long enough to notice. */
+function slowNotice(text: string) {
+  const id = "sending"
+  const t = setTimeout(() => toast.loading(text, { id }), 400)
+  return () => {
+    clearTimeout(t)
+    toast.dismiss(id)
+  }
+}
+
+/** The Export button, which the share sheet opens beside when there is nothing nearer. */
+const exportAnchor = () => document.querySelector('[data-tour="export"]')
+
+/** Share…: the signed PDF, under its export name, in the macOS share sheet. No file is kept. */
+export async function shareActive(anchor?: Element | null) {
+  const tab = sendable()
+  if (!tab) return
+  sending = true
+  const done = slowNotice("Making the signed PDF…")
+  try {
+    const { bytes } = await signedBytes(tab)
+    done()
+    await shareBytes(bytes, outputName(tab), anchor || exportAnchor())
+    void rememberSent(tab.id, bytes)
+  } catch (err) {
+    done()
+    console.error(err)
+    toast.error("Could not share the PDF. " + ((err as Error)?.message || ""))
+  } finally {
+    sending = false
+  }
+}
+
+/** Print…: the signed PDF, the same one Export writes, in the system print dialog. */
+export async function printActive() {
+  const tab = sendable()
+  if (!tab) return
+  sending = true
+  const done = slowNotice("Making the signed PDF…")
+  try {
+    const { bytes } = await signedBytes(tab)
+    done()
+    await printBytes(bytes, outputName(tab))
+  } catch (err) {
+    done()
+    console.error(err)
+    toast.error("Could not print the PDF. " + ((err as Error)?.message || ""))
+  } finally {
+    sending = false
+  }
+}
+
+/** Export with a password…: asks for the password, then exports as Export does. */
+export function exportWithPassword() {
+  const tab = sendable()
+  if (tab) setState({ exportPassword: tab.id })
+}
+
+/**
+ * Asks where, then writes the signed PDF protected with the password, and records it like any export so opening
+ * it again finds the editable copy. The password is passed on and dropped, never kept. Answers "done",
+ * "cancelled", or the problem to show in the dialog.
+ */
+export async function exportProtected(tabId: string, password: string): Promise<"cancelled" | "done" | string> {
+  const tab = getState().tabs.find((t) => t.id === tabId)
+  if (!tab || getState().exporting) return "cancelled"
+  setState({ exporting: true })
+  const startedAt = Date.now()
+  try {
+    const to = await pickSave(outputName(tab), tab.dir)
+    if (!to) return "cancelled"
+    let made
+    try {
+      made = await signedBytes(tab)
+    } catch (err) {
+      dropDestination(to)
+      throw err
+    }
+    const r = await writeProtected(to, made.bytes, password)
+    if (getState().tabs.some((x) => x.id === tab.id)) updateTab(tab.id, { dir: r.path.replace(/\/[^/]*$/, "") || tab.dir })
+    await afterExport(tab.id, made.bytes, r.path, { also: [r.bytes], from: tab, startedAt })
+    showExported(r, " It opens with the password.")
+    return "done"
+  } catch (err) {
+    console.error((err as Error)?.message || "export failed")
+    return "Could not export the PDF. " + ((err as Error)?.message || "")
   } finally {
     setState({ exporting: false })
   }
@@ -795,14 +1049,23 @@ export async function exportActive() {
 /** The last page plan, so page thumbnails can carry their drawings over and animate to new places. */
 export let lastPlan: { tabId: string; version: number; plan: PagePlanItem[] } | null = null
 
-/** Rebuilds the active document from a page plan. Items follow their pages; undo brings the old pages back. */
-export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = [], newSel: number[] = []) {
-  const t = activeTab()
-  if (!t || getState().pageBusy) return false
+/**
+ * Rebuilds the active document (or `tabId`) from a page plan. Items follow their pages; undo
+ * brings the old pages back. Items are carried from the document as it is once the new pages are
+ * ready, so an item moved meanwhile keeps its move; if its pages changed or it closed, nothing is.
+ */
+export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = [], newSel: number[] = [], tabId?: string) {
+  const start = tabId ? getState().tabs.find((x) => x.id === tabId) : activeTab()
+  if (!start || getState().pageBusy) return false
   setState({ pageBusy: true })
   try {
-    const { bytes, flattened } = await rebuildPdf(t.bytes, plan, inserts, t.pages)
+    const { bytes, flattened } = await rebuildPdf(start.bytes, plan, inserts, start.pages)
     const { doc, pages } = await openPdf(bytes)
+    const t = getState().tabs.find((x) => x.id === start.id)
+    if (!t || t.bytes !== start.bytes) {
+      await doc.destroy()
+      return false
+    }
     const seen = new Set<number>()
     const annos: Anno[] = []
     plan.forEach((item, newIndex) => {
@@ -817,12 +1080,12 @@ export async function applyPlan(plan: PagePlanItem[], inserts: Uint8Array[] = []
         annos.push({ ...a, ...pos, page: newIndex, id: first ? a.id : nextAnnoId++ } as Anno)
       }
     })
-    checkpoint(t.id, undefined, { annos: t.annos, bytes: t.bytes })
+    checkpoint(t.id, undefined, { annos: t.annos, bytes: t.bytes, notBlanks: t.notBlanks || [] })
     lastPlan = { tabId: t.id, version: t.version + 1, plan }
     const old = t.doc
-    updateTab(t.id, (x) => ({ bytes, doc, pages, annos, version: x.version + 1, dirty: true, pagesChanged: true }))
-    setState({ pageSel: newSel.filter((i) => i < pages.length), selected: null })
-    setTimeout(() => old.destroy(), 300)
+    updateTab(t.id, (x) => ({ bytes, doc, pages, annos, notBlanks: movedNotBlanks(x.notBlanks, plan), version: x.version + 1, dirty: true, pagesChanged: true }))
+    if (getState().activeTabId === t.id) setState({ pageSel: newSel.filter((i) => i < pages.length), selected: null })
+    setTimeout(() => void old.destroy(), 300)
     if (flattened) toast("This PDF is protected, so its pages are now images.")
     return true
   } catch (err) {
@@ -854,16 +1117,17 @@ export async function liftPicture(page: number, index: number): Promise<number |
     const { doc, pages } = await openPdf(bytes)
     const now = activeTab()
     if (now?.id !== t.id || now.bytes !== t.bytes) {
-      doc.destroy()
+      await doc.destroy()
       return null
     }
-    checkpoint(t.id, undefined, { annos: t.annos, bytes: t.bytes, same: true })
+    // Undo goes back to the items as they are now, including any moved while this ran.
+    checkpoint(now.id, undefined, { annos: now.annos, bytes: now.bytes, same: true })
     const anno = { id: nextAnnoId++, type: "image", page, src, x: pic.x, y: pic.y, w: pic.w, h: pic.h } as Anno
-    const old = t.doc
-    carryPages = { tabId: t.id, version: t.version + 1 }
-    updateTab(t.id, (x) => ({ bytes, doc, pages, annos: [...x.annos, anno], version: x.version + 1, dirty: true, pagesChanged: true }))
+    const old = now.doc
+    carryPages = { tabId: now.id, version: now.version + 1 }
+    updateTab(now.id, (x) => ({ bytes, doc, pages, annos: [...x.annos, anno], version: x.version + 1, dirty: true, pagesChanged: true }))
     setState({ pdfImage: null, selected: anno.id })
-    setTimeout(() => old.destroy(), 300)
+    setTimeout(() => void old.destroy(), 300)
     return anno.id
   } catch (err) {
     console.error(err)
@@ -935,7 +1199,6 @@ export async function insertFiles(at: number) {
   }
   if (!files.length) return
   const inserts: Uint8Array[] = []
-  const plan = selfPlan(t.pages.length)
   const added: PagePlanItem[] = []
   for (const f of files) {
     try {
@@ -944,14 +1207,23 @@ export async function insertFiles(at: number) {
       const src = inserts.length
       inserts.push(conv.bytes)
       for (let i = 0; i < doc.numPages; i++) added.push({ src, index: i, rotate: 0 })
-      doc.destroy()
+      // Let it go before reading the next one.
+      await doc.destroy()
     } catch (err) {
       toast.error(err instanceof PdfError ? err.message : `Could not read ${f.name}.`)
     }
   }
   if (!added.length) return
+  // The pages go into the document they were chosen for, as long as its pages are as they were.
+  const x = getState().tabs.find((y) => y.id === t.id)
+  if (!x) return
+  if (x.bytes !== t.bytes) {
+    toast(`${docName(x)} changed while the files were read. Add the pages again.`)
+    return
+  }
+  const plan = selfPlan(x.pages.length)
   plan.splice(at, 0, ...added)
-  const ok = await applyPlan(plan, inserts, added.map((_, k) => at + k))
+  const ok = await applyPlan(plan, inserts, added.map((_, k) => at + k), x.id)
   if (ok) toast(`Added ${added.length} ${added.length === 1 ? "page" : "pages"}.`)
 }
 
@@ -1000,4 +1272,311 @@ export async function openMade(files: { bytes: Uint8Array; name: string }[]) {
     files.map((f) => ({ ...f, path: "" })),
     "new"
   )
+}
+
+// ---------- Form fields and blanks ----------
+const boxOf = (a: Anno) => ({ page: a.page, x0: a.x, y0: a.y, x1: a.x + annoWidth(a), y1: a.y + annoHeight(a) })
+
+/**
+ * Fills a blank the way Smart Fill would: text on its line or inside its field, the signature or
+ * initials sized to it, the date, or a checkmark or cross. Click-to-fill, Smart Fill's fields, and
+ * anything that fills blanks later go through this, so a blank is filled the same way everywhere.
+ * One undo step. A field's own value stops showing under the new one. Returns the new item's id,
+ * or null when nothing was placed (no signature yet opens the dialog to make one).
+ */
+export function fillBlank(tabId: string, blank: Blank, what: FillWhat, opts: { edit?: boolean; set?: SigSet } = {}): number | null {
+  const s = getState()
+  const t = s.tabs.find((x) => x.id === tabId)
+  if (!t) return null
+  // `set` stands in for the active set when the signature being placed isn't its own (someone else's).
+  const set = opts.set || activeSet(s)
+  if ("slot" in what && !set[what.slot]) {
+    setState({ draw: { slot: what.slot, into: "active" } })
+    return null
+  }
+  const placed = placeInBlank(blank, what, { layout: layoutNow(t.pages), pages: t.pages, set, existing: t.annos })
+  if (!placed) return null
+  const f = blank.field
+  const fields = (f && fieldsNow(t.pages)?.fields) || (f ? [f] : [])
+  const group = f ? fields.filter((o) => o.name === f.name) : []
+  // Replacing a value the PDF already holds: it stays gone, even if the new item is deleted later.
+  const hadValue = group.some((o) => o.value || o.on)
+  const cleared = f && hadValue && !t.cleared?.includes(f.name) ? [...(t.cleared || []), f.name] : t.cleared
+  const empty = "text" in what && !what.text
+  const item = { ...placed, id: nextAnnoId++, ...(empty ? { fresh: true } : {}) } as Anno
+  checkpoint(t.id)
+  updateTab(t.id, (x) => ({
+    // Choosing a radio option: marks on the group's other options go.
+    annos: [...(f?.kind === "radio" ? x.annos.filter((a) => !(a.type === "mark" && group.some((o) => o.id !== f.id && onField(o, boxOf(a))))) : x.annos), item],
+    cleared,
+    dirty: true,
+  }))
+  if (getState().activeTabId === t.id) {
+    setState({ selected: item.id, ...(opts.edit && item.type === "text" ? { editingText: item.id } : {}) })
+  }
+  return item.id
+}
+
+/**
+ * A click on a form field in Sign view. A text field starts text inside it (or edits what's there),
+ * a checkbox or radio option ticks or unticks, a signature field takes the signature. A list or
+ * dropdown answers "choose" so the page can show its options.
+ */
+export function clickField(tabId: string, f: Field): "choose" | null {
+  const t = getState().tabs.find((x) => x.id === tabId)
+  if (!t) return null
+  commitEditing()
+  const fields = fieldsNow(t.pages)?.fields || [f]
+  const onIt = t.annos.filter((a) => onField(f, boxOf(a)))
+  if (f.kind === "check" || f.kind === "radio") {
+    const mark = onIt.find((a) => a.type === "mark")
+    if (mark) {
+      removeAnno(mark.id)
+      return null
+    }
+    const hidden = hiddenFields(fields, t.annos.map(boxOf), t.cleared)
+    if (f.on && !hidden.has(f.id)) {
+      // The PDF's own tick: clicking takes it off.
+      checkpoint(t.id)
+      updateTab(t.id, (x) => ({ cleared: [...(x.cleared || []), f.name], dirty: true }))
+      return null
+    }
+    fillBlank(tabId, fieldBlank(f), { mark: "check" })
+    return null
+  }
+  if (f.kind === "choice") return "choose"
+  const text = onIt.find((a) => a.type === "text")
+  if (onIt.length) {
+    // Already filled: edit what's there.
+    setState({ selected: (text || onIt[0]).id, ...(text ? { editingText: text.id } : {}) })
+    return null
+  }
+  if (f.kind === "signature") {
+    fillBlank(tabId, fieldBlank(f), { slot: "signature" })
+    return null
+  }
+  const shows = f.value && !hiddenFields(fields, [], t.cleared).has(f.id)
+  fillBlank(tabId, fieldBlank(f), { text: shows ? f.value : "" }, { edit: true })
+  return null
+}
+
+/** A pick from a list or dropdown field's options: it becomes the text in the field. */
+export function pickChoice(tabId: string, f: Field, label: string) {
+  const t = getState().tabs.find((x) => x.id === tabId)
+  if (!t) return
+  const text = t.annos.find((a): a is Extract<Anno, { type: "text" }> => a.type === "text" && onField(f, boxOf(a)))
+  if (text) updateAnno(text.id, { text: label } as Partial<Anno>)
+  else fillBlank(tabId, fieldBlank(f), { text: label })
+}
+
+/** Says when a form only works in Adobe Acrobat, once its fields have been read. */
+function tellAboutForm(t: Tab) {
+  fieldsOf(t.pages, t.doc).then(
+    (r) => {
+      if (r.xfaOnly) toast(`${docName(t)} only works in Adobe Acrobat, so its fields can’t be filled here. You can still sign it and add text.`, { duration: 10000 })
+    },
+    () => {}
+  )
+}
+
+type Opened = { bytes: Uint8Array; doc: Tab["doc"]; pages: Tab["pages"]; unlocked?: boolean }
+
+/** Opens PDF bytes, asking for the password when the file has one. Null when the person cancels. */
+async function openOrUnlock(bytes: Uint8Array, name: string): Promise<Opened | null> {
+  try {
+    return { bytes, ...(await openPdf(bytes)) }
+  } catch (err) {
+    if (!(err instanceof PdfError) || err.kind !== "password") throw err
+  }
+  return askPassword(bytes, name)
+}
+
+/**
+ * Asks for a protected PDF's password in a dialog that stays open until it's right or cancelled.
+ * The Mac app unlocks it with PDFKit and keeps an unlocked working copy, so text, Smart Fill and a
+ * normal export all work. Where it can't (or in a browser), pdf.js opens it with the password, and
+ * export saves its pages as images. The password itself is never stored.
+ */
+export function askPassword(bytes: Uint8Array, name: string): Promise<Opened | null> {
+  // One prompt at a time: a second protected PDF waits for the first to be answered.
+  const ask = asking.then(() => promptPassword(bytes, name))
+  asking = ask.catch(() => null)
+  return ask
+}
+let asking: Promise<unknown> = Promise.resolve()
+
+function promptPassword(bytes: Uint8Array, name: string): Promise<Opened | null> {
+  return new Promise((resolve) => {
+    const finish = (r: Opened | null) => {
+      setState({ password: null })
+      resolve(r)
+    }
+    const submit = async (password: string): Promise<string | null> => {
+      if (isNative) {
+        const r = await callNative<{ data?: string; error?: string } | null>("unlockPdf", { data: bytesToB64(bytes), password }).catch(() => null)
+        if (r?.error === "wrong") return "That password isn’t right."
+        if (r?.data) {
+          try {
+            const plain = await repairForm(b64ToBytes(r.data))
+            finish({ bytes: plain, ...(await openPdf(plain)), unlocked: true })
+            return null
+          } catch (err) {
+            console.error(err)
+          }
+        }
+      }
+      try {
+        const opened = await openPdf(bytes, password)
+        if (isNative) toast("Smart Sign couldn’t keep an unlocked copy, so exporting saves its pages as images.")
+        finish({ bytes, ...opened, unlocked: true })
+        return null
+      } catch (err) {
+        if (err instanceof PdfError && err.kind === "password") return "That password isn’t right."
+        console.error(err)
+        return `Could not open ${name}.`
+      }
+    }
+    setState({ password: { name, submit, cancel: () => finish(null) } })
+  })
+}
+
+// ---------- Several items at once ----------
+type TextAnno = Extract<Anno, { type: "text" }>
+type TextStyle = Pick<TextAnno, "font" | "size" | "bold" | "italic" | "underline" | "color">
+/**
+ * `selection` holds every selected item; `selected` stays the one selected item, or null when
+ * nothing or several are. These act on a list of ids, each as one undo step.
+ */
+
+/** The selected items on the document on screen, in the order they were picked. */
+export function selectedIds(s = getState()): number[] {
+  const t = activeTab(s)
+  if (!t || !s.selection.length) return []
+  const here = new Set(t.annos.map((a) => a.id))
+  return s.selection.filter((id) => here.has(id))
+}
+
+/** Selects these items (one, several or none). */
+export function selectIds(ids: number[]) {
+  const list = [...new Set(ids)]
+  const cur = getState().selection
+  if (list.length === cur.length && list.every((id, i) => id === cur[i])) return
+  setState({ selection: list })
+}
+
+/** Shift-click: adds an item to the selection, or takes it out. */
+export function toggleSelected(id: number) {
+  const ids = selectedIds()
+  selectIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])
+}
+
+/** Every item on a page (⌘A). */
+export function selectAllOnPage(page = getPageInView()) {
+  commitEditing()
+  const t = activeTab()
+  if (!t) return
+  selectIds(t.annos.filter((a) => a.page === page).map((a) => a.id))
+}
+
+const annosOf = (t: Tab, ids: number[]) => ids.map((id) => t.annos.find((a) => a.id === id)).filter((a): a is Anno => !!a)
+
+export function removeAnnos(ids: number[]) {
+  commitEditing()
+  const t = activeTab()
+  if (!t) return
+  const gone = new Set(annosOf(t, ids).map((a) => a.id))
+  if (!gone.size) return
+  checkpoint(t.id)
+  updateTab(t.id, (x) => ({ annos: x.annos.filter((a) => !gone.has(a.id)), dirty: true }))
+  setState((s) => ({ selection: s.selection.filter((id) => !gone.has(id)) }))
+}
+
+/** How far a group can move and stay on its pages: the move, clamped for every item in it. */
+function groupMove(t: Tab, list: Anno[], dx: number, dy: number) {
+  let lo = { x: -Infinity, y: -Infinity }
+  let hi = { x: Infinity, y: Infinity }
+  for (const a of list) {
+    const pg = t.pages[a.page]
+    lo = { x: Math.max(lo.x, -a.x), y: Math.max(lo.y, -a.y) }
+    hi = { x: Math.min(hi.x, Math.max(0, pg.w - annoWidth(a)) - a.x), y: Math.min(hi.y, Math.max(0, pg.h - annoHeight(a)) - a.y) }
+  }
+  return { dx: clamp(dx, Math.min(lo.x, 0), Math.max(hi.x, 0)), dy: clamp(dy, Math.min(lo.y, 0), Math.max(hi.y, 0)) }
+}
+
+/** How far a group can move by (dx, dy) and stay on its pages, for a drag in progress. */
+export function groupMoveLimit(ids: number[], dx: number, dy: number) {
+  const t = activeTab()
+  return t ? groupMove(t, annosOf(t, ids), dx, dy) : { dx: 0, dy: 0 }
+}
+
+/** Moves items together by (dx, dy) PDF points. Moves with the same key in quick succession share one undo step. */
+export function moveAnnos(ids: number[], dx: number, dy: number, key?: string) {
+  const t = activeTab()
+  if (!t) return
+  const list = annosOf(t, ids)
+  if (!list.length) return
+  const d = groupMove(t, list, dx, dy)
+  if (!d.dx && !d.dy) return
+  const moving = new Set(list.map((a) => a.id))
+  checkpoint(t.id, key)
+  updateTab(t.id, (x) => ({ annos: x.annos.map((a) => (moving.has(a.id) ? { ...a, x: a.x + d.dx, y: a.y + d.dy } : a)), dirty: true }))
+}
+
+/** Arrow keys on a selection: screen pixels, so a step looks the same at every zoom. */
+export function nudgeAnnos(ids: number[], dx: number, dy: number) {
+  const t = activeTab()
+  if (!t) return
+  moveAnnos(ids, dx / t.scale, dy / t.scale, "nudge:" + ids.join(","))
+}
+
+export function duplicateAnnos(ids: number[]) {
+  commitEditing()
+  const t = activeTab()
+  if (!t) return
+  const list = annosOf(t, ids)
+  if (!list.length) return
+  const d = groupMove(t, list, 14, 14)
+  const made = addAnnos(
+    list.map((a) => copyOf(a, { x: a.x + d.dx, y: a.y + d.dy })),
+    { select: false }
+  )
+  selectIds(made)
+}
+
+export function copyAnnosToAllPages(ids: number[]) {
+  commitEditing()
+  const t = activeTab()
+  if (!t) return
+  const list = annosOf(t, ids)
+  if (!list.length) return
+  if (t.pages.length < 2) {
+    toast("This document has one page.")
+    return
+  }
+  const copies: NewAnno[] = []
+  for (const a of list) {
+    const w = annoWidth(a)
+    const h = annoHeight(a)
+    t.pages.forEach((p, i) => {
+      if (i !== a.page) copies.push(copyOf(a, { page: i, x: clamp(a.x, 0, Math.max(0, p.w - w)), y: clamp(a.y, 0, Math.max(0, p.h - h)) }))
+    })
+  }
+  addAnnos(copies, { select: false })
+  const pages = t.pages.length - 1
+  toast(`Added ${list.length} items to ${pages} more ${pages === 1 ? "page" : "pages"}.`)
+}
+
+/** Font, size and colour on several items at once: text items take all of it, marks, stamps and shapes the colour. */
+export function restyleAnnos(ids: number[], patch: Partial<TextStyle> | ((a: TextAnno) => Partial<TextStyle>)) {
+  const t = activeTab()
+  if (!t) return
+  const list = annosOf(t, ids)
+  const change = new Map<number, Partial<Anno>>()
+  for (const a of list) {
+    if (a.type === "text") change.set(a.id, typeof patch === "function" ? patch(a) : patch)
+    else if (typeof patch !== "function" && patch.color && (a.type === "mark" || a.type === "stamp" || a.type === "shape")) change.set(a.id, { color: patch.color })
+  }
+  if (!change.size) return
+  checkpoint(t.id, "style:" + [...change.keys()].join(","))
+  updateTab(t.id, (x) => ({ annos: x.annos.map((a) => (change.has(a.id) ? ({ ...a, ...change.get(a.id) } as Anno) : a)), dirty: true }))
 }

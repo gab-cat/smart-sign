@@ -1,6 +1,6 @@
-import { ArrowLeftIcon, ArrowRightIcon, PenLineIcon } from "lucide-react"
-import { useEffect, useId, useMemo, useRef, useState } from "react"
-import { Marble, Silk, Stardust } from "@/components/cosmos"
+import { ArrowLeftIcon, ArrowRightIcon, PenNibIcon } from "@phosphor-icons/react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Marble, SignatureStroke, Silk, Stardust } from "@/components/cosmos"
 import { ThemePreview } from "@/components/settings-dialog"
 import { Spinner } from "@/components/ui/spinner"
 import { save } from "@/lib/persist"
@@ -160,7 +160,7 @@ function WelcomeView({
       <div aria-hidden className="welcome-day absolute inset-0" />
       <div aria-hidden className="welcome-night absolute inset-0">
         <Silk />
-        <Stardust pour={pour} />
+        <Stardust pour={pour} running={night} />
         {pour ? <Intro /> : null}
       </div>
       <Planets step={step} />
@@ -290,7 +290,7 @@ function WelcomeView({
                     <ArrowLeftIcon />
                   </Ghost>
                   <Primary onClick={() => onFinish(true)} autoFocus>
-                    <PenLineIcon />
+                    <PenNibIcon />
                     Try it on a practice form
                   </Primary>
                   <Ghost onClick={() => onFinish(false)}>Start signing</Ghost>
@@ -321,199 +321,30 @@ function WelcomeView({
   )
 }
 
-/** The night opens on a stream of stars; "Smart Sign" settles out of it letter by letter and a signature line is drawn underneath. */
-type Pt = readonly [number, number]
-type Curve = readonly [Pt, Pt, Pt, Pt]
-
-/** The underline's path: a low sweep that lifts off at the end, like a pen leaving the paper. */
-const SWASH: Curve[] = [
-  [
-    [10, 15],
-    [72, 7],
-    [140, 19],
-    [214, 13],
-  ],
-  [
-    [214, 13],
-    [262, 9],
-    [300, 6],
-    [334, 2],
-  ],
-]
-
 /**
- * Outlines a curve as a pen stroke: a hairline where the pen lands, swelling
- * through the first third, then a long taper to a hairline as it lifts. Strokes
- * that turn upward come out thinner, as with a broad nib.
+ * The night opens on a stream of stars; "Smart Sign" settles out of it letter by letter and the signature stroke
+ * is drawn underneath, ending in a point of light.
  */
-function penStroke(curves: Curve[], widest = 3.6, finest = 0.3) {
-  const at = (c: Curve, t: number, i: 0 | 1) => {
-    const u = 1 - t
-    return (
-      u * u * u * c[0][i] +
-      3 * u * u * t * c[1][i] +
-      3 * u * t * t * c[2][i] +
-      t * t * t * c[3][i]
-    )
-  }
-  const slope = (c: Curve, t: number, i: 0 | 1) => {
-    const u = 1 - t
-    return (
-      3 * u * u * (c[1][i] - c[0][i]) +
-      6 * u * t * (c[2][i] - c[1][i]) +
-      3 * t * t * (c[3][i] - c[2][i])
-    )
-  }
-  const pts: { x: number; y: number; nx: number; ny: number; run: number }[] =
-    []
-  let run = 0
-  curves.forEach((c, k) => {
-    for (let j = k ? 1 : 0; j <= 60; j++) {
-      const t = j / 60
-      const x = at(c, t, 0)
-      const y = at(c, t, 1)
-      const dx = slope(c, t, 0)
-      const dy = slope(c, t, 1)
-      const len = Math.hypot(dx, dy) || 1
-      const last = pts.at(-1)
-      if (last) run += Math.hypot(x - last.x, y - last.y)
-      pts.push({ x, y, nx: -dy / len, ny: dx / len, run })
-    }
-  })
-  const edge = (side: 1 | -1) =>
-    pts.map(({ x, y, nx, ny, run: r }) => {
-      const swell = Math.pow(Math.sin(Math.PI * Math.pow(r / run, 0.72)), 1.15)
-      const half =
-        ((finest + (widest - finest) * swell) * (0.72 + 0.28 * Math.abs(ny))) /
-        2
-      return `${(x + side * nx * half).toFixed(2)} ${(y + side * ny * half).toFixed(2)}`
-    })
-  return {
-    outline: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`,
-    centre: curves
-      .map((c, k) => `${k ? "" : `M${c[0]} `}C${c[1]} ${c[2]} ${c[3]}`)
-      .join(" "),
-  }
-}
-
-const PEN = penStroke(SWASH)
-
 function Intro() {
-  const id = useId()
   return (
     <div
       aria-hidden
-      className="intro pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-[#f4efe6]"
+      className="intro pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-(--brand-starlight)"
     >
       <span className="intro-word font-serif text-[clamp(60px,8vw,96px)] leading-none font-medium tracking-[-0.025em]">
         {Array.from("Smart Sign", (c, i) => (
           <span key={i} style={stagger(i)}>
-            {c === " " ? " " : c}
+            {/* A no-break space: an inline-block holding only a normal space collapses to nothing. */}
+            {c === " " ? "\u00a0" : c}
           </span>
         ))}
       </span>
-      {/* The underline: an ink stroke revealed behind a travelling light, then one slow gleam along it. */}
-      <div className="relative h-5 w-[344px]">
-        <svg
-          className="intro-pen absolute inset-0 size-full overflow-visible"
-          viewBox="0 0 344 20"
-        >
-          <defs>
-            <linearGradient id={`${id}ink`} x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0" stopColor="#f4efe6" stopOpacity="0.4" />
-              <stop offset="0.38" stopColor="#ffffff" stopOpacity="0.74" />
-              <stop offset="1" stopColor="#dfe6ff" stopOpacity="0.5" />
-            </linearGradient>
-            <linearGradient id={`${id}gleam`} x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.95" />
-              <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-            </linearGradient>
-            <clipPath id={`${id}clip`}>
-              <path d={PEN.outline} />
-            </clipPath>
-          </defs>
-          <path d={PEN.outline} fill={`url(#${id}ink)`} />
-          <g clipPath={`url(#${id}clip)`}>
-            <rect
-              x="-90"
-              y="-6"
-              width="90"
-              height="32"
-              fill={`url(#${id}gleam)`}
-              opacity="0"
-            >
-              <animate
-                attributeName="opacity"
-                values="0;1;1;0"
-                keyTimes="0;0.1;0.8;1"
-                begin="2.85s"
-                dur="1.1s"
-                fill="freeze"
-              />
-              <animateTransform
-                attributeName="transform"
-                type="translate"
-                from="0 0"
-                to="450 0"
-                begin="2.85s"
-                dur="1.1s"
-                calcMode="spline"
-                keyTimes="0;1"
-                keySplines="0.4 0 0.2 1"
-                fill="freeze"
-              />
-            </rect>
-          </g>
-        </svg>
-        <svg
-          className="absolute inset-0 size-full overflow-visible"
-          viewBox="0 0 344 20"
-        >
-          <defs>
-            <radialGradient id={`${id}glow`}>
-              <stop offset="0" stopColor="#ffffff" stopOpacity="0.7" />
-              <stop offset="0.4" stopColor="#c8d4ff" stopOpacity="0.3" />
-              <stop offset="1" stopColor="#c8d4ff" stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id={`${id}tail`} x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="1" stopColor="#ffffff" stopOpacity="0.75" />
-            </linearGradient>
-          </defs>
-          <g opacity="0">
-            <ellipse
-              cx="-13"
-              cy="0"
-              rx="14"
-              ry="1.1"
-              fill={`url(#${id}tail)`}
-            />
-            <circle r="9" fill={`url(#${id}glow)`} />
-            <circle r="1.9" fill="#ffffff" />
-            <animateMotion
-              path={PEN.centre}
-              rotate="auto"
-              begin="1.6s"
-              dur="1.1s"
-              calcMode="spline"
-              keyPoints="0;1"
-              keyTimes="0;1"
-              keySplines="0.45 0 0.25 1"
-              fill="freeze"
-            />
-            <animate
-              attributeName="opacity"
-              values="0;1;1;0"
-              keyTimes="0;0.04;0.86;1"
-              begin="1.6s"
-              dur="1.1s"
-              fill="freeze"
-            />
-          </g>
-        </svg>
-      </div>
-      <span className="intro-line text-[17px]">
+      <SignatureStroke
+        className="-mt-3 aspect-[620/160] w-[min(460px,70vw)]"
+        delay={1500}
+        duration={1400}
+      />
+      <span className="intro-line mt-1 text-[17px]">
         Fill in and sign PDFs on this Mac.
       </span>
     </div>

@@ -2,7 +2,8 @@
 // (with Apple Intelligence when this Mac has it, plus label rules), and works out where each value
 // goes from the layout around the label: a blank after it, a line above a caption, a table cell or
 // a box. Nothing is placed over printed words.
-import { clamp, formatDate } from "./constants"
+import { clamp, formatDate, LINE_HEIGHT } from "./constants"
+import { fillable, hiddenFields, onField, type Field } from "./fields"
 import { callNative } from "./native"
 import { annoHeight, annoWidth, baselineRatio, textWidth } from "./pdf"
 import type { Anno, NewAnno, PageInfo, SigSet } from "./types"
@@ -586,9 +587,11 @@ export async function findMatches(pages: PageInfo[], set: SigSet, useAi: boolean
 
 // ---------- Where values go ----------
 
-type LineTarget = { type: "line"; page: number; x0: number; x1: number; y: number; align: "left" | "center"; key: string }
-type BoxTarget = { type: "box"; page: number; x0: number; y0: number; x1: number; y1: number; baseline?: number; key: string }
-type Target = LineTarget | BoxTarget
+type LineTarget = { type: "line"; page: number; x0: number; x1: number; y: number; align: "left" | "center"; key: string; cells?: number }
+type BoxTarget = { type: "box"; page: number; x0: number; y0: number; x1: number; y1: number; baseline?: number; key: string; cells?: number }
+/** A form field's box: text sits inside it, sized to its height. */
+type FieldTarget = { type: "field"; page: number; x0: number; y0: number; x1: number; y1: number; key: string; field: Field }
+type Target = LineTarget | BoxTarget | FieldTarget
 
 const overlapArea = (a: Rect, b: Rect) =>
   a.page !== b.page ? 0 : Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0))
@@ -729,20 +732,57 @@ class Geometry {
   }
 }
 
-/** Turns matches into items to add, skipping spots that already hold something. */
-export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[], set: SigSet, existing: Anno[]): NewAnno[] {
-  const geo = new Geometry(layout, pages)
-  const added: NewAnno[] = []
-  const claimed = new Set<string>()
-  const rectOf = (a: Anno | NewAnno): Rect => {
-    if (a.type === "text") return { page: a.page, x0: a.x, y0: a.y, x1: a.x + textWidth(a.text, a.size, a), y1: a.y + annoHeight(a as Anno) }
-    return { page: a.page, x0: a.x, y0: a.y, x1: a.x + a.w, y1: a.y + a.h }
-  }
+/** What goes in a place: typed text, the signature or initials, today's date, or a checkmark or cross. */
+export type FillWhat = { text: string } | { slot: "signature" | "initials" } | { date: true } | { mark: "check" | "cross" }
+
+type Placed = Anno | NewAnno
+const rectOf = (a: Placed): Rect => ({ page: a.page, x0: a.x, y0: a.y, x1: a.x + annoWidth(a as Anno), y1: a.y + annoHeight(a as Anno) })
+const half = (n: number) => Math.round(n * 2) / 2
+
+/**
+ * Where values go and how big they are. This is the one placement implementation: Smart Fill,
+ * clicking a field, and anything else that fills a blank all place through it. `existing` is what
+ * is already on the pages; with `check`, a value never lands on it, and each value placed joins it.
+ */
+function makePlacer(layout: Layout | null, pages: PageInfo[], set: SigSet, existing: Placed[]) {
+  const geo = layout ? new Geometry(layout, pages) : null
   const taken = existing.map(rectOf)
   const hitsTaken = (r: Rect) => taken.some((t) => overlapArea(t, r) > 2)
 
+  /** Text inside a box: a form field sized to its height, a multi-line field that wraps, or character boxes. */
+  const boxedText = (value: string, t: BoxTarget | FieldTarget, cells: number, multiline: boolean): TextNew => {
+    const h = t.y1 - t.y0
+    const w = t.x1 - t.x0
+    const pg = pages[t.page]
+    const max = set.style.size
+    let st = { ...set.style }
+    let item: TextNew
+    if (cells > 1) {
+      const cell = w / cells
+      // A character fits its box: about 0.7 of the font size wide, and a little shorter than the box.
+      st.size = clamp(half(Math.min(max, h * 0.72, cell * 1.3)), 5, Math.max(5, max))
+      item = { type: "text", text: value, page: t.page, x: t.x0, y: t.y0 + (h - st.size * LINE_HEIGHT) / 2, cell, ...st }
+    } else if (multiline && h >= max * LINE_HEIGHT * 1.6) {
+      st.size = max
+      item = { type: "text", text: value, page: t.page, x: t.x0 + 2, y: t.y0 + 2, wrap: Math.max(10, w - 4), ...st }
+    } else {
+      // Sized to the field's height, never larger than the set's text size; shrinks to fit a long value.
+      st.size = clamp(Math.floor(((h - 2) / LINE_HEIGHT) * 2) / 2, 5, Math.max(5, max))
+      while (value && textWidth(value, st.size, st) > w - 4 && st.size > 6.5) st = { ...st, size: st.size - 0.5 }
+      item = { type: "text", text: value, page: t.page, x: t.x0 + 2, y: t.y0 + (h - st.size * LINE_HEIGHT) / 2, ...st }
+    }
+    item.x = clamp(item.x, 0, Math.max(0, pg.w - 4))
+    item.y = clamp(item.y, 0, Math.max(0, pg.h - st.size))
+    return item
+  }
+
   // Text sits on the line, shrinking to fit. Returns null if it would cover printed words.
-  const textItem = (value: string, t: Target, fs: number, except?: Line): TextNew | null => {
+  const text = (value: string, t: Target, fs: number, except?: Line, check = true): TextNew | null => {
+    if (t.type === "field" || t.cells) {
+      const item =
+        t.type === "field" ? boxedText(value, t, t.field.cells, t.field.multiline) : boxedText(value, t as BoxTarget, t.cells || 0, false)
+      return check && hitsTaken(rectOf(item)) ? null : item
+    }
     const pg = pages[t.page]
     let size = clamp(Math.round(fs * 2) / 2, 8, 14)
     if (t.type === "box") size = clamp(Math.max(size, 9), 6.5, Math.max(6.5, (t.y1 - t.y0) * 0.62))
@@ -767,8 +807,8 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
     const y = clamp(baseline - baselineRatio(st) * size, 0, pg.h - size)
     const item: TextNew = { type: "text", text: value, page: t.page, x, y, ...st }
     const box = { page: t.page, x0: x, x1: x + w, y0: baseline - 0.72 * size, y1: baseline + 0.18 * size }
-    if (geo.inkIn(box, except).some((k) => overlapArea(k, box) > 1.5)) return null
-    if (hitsTaken(rectOf(item))) return null
+    if (check && geo && geo.inkIn(box, except).some((k) => overlapArea(k, box) > 1.5)) return null
+    if (check && hitsTaken(rectOf(item))) return null
     return item
   }
 
@@ -776,12 +816,12 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
   const band = (page: number, x0: number, x1: number, y: number) => {
     let top = y - 90
     let bottom = y + 50
-    for (const k of layout.ink) {
+    for (const k of layout?.ink || []) {
       if (k.page !== page || k.x1 < x0 + 2 || k.x0 > x1 - 2) continue
       if (k.baseline < y - 0.5 * k.fs) top = Math.max(top, k.baseline + 0.5)
       else if (k.y0 > y - 1) bottom = Math.min(bottom, k.y0 + 1)
     }
-    for (const r of layout.h) {
+    for (const r of layout?.h || []) {
       if (r.page !== page || r.x1 < x0 + 2 || r.x0 > x1 - 2) continue
       if (r.y < y - 4) top = Math.max(top, r.y + 1)
       else if (r.y > y + 4) bottom = Math.min(bottom, r.y - 1)
@@ -795,7 +835,7 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
     return { top, bottom }
   }
 
-  const sigItem = (slot: "signature" | "initials", t: Target, over?: { x: number; w: number; mid: number }): NewAnno | null => {
+  const sig = (slot: "signature" | "initials", t: Target, over?: { x: number; w: number; mid: number }, check = true): NewAnno | null => {
     const img = set[slot]
     if (!img) return null
     const ratio = img.w / img.h
@@ -813,6 +853,9 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
       const wantW = big ? clamp(lineW * 0.8, 70, 220) : clamp(lineW * 0.8, 24, 70)
       h = Math.max(Math.min(wantW / ratio, maxH, big ? 72 : 30), big ? 20 : 14)
       if (lineW >= 40) h = fit(h, lineW * 0.98)
+    } else if (t.type === "field") {
+      // A signature field: as large as the field allows.
+      h = fit(clamp(t.y1 - t.y0 - 2, 8, big ? 72 : 30), Math.max(8, t.x1 - t.x0 - 4))
     } else {
       h = fit(Math.min(t.y1 - t.y0 - 6, big ? 72 : 30), Math.min(t.x1 - t.x0 - 8, big ? 220 : 80))
     }
@@ -832,11 +875,12 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
           if (y < top) y = top
         }
       } else {
-        x = t.x0 + 4
+        x = t.x0 + (t.type === "field" ? 2 : 4)
         y = (t.y0 + t.y1) / 2 - hh / 2
       }
       return { type: "sig", slot, src: img.src, page: t.page, w, h: hh, x: clamp(x, 0, Math.max(0, pg.w - w)), y: clamp(y, 0, Math.max(0, pg.h - hh)) }
     }
+    if (!check) return place(h)
     // Shrink a little rather than land on something already placed.
     for (let i = 0; i < 6; i++, h *= 0.85) {
       const item = place(h)
@@ -845,43 +889,160 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
     return null
   }
 
+  /** A checkmark or cross: centred in a box, or at the start of a line. */
+  const mark = (kind: "check" | "cross", t: Target): NewAnno => {
+    const pg = pages[t.page]
+    const usual = Math.max(10, Math.round(set.style.size * 1.15))
+    let size: number
+    let x: number
+    let y: number
+    if (t.type === "line") {
+      size = usual
+      x = t.x0 + 2
+      y = t.y - size - 1
+    } else {
+      const side = Math.min(t.x1 - t.x0, t.y1 - t.y0)
+      size = t.type === "field" ? Math.max(4, side * 0.86) : Math.min(usual, Math.max(4, side - 2))
+      x = t.type === "field" ? (t.x0 + t.x1) / 2 - size / 2 : t.x0 + 3
+      y = (t.y0 + t.y1) / 2 - size / 2
+    }
+    return { type: "mark", kind, page: t.page, w: size, h: size, color: set.style.color, x: clamp(x, 0, Math.max(0, pg.w - size)), y: clamp(y, 0, Math.max(0, pg.h - size)) }
+  }
+
+  const add = (item: Placed) => taken.push(rectOf(item))
+  return { text, sig, mark, add, hitsTaken }
+}
+
+/** A field's own name for what it asks: its tooltip name, or the last part of its field name when that reads as words. */
+function fieldAsks(f: Field) {
+  if (f.tip) return f.tip.split(/[.;\n]|\s[-–]\s/)[0].replace(/\([^)]*\)/g, " ").trim()
+  const last = f.name.split(".").pop()!.replace(/\[\d+\]/g, "").replace(/[_-]+/g, " ").trim()
+  return /^[a-z][a-z ]*$/i.test(last) ? last.replace(/([a-z])([A-Z])/g, "$1 $2") : ""
+}
+
+const fieldTarget = (f: Field): FieldTarget => ({ type: "field", page: f.page, x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1, key: "field:" + f.id, field: f })
+
+/**
+ * Turns matches into items to add, skipping spots that already hold something. A form field in
+ * the same place as a line or box found by reading the page wins: the value goes in the field.
+ * `cleared` names the fields whose own value the person removed.
+ */
+export function placeMatches(
+  matches: Match[],
+  layout: Layout,
+  pages: PageInfo[],
+  set: SigSet,
+  existing: Anno[],
+  fields: Field[] = [],
+  cleared: string[] = []
+): NewAnno[] {
+  const geo = new Geometry(layout, pages)
+  const P = makePlacer(layout, pages, set, existing)
+  const added: NewAnno[] = []
+  const claimed = new Set<string>()
+  const hidden = hiddenFields(fields, existing.map(rectOf), cleared)
+  const showsValue = (f: Field) => (f.value || f.on) && !hidden.has(f.id)
+  // A field that already holds a value is never written over.
+  for (const f of fields) if (showsValue(f)) P.add({ type: "mark", kind: "check", page: f.page, x: f.x0, y: f.y0, w: f.x1 - f.x0, h: f.y1 - f.y0, color: "" })
+  const writable = fields.filter((f) => f.kind === "text" || f.kind === "signature" || f.kind === "choice")
+
+  /** The field in the same place as a target, if any: the target itself when there is none, null when it can't take a value. */
+  const combs = blankCandidates(layout).combs
+  const asField = (t: Target): Target | null => {
+    const r: Rect = t.type === "line" ? { page: t.page, x0: t.x0, x1: t.x1, y0: t.y - 14, y1: t.y + 2 } : t
+    const comb = combs.find((z) => overlapArea(z, r) > 0.3 * Math.min(area(z), area(r)))
+    if (comb) return { type: "box", ...comb, key: `comb:${comb.page}:${Math.round(comb.x0)}:${Math.round(comb.y0)}` }
+    let best: Field | null = null
+    let bestArea = 0
+    for (const f of writable) {
+      const a = overlapArea(f, r)
+      const need = 0.35 * Math.min((f.x1 - f.x0) * (f.y1 - f.y0), (r.x1 - r.x0) * (r.y1 - r.y0))
+      if (a > need && a > bestArea) {
+        best = f
+        bestArea = a
+      }
+    }
+    if (!best) return t
+    if (!fillable(best) || best.kind === "choice" || showsValue(best)) return null
+    return fieldTarget(best)
+  }
+
+  type Job = { kind: string; targets: () => Target[]; fs: number; line?: Line }
+  const jobs: Job[] = matches.map((m) => ({
+    kind: m.kind,
+    targets: () => geo.targets(m).flatMap((t) => asField(t) || []),
+    fs: m.line.fs,
+    line: m.line,
+  }))
+  // Fields that name what they ask for, such as a tooltip "Full name", after the labels printed on the page.
+  const targets = ruleTargets(fillKinds(set))
+  for (const f of writable) {
+    if (f.kind === "choice" || !fillable(f) || showsValue(f)) continue
+    const asks = fieldAsks(f) || nearLabel(layout, f) || ""
+    // A field's label only has to start with what it asks: "Name of entity/individual" asks for a name.
+    const t =
+      asks &&
+      targets.find(
+        (x) =>
+          x.re.test(asks) ||
+          // Not for dates or signatures: "Date of birth" is no place for today's date.
+          (!/^(date|signature|initials|signatureovername)$/i.test(x.kind) &&
+            !OTHER_WORDS.test(asks) &&
+            new RegExp(`^(?:${QUALIFIER}\\s+)?(?:${x.pattern})\\b`, "iu").test(asks))
+      )
+    if (t) jobs.push({ kind: t.kind, targets: () => [fieldTarget(f)], fs: set.style.size })
+  }
+
+  // Rows of character boxes named by the label beside them, such as "Postcode".
+  for (const z of blankCandidates(layout).combs) {
+    const t = z.label && targets.find((x) => x.re.test(z.label))
+    if (t && !/^(signature|initials|signatureovername)$/i.test(t.kind))
+      jobs.push({ kind: t.kind, targets: () => [{ type: "box", ...z, key: `comb:${z.page}:${Math.round(z.x0)}:${Math.round(z.y0)}` }], fs: set.style.size })
+  }
+
   // Typed values first; signatures then fit the space around them.
-  const isSigKind = (m: Match) => /^(signature|initials|signatureovername)$/i.test(m.kind)
-  const ordered = [...matches.filter((m) => !isSigKind(m)), ...matches.filter(isSigKind)]
-  for (const m of ordered) {
-    const k = m.kind.toLowerCase()
+  const isSigKind = (j: Job) => /^(signature|initials|signatureovername)$/i.test(j.kind)
+  const ordered = [...jobs.filter((j) => !isSigKind(j)), ...jobs.filter(isSigKind)]
+  for (const j of ordered) {
+    const k = j.kind.toLowerCase()
     const isSig = k === "signature" || k === "initials"
-    const value = isSig ? "" : detailFor(set, k === "signatureovername" ? "name" : m.kind)
+    const value = isSig ? "" : detailFor(set, k === "signatureovername" ? "name" : j.kind)
     if (!isSig && !value && !(k === "signatureovername" && set.signature)) continue
-    for (const t of geo.targets(m)) {
+    for (const t of j.targets()) {
       if (claimed.has(t.key)) continue
+      // A signature field takes a signature, not typed text.
+      if (t.type === "field" && t.field.kind === "signature" && !isSig && k !== "signatureovername") continue
       const items: NewAnno[] = []
       if (isSig) {
-        const s = sigItem(k as "signature" | "initials", t)
+        const s = P.sig(k as "signature" | "initials", t)
         if (!s) continue
         items.push(s)
-      } else if (k === "signatureovername") {
-        const name = value ? textItem(value, t, m.line.fs, m.line) : null
+      } else if (k === "signatureovername" && t.type !== "field") {
+        const name = value ? P.text(value, t, j.fs, j.line) : null
         if (value && !name) continue
         if (name) {
           items.push(name)
           const nb = name.y + baselineRatio(name) * name.size
-          const s = sigItem("signature", t, { x: name.x, w: textWidth(value, name.size, name), mid: nb - 0.35 * name.size })
+          const s = P.sig("signature", t, { x: name.x, w: textWidth(value, name.size, name), mid: nb - 0.35 * name.size })
           if (s) items.push(s)
         } else {
-          const s = sigItem("signature", t)
+          const s = P.sig("signature", t)
           if (!s) continue
           items.push(s)
         }
+      } else if (k === "signatureovername") {
+        const s = P.sig("signature", t)
+        if (!s) continue
+        items.push(s)
       } else {
-        const item = textItem(value, t, m.line.fs, m.line)
+        const item = P.text(value, t, j.fs, j.line)
         if (!item) continue
         items.push(item)
       }
       claimed.add(t.key)
       for (const it of items) {
         added.push(it)
-        taken.push(rectOf(it))
+        P.add(it)
       }
       break
     }
@@ -891,8 +1052,40 @@ export function placeMatches(matches: Match[], layout: Layout, pages: PageInfo[]
 
 // ---------- Blanks still empty ----------
 
-/** An empty place to write: under a line, or the room left in a labelled box. */
-export type Blank = { page: number; x0: number; x1: number; y0: number; y1: number; label: string }
+/**
+ * An empty place to fill: a form field, a line to write on, the room left in a labelled box, or a
+ * row of character boxes. This is the shape every feature that works with blanks builds on
+ * (Still blank, click-to-fill, Smart Fill, Tab through blanks, snapping):
+ * - `useBlanks(tab)` in state/blanks.ts lists the blanks still empty, fields included, in reading order.
+ * - `fillBlank(tabId, blank, what)` in state/docs.ts fills one the way Smart Fill would and returns the new item's id.
+ * - `placeInBlank` below is the one placement implementation behind both.
+ * - `blankAt(blanks, page, x, y, slack)` finds the blank at or near a page point.
+ * - `listedBlanks(blanks)` is what Still blank shows and counts: no checkboxes, one row per radio group.
+ */
+export type Blank = {
+  /** Stable for the same pages across reloads, so a dismissal ("Not a blank") can be saved with the document. */
+  id: string
+  /** The place, in PDF points from the page's top-left as shown. */
+  page: number
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+  /** What it asks for, such as "Full name". Empty for a field with no name and no printed label. */
+  label: string
+  /** A detected line or box is "text" unless it is clearly a tick box. */
+  kind: "text" | "check" | "radio" | "choice" | "signature"
+  source: "field" | "drawn"
+  /** Character boxes: how many, when the blank is a row of one-letter cells. */
+  cells?: number
+  /** A drawn line to write on: its y. Text sits on it. */
+  line?: number
+  /**
+   * The form field, for a field blank: its full name (`field.name`, shared by a radio group's
+   * options, which tell apart by `field.option`), `options` for a list, `multiline`, `value`.
+   */
+  field?: Field
+}
 
 const layouts = new WeakMap<PageInfo[], Promise<Layout>>()
 /** A document's layout, read once and shared by Smart Fill and the "Still blank" list. */
@@ -900,11 +1093,15 @@ export function layoutOf(pages: PageInfo[]) {
   let p = layouts.get(pages)
   if (!p) {
     p = collectLayout(pages)
-    p.catch(() => layouts.delete(pages))
+    p.then((l) => laidOut.set(pages, l)).catch(() => layouts.delete(pages))
     layouts.set(pages, p)
   }
   return p
 }
+
+const laidOut = new WeakMap<PageInfo[], Layout>()
+/** The layout, if it has been read already. */
+export const layoutNow = (pages: PageInfo[]) => laidOut.get(pages) || null
 
 const cleanLabel = (s: string) =>
   s
@@ -943,7 +1140,8 @@ function lineLabel(layout: Layout, r: HRule): string | null {
   return before || under || null
 }
 
-type Candidates = { lines: { r: HRule; label: string }[]; boxes: Blank[] }
+type Spot = Rect & { label: string; cells?: number }
+type Candidates = { lines: { r: HRule; label: string }[]; boxes: Spot[]; combs: Spot[] }
 const candidates = new WeakMap<Layout, Candidates>()
 
 /**
@@ -963,7 +1161,7 @@ function blankCandidates(layout: Layout): Candidates {
     const label = lineLabel(layout, r)
     if (label) lines.push({ r, label })
   }
-  const boxes: Blank[] = []
+  const boxes: Spot[] = []
   // Boxes and table cells, found the way Smart Fill finds them: the empty cell beside a label,
   // the room under or after a label inside its box, or an empty box just under a label.
   const seen = new Set<string>()
@@ -1004,21 +1202,143 @@ function blankCandidates(layout: Layout): Candidates {
       }
     }
   }
-  const found = { lines, boxes }
+  const combs = charBoxes(layout).map((z) => ({ ...z, label: nearLabel(layout, z) || "" }))
+  const inComb = (z: Rect) => combs.some((c) => overlapArea(c, z) > 0.3 * Math.min(area(c), area(z)))
+  const found = {
+    lines: lines.filter(({ r }) => !inComb({ page: r.page, x0: r.x0, x1: r.x1, y0: r.y - 12, y1: r.y + 1 })),
+    boxes: boxes.filter((z) => !inComb(z)),
+    combs,
+  }
   candidates.set(layout, found)
   return found
 }
 
+const area = (z: Rect) => Math.max(0, z.x1 - z.x0) * Math.max(0, z.y1 - z.y0)
+
 /**
- * Lines and labelled boxes on the pages that nothing has been put on yet. Skips box and table
- * borders, lines under printed words, and lines with no label, which are usually decoration.
+ * Rows of character boxes: three or more equal, small cells side by side, drawn as a line with
+ * ticks or as a row of boxes. Each takes one character.
  */
-export function emptyBlanks(layout: Layout, annos: Anno[]): Blank[] {
-  const { lines, boxes } = blankCandidates(layout)
+function charBoxes(layout: Layout): (Rect & { cells: number })[] {
+  const out: (Rect & { cells: number })[] = []
+  const ticks = layout.v.filter((v) => v.y1 - v.y0 >= 5 && v.y1 - v.y0 <= 32)
+  const rows = new Map<string, VRule[]>()
+  for (const v of ticks) {
+    // Ticks of one row start and end at about the same height.
+    const key = `${v.page}:${Math.round(v.y1 / 2)}`
+    rows.set(key, [...(rows.get(key) || []), v])
+  }
+  for (const row of rows.values()) {
+    row.sort((a, b) => a.x - b.x)
+    let run: VRule[] = []
+    const flush = () => {
+      if (run.length >= 4) {
+        const page = run[0].page
+        const x0 = run[0].x
+        const x1 = run[run.length - 1].x
+        const y0 = Math.min(...run.map((v) => v.y0))
+        const y1 = Math.max(...run.map((v) => v.y1))
+        // A line along the bottom joins the cells.
+        const base = layout.h.some((h) => h.page === page && h.src === "drawn" && Math.abs(h.y - y1) < 1.8 && h.x0 <= x0 + 1.5 && h.x1 >= x1 - 1.5)
+        if (base) out.push({ page, x0, x1, y0, y1, cells: run.length - 1 })
+      }
+      run = []
+    }
+    for (const v of row) {
+      const last = run[run.length - 1]
+      if (!last) {
+        run.push(v)
+        continue
+      }
+      const gap = v.x - last.x
+      const pitch = run.length > 1 ? run[1].x - run[0].x : gap
+      const sameEnds = Math.abs(v.y1 - last.y1) < 1.8 && Math.abs(v.y0 - last.y0) < 3
+      if (sameEnds && gap >= 7 && gap <= 32 && Math.abs(gap - pitch) <= pitch * 0.12) run.push(v)
+      else {
+        flush()
+        run.push(v)
+      }
+    }
+    flush()
+  }
+  return out
+}
+
+/** What a box or field asks for, from the words printed beside it, above it or under it. */
+function nearLabel(layout: Layout, z: Rect): string | null {
+  let before: { text: string; x: number } | null = null
+  let above: { text: string; d: number; line: Line } | null = null
+  let under: { text: string; d: number } | null = null
+  for (const L of layout.lines) {
+    if (L.page !== z.page) continue
+    for (const c of cellsOf(L)) {
+      // Dashes and dot leaders between parts of a number are not labels.
+      if (c.text.length > MAX_LABEL * 3 || !/[a-z]{2}/i.test(c.text)) continue
+      const cx0 = xAtChar(L, c.start)
+      const cx1 = xAtChar(L, c.end)
+      if (L.baseline >= z.y0 - 1 && L.baseline <= z.y1 + 2 && cx1 <= z.x0 + 3 && cx1 >= z.x0 - 220 && c.text.length <= MAX_LABEL) {
+        if (!before || cx1 > before.x) before = { text: c.text, x: cx1 }
+      } else if (L.baseline <= z.y0 + 1 && L.baseline >= z.y0 - 2.2 * L.fs && cx0 >= z.x0 - 30 && cx0 < z.x1) {
+        const d = z.y0 - L.baseline
+        if (!above || d < above.d) above = { text: c.text, d, line: L }
+      } else if (L.baseline > z.y1 + 2 && L.baseline <= z.y1 + Math.max(14, 1.9 * L.fs) && Math.min(cx1, z.x1) - Math.max(cx0, z.x0) > 4) {
+        const d = L.baseline - z.y1
+        if (!under || d < under.d) under = { text: c.text, d }
+      }
+    }
+  }
+  // A label above can run over several lines: its first line names it.
+  if (above) {
+    let top = above
+    for (let k = 0; k < 3; k++) {
+      // A numbered line ("1 Name of …") starts its label.
+      if (/^\(?\d{1,2}[a-z]?[.)]?\s/.test(top.line.text.trim())) break
+      const up = layout.lines.find(
+        (L) =>
+          L.page === z.page &&
+          L.baseline < top.line.baseline - 0.5 * L.fs &&
+          L.baseline >= top.line.baseline - 1.45 * L.fs &&
+          Math.min(xAtChar(L, L.text.length), z.x1) - Math.max(L.segs[0].x, z.x0 - 30) > 0
+      )
+      if (!up || !/[a-z]/i.test(up.text)) break
+      top = { text: up.text.trim(), d: top.d, line: up }
+    }
+    above = top
+  }
+  const t = before?.text || above?.text || under?.text
+  return t ? shortLabel(t) || null : null
+}
+
+/** A printed label cut to what it names: "1 Name of entity/individual. An entry is required." is "Name of entity/individual". */
+function shortLabel(t: string) {
+  let s = cleanLabel(t.replace(/^\(?\d{1,2}[a-z]?\)?\s+(?=[A-Za-z])/, ""))
+  if (s.length > 28) s = s.split(/\.\s|\s\(|;/)[0].trim()
+  return s
+}
+
+/**
+ * Places that nothing has been put on yet: the form's own empty fields, then lines, labelled boxes
+ * and character boxes found by reading the page. Skips box and table borders, lines under printed
+ * words, and lines with no label, which are usually decoration. One place never yields two blanks:
+ * a line or box where a field sits belongs to the field. `cleared` names fields whose own value the
+ * person removed, so they count as empty again.
+ */
+export function emptyBlanks(layout: Layout, annos: Anno[], fields: Field[] = [], cleared: string[] = []): Blank[] {
+  const { lines, boxes, combs } = blankCandidates(layout)
   const rects = annos.map((a) => ({ page: a.page, x0: a.x, y0: a.y, x1: a.x + annoWidth(a), y1: a.y + annoHeight(a) }))
   const across = (a: Rect, z: { x0: number; x1: number }) =>
     Math.min(a.x1, z.x1) - Math.max(a.x0, z.x0) > Math.min(12, (z.x1 - z.x0) / 3, (a.x1 - a.x0) / 2)
   const out: Blank[] = []
+
+  // The form's own fields. An option of a radio group is a blank until any option is chosen.
+  const hidden = hiddenFields(fields, rects, cleared)
+  const holds = (f: Field) => ((f.value || f.on) && !hidden.has(f.id)) || rects.some((a) => onField(f, a))
+  const chosen = new Set(fields.filter((f) => f.kind === "radio" && holds(f)).map((f) => f.name))
+  for (const f of fields) {
+    if (!fillable(f) || holds(f) || (f.kind === "radio" && chosen.has(f.name))) continue
+    out.push(fieldBlank(f, cleanLabel(f.tip) || nearLabel(layout, f) || ""))
+  }
+  const onAField = (z: Rect) => fields.some((f) => overlapArea(f, z) > 0.3 * Math.min(area(f), area(z)))
 
   // Each item fills at most one line: the nearest one under its middle. Lines on a form can be
   // closer together than a signature is tall, so a fixed area above each line would misjudge.
@@ -1035,12 +1355,118 @@ export function emptyBlanks(layout: Layout, annos: Anno[]): Blank[] {
     if (best) filled.add(best)
   }
   for (const { r, label } of lines) {
-    if (!filled.has(r)) out.push({ page: r.page, x0: r.x0, x1: r.x1, y0: r.y - 20, y1: r.y + 3, label })
+    const z = { page: r.page, x0: r.x0, x1: r.x1, y0: r.y - 20, y1: r.y + 3 }
+    if (filled.has(r) || !label || onAField({ ...z, y0: r.y - 12 })) continue
+    out.push({ id: `d:${r.page}:${Math.round(r.x0)}:${Math.round(r.y)}`, ...z, label, kind: "text", source: "drawn", line: r.y })
   }
 
   const used = (z: Rect) =>
     rects.some((a) => a.page === z.page && across(a, z) && (a.y0 + a.y1) / 2 > z.y0 && (a.y0 + a.y1) / 2 < z.y1)
 
-  for (const z of boxes) if (!used(z)) out.push(z)
-  return out.filter((b) => b.label).sort((a, b) => a.page - b.page || a.y0 - b.y0 || a.x0 - b.x0)
+  for (const z of [...boxes, ...combs]) {
+    if (used(z) || onAField(z) || (!z.label && !z.cells)) continue
+    out.push({
+      id: `d:${z.page}:${Math.round(z.x0)}:${Math.round(z.y0)}:${Math.round(z.x1)}`,
+      page: z.page,
+      x0: z.x0,
+      x1: z.x1,
+      y0: z.y0,
+      y1: z.y1,
+      label: z.label,
+      kind: "text",
+      source: "drawn",
+      cells: z.cells,
+    })
+  }
+  // Reading order: by page, then by row (bottoms within a few points), then left to right.
+  return out.sort((a, b) => a.page - b.page || (Math.abs(a.y1 - b.y1) < 5 ? a.x0 - b.x0 : a.y1 - b.y1))
+}
+
+/** A form field as a blank. */
+export function fieldBlank(f: Field, label = cleanLabel(f.tip)): Blank {
+  return {
+    id: `f:${f.name}:${f.page}:${Math.round(f.x0)}:${Math.round(f.y0)}`,
+    page: f.page,
+    x0: f.x0,
+    x1: f.x1,
+    y0: f.y0,
+    y1: f.y1,
+    label,
+    kind: f.kind,
+    source: "field",
+    cells: f.cells || undefined,
+    field: f,
+  }
+}
+
+/**
+ * Character boxes at a page point, so text placed there by hand spreads one character per box: a
+ * form field split into letter cells, or a row of boxes drawn on the page.
+ */
+export function cellsAt(layout: Layout | null, fields: Field[], page: number, x: number, y: number): Blank | null {
+  const f = fields.find((o) => o.page === page && o.cells > 1 && fillable(o) && x >= o.x0 - 3 && x <= o.x1 + 3 && y >= o.y0 - 3 && y <= o.y1 + 3)
+  if (f) return fieldBlank(f)
+  const z = layout && blankCandidates(layout).combs.find((o) => o.page === page && x >= o.x0 - 3 && x <= o.x1 + 3 && y >= o.y0 - 4 && y <= o.y1 + 4)
+  return z ? { id: `d:${z.page}:${Math.round(z.x0)}:${Math.round(z.y0)}:${Math.round(z.x1)}`, ...z, kind: "text", source: "drawn" } : null
+}
+
+/** A name for a blank with no label of its own. */
+export function blankName(b: Blank) {
+  if (b.kind === "signature") return "Signature"
+  if (b.kind === "choice") return "List"
+  if (b.kind === "radio" || b.kind === "check") return "Choice"
+  return b.cells ? "Letter boxes" : "Text field"
+}
+
+/** What Still blank lists and counts: checkboxes are often left empty on purpose, and a radio group is one question. */
+export function listedBlanks(blanks: Blank[]): Blank[] {
+  const groups = new Set<string>()
+  return blanks.filter((b) => {
+    if (b.kind === "check") return false
+    if (b.kind !== "radio" || !b.field) return true
+    if (groups.has(b.field.name)) return false
+    groups.add(b.field.name)
+    return true
+  })
+}
+
+/** The blank at a page point, or the nearest one within `slack` points of it. The smallest wins when blanks nest. */
+export function blankAt(blanks: Blank[], page: number, x: number, y: number, slack = 0): Blank | null {
+  let best: Blank | null = null
+  let bestD = Infinity
+  let bestA = Infinity
+  for (const b of blanks) {
+    if (b.page !== page) continue
+    const dx = Math.max(b.x0 - x, 0, x - b.x1)
+    const dy = Math.max(b.y0 - y, 0, y - b.y1)
+    const d = Math.hypot(dx, dy)
+    if (d > slack) continue
+    const a = area(b)
+    if (d < bestD || (d === bestD && a < bestA)) {
+      best = b
+      bestD = d
+      bestA = a
+    }
+  }
+  return best
+}
+
+/**
+ * The item that fills a blank, placed and sized the way Smart Fill places it: text sits on a line or
+ * inside a field sized to its height, a signature fits the line or box, a mark centres in a box.
+ * Nothing already on the page stops it: the person chose this blank. Null when the set has no
+ * signature or initials to place.
+ */
+export function placeInBlank(blank: Blank, what: FillWhat, ctx: { layout: Layout | null; pages: PageInfo[]; set: SigSet; existing: Anno[] }): NewAnno | null {
+  const P = makePlacer(ctx.layout, ctx.pages, ctx.set, ctx.existing)
+  const t: Target =
+    blank.field
+      ? fieldTarget(blank.field)
+      : blank.line != null
+        ? { type: "line", page: blank.page, x0: blank.x0, x1: blank.x1, y: blank.line, align: "left", key: blank.id }
+        : { type: "box", page: blank.page, x0: blank.x0, y0: blank.y0, x1: blank.x1, y1: blank.y1, key: blank.id, cells: blank.cells }
+  if ("mark" in what) return P.mark(what.mark, t)
+  if ("slot" in what) return P.sig(what.slot, t, undefined, false)
+  const value = "date" in what ? formatDate(ctx.set.dateFormat) : what.text
+  return P.text(value, t, ctx.set.style.size, undefined, false)
 }

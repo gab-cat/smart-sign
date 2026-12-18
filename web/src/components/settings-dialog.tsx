@@ -1,12 +1,4 @@
-import {
-  CheckIcon,
-  ExternalLinkIcon,
-  FileCheck2Icon,
-  InfoIcon,
-  PlayIcon,
-  RefreshCwIcon,
-  RotateCwIcon,
-} from "lucide-react"
+import { CheckIcon, ArrowSquareOutIcon, SealCheckIcon, InfoIcon, PlayIcon, ArrowsClockwiseIcon, ArrowClockwiseIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { CleanupHint, CleanupSelect } from "@/components/cleanup-setting"
@@ -45,11 +37,12 @@ export function SettingsDialog() {
   const open = useApp((s) => s.settingsOpen)
   return (
     <Dialog open={open} onOpenChange={(o) => setState({ settingsOpen: o })}>
-      <DialogContent className="max-h-[86vh] gap-0 overflow-y-auto p-0 sm:max-w-[500px]">
-        <DialogHeader className="px-5 pt-4 pb-1">
+      {/* The heading and close button stay put; the settings scroll under them in a short window. */}
+      <DialogContent className="flex max-h-[86vh] flex-col gap-0 p-0 sm:max-w-[500px]">
+        <DialogHeader className="shrink-0 px-5 pt-4 pb-1">
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col px-5 pb-5">
+        <div data-settings-body className="flex min-h-0 flex-col overflow-y-auto px-5 pb-5">
           <Section title="Appearance" i={0}>
             <ThemePicker />
             <SwitchPlace />
@@ -353,7 +346,7 @@ function Updates() {
     hint = `Version ${ready} is downloaded. Restart to start using it.`
     action = (
       <Button size="sm" disabled={restarting} onClick={restart}>
-        {restarting ? <Spinner /> : <RotateCwIcon />}
+        {restarting ? <Spinner /> : <ArrowClockwiseIcon />}
         {restarting ? "Restarting" : "Restart to update"}
       </Button>
     )
@@ -365,7 +358,7 @@ function Updates() {
         size="sm"
         onClick={() => callNative("openReleases").catch(() => {})}
       >
-        <ExternalLinkIcon />
+        <ArrowSquareOutIcon />
         Get it
       </Button>
     )
@@ -390,7 +383,7 @@ function Updates() {
         disabled={check.s === "checking"}
         onClick={run}
       >
-        {check.s === "checking" ? <Spinner /> : <RefreshCwIcon />}
+        {check.s === "checking" ? <Spinner /> : <ArrowsClockwiseIcon />}
         {check.s === "checking"
           ? "Checking"
           : check.s === "error"
@@ -467,7 +460,7 @@ function DefaultApp() {
           aria-busy={busy}
           onClick={makeDefault}
         >
-          {busy ? <Spinner /> : <FileCheck2Icon />}
+          {busy ? <Spinner /> : <SealCheckIcon />}
           Make default
         </Button>
       )}

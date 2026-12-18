@@ -1,4 +1,4 @@
-import { BoldIcon, ItalicIcon, MinusIcon, PlusIcon, UnderlineIcon } from "lucide-react"
+import { TextBIcon, TextItalicIcon, MinusIcon, PlusIcon, TextUnderlineIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -90,9 +90,9 @@ export function StyleControls({ value, onChange }: { value: TextStyle; onChange:
         <div className="flex rounded-lg border bg-card p-0.5">
           {(
             [
-              ["bold", "Bold", "⌘ B", BoldIcon],
-              ["italic", "Italic", "⌘ I", ItalicIcon],
-              ["underline", "Underline", "⌘ U", UnderlineIcon],
+              ["bold", "Bold", "⌘ B", TextBIcon],
+              ["italic", "Italic", "⌘ I", TextItalicIcon],
+              ["underline", "Underline", "⌘ U", TextUnderlineIcon],
             ] as const
           ).map(([k, label, keys, Icon]) => (
             <Tip key={k} label={label} keys={keys}>

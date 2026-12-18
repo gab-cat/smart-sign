@@ -9,6 +9,36 @@ export const STAMPS: StampKind[] = [
   { label: "Paid", dated: true, tip: "Paid, with today's date" },
 ]
 
+/** Stamps the person made. They belong to the app, not to a set. */
+export type CustomStamp = { label: string; dated: boolean }
+
+/** At most this many custom stamps, so the Stamps section stays short. */
+export const MAX_CUSTOM_STAMPS = 6
+/** The longest word a custom stamp takes. Longer words make a stamp too wide for most forms. */
+export const STAMP_WORD_MAX = 24
+
+export const cleanStampWord = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, STAMP_WORD_MAX)
+
+export const stampTip = (s: CustomStamp) => (s.dated ? `${s.label}, with today's date` : `Place the ${s.label} stamp`)
+
+/** Saved custom stamps, cleaned: words trimmed, no empty or repeated ones, at most six. */
+export function cleanCustomStamps(v: unknown): CustomStamp[] {
+  if (!Array.isArray(v)) return []
+  const out: CustomStamp[] = []
+  for (const x of v) {
+    const label = cleanStampWord(String(x?.label ?? ""))
+    if (!label || sameStamp(label, out) || out.length >= MAX_CUSTOM_STAMPS) continue
+    out.push({ label, dated: !!x?.dated })
+  }
+  return out
+}
+
+/** The stamp, built-in or custom, that prints the same word. Stamps print in capitals, so case doesn't count. */
+export function sameStamp(word: string, custom: CustomStamp[]): { label: string } | undefined {
+  const w = stampWords(cleanStampWord(word))
+  return [...STAMPS, ...custom].find((s) => stampWords(s.label) === w)
+}
+
 // The stamp's natural size, in PDF points. Placed stamps scale all of it together.
 const LABEL = 12
 const DATE = 6.5

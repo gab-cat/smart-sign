@@ -64,17 +64,50 @@ enum PDFTools {
 
     // MARK: Convert
 
-    static let imageTypes: [UTType] = [.image]
-    static let documentTypes: [UTType] = [
-        .rtf, .rtfd, .plainText,
-        UTType("org.openxmlformats.wordprocessingml.document"),
-        UTType("com.microsoft.word.doc"),
-        UTType("org.oasis-open.opendocument.text"),
-    ].compactMap { $0 }
+    /// The file panel's types for Convert, from the page's list of extensions (lib/tools.ts), which is also what
+    /// the app says Convert takes.
+    static func convertTypes(_ extensions: [String]) -> [UTType] {
+        let types = extensions.compactMap { UTType(filenameExtension: $0) }
+        return types.isEmpty ? [.image, .rtf, .plainText] : types
+    }
+
+    /// Converts the files and answers with {files: [{data, name, path}], failed: [names]}. Word, RTF and text
+    /// documents are laid out by AppKit's text system, which must run on the main thread; images are decoded,
+    /// and every result encoded, on another thread so the app keeps drawing.
+    static func convert(_ urls: [URL], done: @escaping ([String: Any]) -> Void) {
+        var made = [Int: Data]()
+        for (i, url) in urls.enumerated() where !isImage(url) {
+            made[i] = try? convert(url)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var files: [[String: Any]] = []
+            var failed: [String] = []
+            for (i, url) in urls.enumerated() {
+                if let pdf = made[i] ?? (isImage(url) ? try? convert(url) : nil) {
+                    let name = url.deletingPathExtension().lastPathComponent + ".pdf"
+                    files.append(["data": pdf.base64EncodedString(), "name": name, "path": ""])
+                } else {
+                    failed.append(url.lastPathComponent)
+                }
+            }
+            let reply: [String: Any] = ["files": files, "failed": failed]
+            DispatchQueue.main.async { done(reply) }
+        }
+    }
+
+    static func contentType(_ url: URL) -> UTType? {
+        (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
+    }
+
+    /// Images and PDFs need no AppKit text layout.
+    static func isImage(_ url: URL) -> Bool {
+        guard let type = contentType(url) else { return false }
+        return type.conforms(to: .image) || type.conforms(to: .pdf)
+    }
 
     /// One PDF made from an image or a text document.
     static func convert(_ url: URL) throws -> Data {
-        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
+        let type = contentType(url)
         if let type, type.conforms(to: .pdf) { return try Data(contentsOf: url) }
         if let type, type.conforms(to: .image) { return try imagePDF(url) }
         return try documentPDF(url)
@@ -194,6 +227,69 @@ enum PDFTools {
             throw ToolError("This document could not be laid out.")
         }
         return data
+    }
+
+    // MARK: Unlock
+
+    /// The password given doesn't open the PDF.
+    struct WrongPassword: Error {}
+
+    /// Opens a password-protected PDF with its password and returns a copy without one. Saving the
+    /// unlocked document itself keeps its encryption, so its pages are copied into a new document,
+    /// which PDFKit writes unencrypted. The password stays in memory and is never written anywhere.
+    static func unlock(_ data: Data, password: String) throws -> Data {
+        guard let doc = PDFDocument(data: data) else { throw ToolError("This PDF could not be read.") }
+        if doc.isLocked && !doc.unlock(withPassword: password) { throw WrongPassword() }
+        let out = PDFDocument()
+        if let attributes = doc.documentAttributes { out.documentAttributes = attributes }
+        for i in 0..<doc.pageCount {
+            guard let page = doc.page(at: i)?.copy() as? PDFPage else { throw ToolError("A page could not be copied.") }
+            out.insert(page, at: i)
+        }
+        guard let result = out.dataRepresentation(), let check = PDFDocument(data: result),
+              !check.isEncrypted, check.pageCount == doc.pageCount else {
+            throw ToolError("An unlocked copy could not be written.")
+        }
+        return result
+    }
+
+    // MARK: Protect, print
+
+    /// A copy that opens only with this password. The same password is the owner's, so the person who made it
+    /// can still change it later. The password stays in memory and is never written anywhere but the PDF itself.
+    static func protect(_ data: Data, password: String) throws -> Data {
+        guard !password.isEmpty else { throw ToolError("Type a password first.") }
+        guard let doc = PDFDocument(data: data), !doc.isLocked else { throw ToolError("This PDF could not be read.") }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SmartSign-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let options: [PDFDocumentWriteOption: Any] = [.userPasswordOption: password, .ownerPasswordOption: password]
+        guard doc.write(to: tmp, withOptions: options), let out = try? Data(contentsOf: tmp) else {
+            throw ToolError("The protected copy could not be written.")
+        }
+        // Checked before it replaces anything: it must be locked, and open with the password.
+        guard let check = PDFDocument(data: out), check.isEncrypted, check.isLocked, check.unlock(withPassword: password),
+              check.pageCount == doc.pageCount else {
+            throw ToolError("The protected copy could not be checked.")
+        }
+        return out
+    }
+
+    /// The system's print dialog for a PDF, shrunk to fit the paper and turned to match it.
+    static func printOperation(_ data: Data, title: String) throws -> (op: NSPrintOperation, pages: Int) {
+        guard let doc = PDFDocument(data: data), !doc.isLocked, doc.pageCount > 0 else { throw ToolError("This PDF could not be read.") }
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        guard let op = doc.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: true) else {
+            throw ToolError("This PDF can’t be printed.")
+        }
+        op.jobTitle = title
+        op.showsPrintPanel = true
+        op.showsProgressPanel = true
+        return (op, doc.pageCount)
+    }
+
+    /// All the text on a PDF's pages, for test runs that check what was printed.
+    static func text(_ data: Data) -> String {
+        PDFDocument(data: data)?.string ?? ""
     }
 
     // MARK: Saving several files

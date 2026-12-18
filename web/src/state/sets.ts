@@ -1,8 +1,9 @@
 import { toast } from "sonner"
 import { blankSet, save } from "@/lib/persist"
-import type { Img, ShapeStyle, SigSet, TextStyle } from "@/lib/types"
+import { inInk } from "@/lib/signature"
+import type { Img, Ink, ShapeStyle, SigSet, Slot, TextStyle } from "@/lib/types"
 import { activeSet, activeTab, getState, setState, type DrawTarget } from "./store"
-import { updateAnno } from "./docs"
+import { setMode, updateAnno } from "./docs"
 
 function persistSets(sets: SigSet[]) {
   setState({ sets })
@@ -28,6 +29,15 @@ export function openSetDialog(id: string | null, focus?: "name" | "details") {
     ? { ...base, details: base.details.map((d) => ({ ...d })), style: { ...base.style } }
     : blankSet(`Set ${s.sets.length + 1}`, activeSet())
   setState({ setDialog: { id, focus: focus || (id ? undefined : "name") }, draft })
+}
+
+/** Someone else signs this document: their signature is drawn, placed, and kept in no set. */
+export function someoneElseSigns() {
+  if (!activeTab()) {
+    toast("Open a PDF first.")
+    return
+  }
+  setState({ draw: { slot: "signature", into: "guest" } })
 }
 
 export function closeSetDialog() {
@@ -83,13 +93,33 @@ export function deleteSet(id: string) {
   })
 }
 
-/** Puts a drawn or imported image into the set in use, or into the set dialog's draft. */
-export function setSlot(target: DrawTarget, img: Img | null) {
-  if (target.into === "draft") {
-    setState((s) => ({ draft: s.draft ? { ...s.draft, [target.slot]: img } : null }))
+/**
+ * Puts a drawn or imported image into the set in use, or into the set dialog's draft. With an ink,
+ * that becomes the set's ink and the other slot is recoloured to match: one ink per set.
+ */
+export async function setSlot(target: DrawTarget, img: Img | null, ink?: Ink) {
+  if (target.into === "guest") {
+    // Someone else's signature is never kept in a set: it is ready to place, and lives on in what is placed.
+    if (img) setMode({ id: "sig:guest", type: "sig", slot: "signature", img })
     return
   }
-  patchActiveSet({ [target.slot]: img })
+  const other: Slot = target.slot === "signature" ? "initials" : "signature"
+  const holder = target.into === "draft" ? getState().draft : activeSet()
+  if (!holder) return
+  // A picture dropped on a tile takes the set's ink, unless the set keeps imports as they came.
+  if (img && !ink && img.raw && holder.ink && holder.ink !== "imported") img = await inInk(img, holder.ink)
+  const patch: Partial<SigSet> = { [target.slot]: img }
+  if (img && ink) {
+    patch.ink = ink
+    const was = holder.ink ?? "navy"
+    const keep = holder[other]
+    if (keep && ink !== was) patch[other] = await inInk(keep, ink)
+  }
+  if (target.into === "draft") {
+    setState((s) => ({ draft: s.draft && s.draft.id === holder.id ? { ...s.draft, ...patch } : s.draft }))
+    return
+  }
+  persistSets(getState().sets.map((s) => (s.id === holder.id ? { ...s, ...patch } : s)))
   const what = target.slot === "initials" ? "Initials" : "Signature"
   toast(img ? `${what} saved.` : `${what} removed.`)
 }

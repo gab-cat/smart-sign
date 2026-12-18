@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useId, useMemo, useRef } from "react"
+import { mountStream, signatureSVG } from "@/assets/brand/sky.js"
 import blue from "@/assets/planets/blue.webp"
 import ember from "@/assets/planets/ember.webp"
 import pearl from "@/assets/planets/pearl.webp"
@@ -84,138 +85,40 @@ export function Burst({ count = 12 }: { count?: number }) {
   )
 }
 
-/** A tiny repeatable random number source, so the stars land in the same places every time. */
-function seeded(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-const TINTS = ["255,246,232", "255,222,178", "200,212,255", "255,255,255"]
-
-type Mote = {
-  t: number
-  off: number
-  r: number
-  speed: number
-  phase: number
-  rate: number
-  tint: string
-}
-
 /**
- * A stream of stars across the sky from the lower left to the upper right, like a long exposure of the Milky Way.
- * Drawn on a canvas so hundreds of points cost one layer. `pour` makes it sweep in from one end first.
+ * The star stream across the sky from the lower left to the upper right, like a long exposure of the Milky Way
+ * (assets/brand/sky.js, shared with the website). `pour` makes it sweep in from one end first. It only draws while
+ * `running` and on screen, and draws one still frame with reduced motion.
  */
 export function Stardust({
   className,
   count = 620,
   pour = false,
   seed = 3,
+  running = true,
 }: {
   className?: string
   count?: number
   pour?: boolean
   seed?: number
+  running?: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const stream = useRef<ReturnType<typeof mountStream> | null>(null)
 
   useEffect(() => {
-    const canvas = ref.current
-    const ctx = canvas?.getContext("2d")
-    if (!canvas || !ctx) return
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    const rand = seeded(seed)
-    const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5
-    const motes: Mote[] = Array.from({ length: count }, () => {
-      const big = rand() < 0.05
-      return {
-        t: rand(),
-        off: gauss() * (0.5 + rand() * 0.5),
-        r: big ? 1.1 + rand() * 1.1 : 0.3 + rand() * 0.8,
-        speed: 0.006 + rand() * 0.016,
-        phase: rand() * Math.PI * 2,
-        rate: 0.5 + rand() * 2,
-        tint: TINTS[Math.floor(rand() * TINTS.length)],
-      }
-    })
-
-    let w = 0
-    let h = 0
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
-    const resize = () => {
-      const r = canvas.getBoundingClientRect()
-      w = r.width
-      h = r.height
-      canvas.width = Math.round(w * dpr)
-      canvas.height = Math.round(h * dpr)
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    }
-    resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(canvas)
-
-    // The band follows a gentle curve; its width grows towards the upper right.
-    const at = (t: number, off: number) => {
-      const x0 = -0.08 * w
-      const y0 = 1.02 * h
-      const cx = 0.42 * w
-      const cy = 0.5 * h
-      const x1 = 1.08 * w
-      const y1 = -0.04 * h
-      const u = 1 - t
-      const x = u * u * x0 + 2 * u * t * cx + t * t * x1
-      const y = u * u * y0 + 2 * u * t * cy + t * t * y1
-      const dx = 2 * u * (cx - x0) + 2 * t * (x1 - cx)
-      const dy = 2 * u * (cy - y0) + 2 * t * (y1 - cy)
-      const len = Math.hypot(dx, dy) || 1
-      const spread = Math.min(w, h) * (0.06 + 0.16 * t)
-      return [x - (dy / len) * off * spread, y + (dx / len) * off * spread]
-    }
-
-    const start = performance.now()
-    let last = start
-    let raf = 0
-    const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
-      last = now
-      const reveal = pour && !still ? Math.min(1.15, (now - start) / 1700) : 2
-      ctx.clearRect(0, 0, w, h)
-      ctx.globalCompositeOperation = "lighter"
-      for (const m of motes) {
-        if (!still) m.t = (m.t + m.speed * dt) % 1
-        if (m.t > reveal) continue
-        const [x, y] = at(m.t, m.off)
-        const ends = Math.min(1, m.t * 6, (1 - m.t) * 6)
-        const core = 1 - Math.min(1, Math.abs(m.off) * 0.7)
-        const twinkle = still
-          ? 0.8
-          : 0.55 + 0.45 * Math.sin(m.phase + (now / 1000) * m.rate)
-        const a = ends * twinkle * (0.35 + 0.65 * core)
-        if (m.r > 1.05) {
-          ctx.fillStyle = `rgba(${m.tint},${(a * 0.16).toFixed(3)})`
-          ctx.beginPath()
-          ctx.arc(x, y, m.r * 4, 0, Math.PI * 2)
-          ctx.fill()
-        }
-        ctx.fillStyle = `rgba(${m.tint},${a.toFixed(3)})`
-        ctx.beginPath()
-        ctx.arc(x, y, m.r, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      if (!still) raf = requestAnimationFrame(draw)
-    }
-    raf = requestAnimationFrame(draw)
+    if (!ref.current) return
+    const s = mountStream(ref.current, { count, seed, pour })
+    stream.current = s
     return () => {
-      cancelAnimationFrame(raf)
-      ro.disconnect()
+      s.stop()
+      stream.current = null
     }
   }, [count, pour, seed])
+
+  useEffect(() => {
+    stream.current?.setRunning(running)
+  }, [running])
 
   return (
     <canvas
@@ -225,6 +128,40 @@ export function Stardust({
         "pointer-events-none absolute inset-0 size-full",
         className
       )}
+    />
+  )
+}
+
+/**
+ * The signature stroke (assets/brand/sky.js): one tapered ink line with a loop, lifting to the upper right into a
+ * point of light. It draws itself once after `delay` ms, and is finished and still with reduced motion.
+ */
+export function SignatureStroke({
+  className,
+  ink = COSMOS.starlight,
+  head = "#ffffff",
+  delay = 0,
+  duration = 1600,
+}: {
+  className?: string
+  ink?: string
+  head?: string
+  delay?: number
+  duration?: number
+}) {
+  const id = "sig" + useId().replace(/[^a-zA-Z0-9]/g, "")
+  const html = useMemo(() => signatureSVG({ ink, head, id }), [ink, head, id])
+  return (
+    <span
+      aria-hidden
+      className={cn("block [&>svg]:size-full [&>svg]:overflow-visible", className)}
+      style={
+        {
+          "--sig-delay": `${delay}ms`,
+          "--sig-dur": `${duration}ms`,
+        } as React.CSSProperties
+      }
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   )
 }

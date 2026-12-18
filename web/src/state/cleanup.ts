@@ -30,18 +30,37 @@ export function useCleanupDays() {
 }
 
 function told(removed: LibEntry[], after: number) {
+  if (!removed.length) return
   const one = removed.length === 1
   toast(one ? `Removed ${baseName(removed[0].name)} from Files` : `Removed ${removed.length} documents from Files`, {
     description: one
-      ? `It hadn’t been opened in ${after} days. The PDF itself stays where it is.`
-      : `They hadn’t been opened in ${after} days. The PDFs themselves stay where they are.`,
+      ? `It hadn’t been opened in ${after} days. Its PDF file stays where it is.`
+      : `They hadn’t been opened in ${after} days. Their PDF files stay where they are.`,
     action: { label: "Settings", onClick: () => setState({ settingsOpen: true }) },
   })
 }
 
+/** Some copies couldn't be deleted: they stay in Files, and the person hears why. */
+function failedToRemove(failed: LibEntry[]) {
+  if (!failed.length) return
+  const one = failed.length === 1
+  toast.error(one ? `Couldn’t remove ${baseName(failed[0].name)} from Files` : `Couldn’t remove ${failed.length} documents from Files`, {
+    description: "Smart Sign couldn’t delete its copy. It stays in Files and is tried again later.",
+  })
+}
+
+async function remove(entries: LibEntry[], after: number) {
+  const failed = await removeEntries(entries)
+  told(
+    entries.filter((e) => !failed.includes(e)),
+    after
+  )
+  failedToRemove(failed)
+}
+
 /**
  * Chooses how old a document gets before it's removed (0: never). When that would remove
- * documents straight away, asks first. False if the person said no.
+ * documents straight away, asks first and says how many. False if the person said no.
  */
 export async function setCleanupDays(next: number): Promise<boolean> {
   next = valid(next)
@@ -50,10 +69,10 @@ export async function setCleanupDays(next: number): Promise<boolean> {
   if (now.length) {
     const one = now.length === 1
     const ok = await ask({
-      title: one ? `Remove ${baseName(now[0].name)} now?` : `Remove ${now.length} documents now?`,
-      body: one
-        ? `It hasn’t been opened in ${next} days. Your items on it are deleted. The PDF itself stays where it is.`
-        : `They haven’t been opened in ${next} days. Your items on them are deleted. The PDFs themselves stay where they are.`,
+      title: one ? `Remove ${baseName(now[0].name)} from Files now?` : `Remove ${now.length} documents from Files now?`,
+      body:
+        (one ? `It hasn’t been opened in ${next} days. ` : `They haven’t been opened in ${next} days. `) +
+        "Smart Sign deletes its editable copy, with the items you placed. Your PDF files and exported PDFs stay where they are.",
       action: "Remove",
       destructive: true,
     })
@@ -62,10 +81,7 @@ export async function setCleanupDays(next: number): Promise<boolean> {
   days = next
   save(KEY, next)
   listeners.forEach((l) => l())
-  if (now.length) {
-    await removeEntries(now)
-    told(now, next)
-  }
+  if (now.length) await remove(now, next)
   return true
 }
 
@@ -73,8 +89,7 @@ async function sweep() {
   if (!days) return
   const old = staleEntries(days)
   if (!old.length) return
-  await removeEntries(old)
-  told(old, days)
+  await remove(old, days)
 }
 
 // Look once the app has settled after starting, then every few hours while it stays open.

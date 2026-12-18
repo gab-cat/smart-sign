@@ -3,11 +3,11 @@
 import { toast } from "sonner"
 import { deleteDoc, hashBytes, readDoc, writeDoc, type LibEntry, type SavedState } from "@/lib/library"
 import { b64ToBytes, callNative, isNative, reveal, type NativeFile } from "@/lib/native"
-import { openPdf } from "@/lib/pdf"
-import { load, save } from "@/lib/persist"
+import { openPdf, PdfError } from "@/lib/pdf"
+import { load, saveKept } from "@/lib/persist"
 import { baseName, docName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
-import { activateTab, closeTab, commitEditing, exportActive, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
+import { activateTab, askPassword, closeOtherTabs, closeTab, commitEditing, exportActive, exportDone, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
 import { saveEverything, saveNow } from "./autosave"
 // Old documents leave Files on their own, when that is chosen in Settings.
 import "./cleanup"
@@ -16,10 +16,25 @@ import { activeTab, ask, getState, setState, updateTab } from "./store"
 /** Entries without a saved copy are only a list of files; keep the newest of those. */
 const MAX_UNSAVED = 40
 
-/** The bytes last written for each copy, so an unchanged PDF isn't sent again. */
+/**
+ * The pages last written for each open document's copy, so an unchanged PDF isn't sent again.
+ * The open tab holds the same bytes; the entry goes when its tab closes.
+ */
 const written = new Map<string, Uint8Array>()
-/** Files opened without a path (dropped in a browser): their hash, kept until they are saved. */
+/** Files opened without a path (dropped in a browser): their hash, kept until they are saved or closed. */
 const unlisted = new Map<string, string>()
+
+/** A closed document needs neither: its tab and its saves are done. */
+export function forgetDoc(docId: string) {
+  written.delete(docId)
+  unlisted.delete(docId)
+}
+
+// For testing from the console, like window.__sign: what is held for which documents.
+;(window as unknown as { __signLibrary: unknown }).__signLibrary = {
+  held: () => ({ written: [...written.keys()], unlisted: [...unlisted.keys()] }),
+  closeOtherTabs,
+}
 
 /** The list as stored. In a browser, other open Smart Sign pages may have changed it since this one read it. */
 function storedLibrary(): LibEntry[] {
@@ -28,13 +43,14 @@ function storedLibrary(): LibEntry[] {
   return Array.isArray(l) ? (l as LibEntry[]) : getState().library
 }
 
+/** Changes the list in Files. Resolves once it is written: false if it couldn't be. */
 function setLibrary(change: (l: LibEntry[]) => LibEntry[]) {
   // Start from the stored list, so a change here never drops what another page added.
   const sorted = change(storedLibrary()).sort((a, b) => b.openedAt - a.openedAt)
   let unsaved = 0
   const next = sorted.filter((e) => e.savedAt > 0 || ++unsaved <= MAX_UNSAVED)
   setState({ library: next })
-  save("library", next)
+  return saveKept("library", next)
 }
 
 // Follow changes other open pages make to the list.
@@ -46,8 +62,15 @@ if (!isNative)
 const entryOf = (id: string) => getState().library.find((e) => e.id === id) || null
 
 function stateOf(t: Tab): SavedState {
-  return { v: 1, name: t.name, path: t.path, outName: t.outName, kind: t.kind, pagesChanged: t.pagesChanged, annos: t.annos }
+  const s: SavedState = { v: 1, name: t.name, path: t.path, outName: t.outName, kind: t.kind, pagesChanged: t.pagesChanged, annos: t.annos }
+  if (t.cleared?.length) s.cleared = t.cleared
+  if (t.unlocked) s.unlocked = true
+  if (t.notBlanks?.length) s.notBlanks = t.notBlanks
+  return s
 }
+
+/** The person was asked for a saved copy's password and cancelled: nothing opens, and nothing is wrong. */
+export class Cancelled extends Error {}
 
 // ---------- Opening ----------
 /** The newest saved copy of a file with these bytes, if there is one. */
@@ -66,7 +89,10 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
     unlisted.set(t.docId, hash)
     return t.docId
   }
-  const same = fresh ? null : getState().library.find((e) => !e.savedAt && (e.source === source || e.hashes.includes(hash)))
+  // An entry an open tab already owns is never reused: two copies of one file, open side by side,
+  // would save over each other.
+  const owned = new Set(getState().tabs.map((x) => x.docId))
+  const same = fresh ? null : getState().library.find((e) => !e.savedAt && !owned.has(e.id) && (e.source === source || e.hashes.includes(hash)))
   const id = same?.id || t.docId
   setLibrary((l) => [
     {
@@ -76,6 +102,7 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
       source,
       outName: null,
       exported: same?.exported || "",
+      exportedAt: same?.exportedAt || 0,
       kind: t.kind,
       hashes: [hash, ...(same?.hashes || []).filter((h) => h !== hash)].slice(0, 12),
       openedAt: Date.now(),
@@ -88,20 +115,51 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
   return id
 }
 
-/** Opens a saved copy in a new tab, with its items editable. Null if the copy is gone. */
+/** A saved copy that is there but couldn't be read just now (a busy or full disk, a damaged file). */
+export class CopyUnreadable extends Error {}
+
+/**
+ * Opens a saved copy in a new tab, with its items editable. Null if the copy is gone. Throws
+ * CopyUnreadable when it couldn't be read, keeping it in Files to try again.
+ */
 export async function restoreTab(e: LibEntry): Promise<Tab | null> {
-  const saved = await readDoc(e.id).catch((err) => (console.error(err), null))
+  let saved
+  try {
+    saved = await readDoc(e.id)
+  } catch (err) {
+    console.error(err)
+    throw new CopyUnreadable(String((err as Error)?.message || err))
+  }
   if (!saved) {
     setLibrary((l) => l.map((x) => (x.id === e.id ? { ...x, savedAt: 0, items: 0 } : x)))
     return null
   }
-  const { doc, pages } = await openPdf(saved.pdf)
+  let opened: { doc: Tab["doc"]; pages: Tab["pages"] }
+  try {
+    opened = await openPdf(saved.pdf)
+  } catch (err) {
+    // A copy kept with its password (where the Mac couldn't unlock it, or in a browser) asks again.
+    if (!(err instanceof PdfError) || err.kind !== "password") throw err
+    const r = await askPassword(saved.pdf, saved.state.name)
+    if (!r) throw new Cancelled()
+    opened = r
+  }
+  const { doc, pages } = opened
+  // Opened twice at once (a double click in Files): the first tab wins.
+  const twin = getState().tabs.find((t) => t.docId === e.id)
+  if (twin) {
+    void doc.destroy()
+    return twin
+  }
   const s = saved.state
   const tab = makeTab(saved.pdf, s.name, s.path, s.kind, doc, pages)
   tab.docId = e.id
   tab.annos = freshIds(s.annos.filter((a) => a.page < pages.length))
   tab.outName = s.outName
   tab.pagesChanged = s.pagesChanged
+  if (Array.isArray(s.cleared)) tab.cleared = s.cleared.filter((x) => typeof x === "string")
+  if (s.unlocked) tab.unlocked = true
+  if (Array.isArray(s.notBlanks)) tab.notBlanks = s.notBlanks.filter((x) => typeof x === "string")
   tab.dirty = false
   written.set(e.id, saved.pdf)
   setState((st) => ({ tabs: [...st.tabs, tab] }))
@@ -109,16 +167,35 @@ export async function restoreTab(e: LibEntry): Promise<Tab | null> {
   return tab
 }
 
+/** Says a saved copy couldn't be read, with a way to try again. */
+function tellUnreadable(e: LibEntry, retry: () => void) {
+  toast.error(`Couldn’t open your saved copy of ${docName(e)}`, {
+    id: "read-" + e.id,
+    description: "It’s still in Files. Try again in a moment.",
+    duration: 10000,
+    action: { label: "Retry", onClick: retry },
+  })
+}
+
 /**
  * Opening a file that has a saved copy (the original or a PDF exported from it) opens the copy,
- * with a way back to the file as it is.
+ * with a way back to the file as it is. False when the copy couldn't be read: nothing opens, so
+ * the person doesn't start over on a second copy without their items.
  */
-export async function openSaved(hash: string, f: Incoming): Promise<string | null> {
+export async function openSaved(hash: string, f: Incoming): Promise<string | null | false> {
   const e = findSaved(hash)
   if (!e) return null
   const open = getState().tabs.find((t) => t.docId === e.id)
   if (open) return open.id
-  const tab = await restoreTab(e)
+  let tab: Tab | null
+  try {
+    tab = await restoreTab(e)
+  } catch (err) {
+    if (err instanceof Cancelled) return false
+    if (!(err instanceof CopyUnreadable)) throw err
+    tellUnreadable(e, () => void openIncoming([f]))
+    return false
+  }
   if (!tab) return null
   const n = tab.annos.length
   toast(`Opened ${docName(e)} with your saved ${n === 1 ? "item" : "items"}.`, {
@@ -139,7 +216,14 @@ export async function openRecent(e: LibEntry) {
   if (open) return activateTab(open.id)
   try {
     if (e.savedAt) {
-      const tab = await restoreTab(e)
+      let tab: Tab | null
+      try {
+        tab = await restoreTab(e)
+      } catch (err) {
+        if (err instanceof Cancelled) return
+        if (!(err instanceof CopyUnreadable)) throw err
+        return tellUnreadable(e, () => void openRecent(e))
+      }
       if (tab) return activateTab(tab.id)
       toast.error(`Your saved items on ${docName(e)} couldn’t be found.`)
     }
@@ -171,9 +255,15 @@ export async function removeRecent(id: string, confirm = false) {
     })
     if (!ok) return
   }
-  setLibrary((l) => l.filter((x) => x.id !== id))
-  written.delete(id)
-  if (e.savedAt) await deleteDoc(id).catch((err) => console.error(err))
+  // After a save already under way, so that save can't list the document again once it's removed.
+  await inTurn(id, async () => {
+    // Saved for the first time while this waited: nobody was asked about that copy, so it stays.
+    if (confirm && !e.savedAt && entryOf(id)?.savedAt) return
+    void setLibrary((l) => l.filter((x) => x.id !== id))
+    forgetDoc(id)
+    // Whatever the entry said when Remove was pressed: that save may have written the first copy.
+    await deleteDoc(id).catch((err) => console.error(err))
+  })
 }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -185,15 +275,32 @@ export function staleEntries(days: number, now = Date.now()): LibEntry[] {
   return storedLibrary().filter((e) => !open.has(e.id) && now - Math.max(e.openedAt, e.savedAt) > days * DAY)
 }
 
-/** Takes these documents out of Files and deletes their saved copies. The PDFs themselves stay. */
-export async function removeEntries(entries: LibEntry[]) {
-  if (!entries.length) return
-  const ids = new Set(entries.map((e) => e.id))
-  setLibrary((l) => l.filter((x) => !ids.has(x.id)))
+/**
+ * Takes these documents out of Files and deletes their saved copies. The PDFs themselves stay.
+ * Returns the ones whose copy couldn't be deleted; they stay in Files, so nothing is left behind unseen.
+ */
+export async function removeEntries(entries: LibEntry[]): Promise<LibEntry[]> {
+  const failed: LibEntry[] = []
+  const kept = new Set<string>()
   for (const e of entries) {
-    written.delete(e.id)
-    if (e.savedAt) await deleteDoc(e.id).catch((err) => console.error(err))
+    // Opened since the list was made: it stays, and that is no failure.
+    if (getState().tabs.some((t) => t.docId === e.id)) {
+      kept.add(e.id)
+      continue
+    }
+    if (e.savedAt)
+      try {
+        await deleteDoc(e.id)
+      } catch (err) {
+        console.error(err)
+        failed.push(e)
+        continue
+      }
+    forgetDoc(e.id)
   }
+  const gone = new Set(entries.filter((e) => !failed.includes(e) && !kept.has(e.id)).map((e) => e.id))
+  if (gone.size) setLibrary((l) => l.filter((x) => !gone.has(x.id)))
+  return failed
 }
 
 /** Opens a document from Files, then asks where to export its signed PDF. */
@@ -211,15 +318,46 @@ export function revealFile(path: string) {
 export const entryOfTab = (t: Tab) => entryOf(t.docId)
 
 // ---------- Saving ----------
-/** Writes a tab's editable copy. Throws if it can't. */
-export async function saveCopy(tabId: string) {
-  const t = getState().tabs.find((x) => x.id === tabId)
-  if (!t) return
+/** Each document's writes, in the order asked: an autosave, ⌘S, a close and an export never overlap. */
+const turns = new Map<string, Promise<unknown>>()
+function inTurn<T>(docId: string, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(docId)
+  const run = (before ? before.catch(() => {}) : Promise.resolve()).then(work)
+  turns.set(docId, run)
+  const done = () => {
+    if (turns.get(docId) === run) turns.delete(docId)
+  }
+  run.then(done, done)
+  return run
+}
+
+/** Everything a copy keeps. When none of it changed during a write, that write covered it. */
+const revision = (t: Tab) => [t.annos, t.bytes, t.name, t.outName, t.pagesChanged, t.path, t.kind, t.cleared, t.unlocked, t.notBlanks]
+const sameRevision = (t: Tab, r: unknown[]) => revision(t).every((v, i) => v === r[i])
+
+/**
+ * Writes a tab's editable copy as it is when its turn comes. Throws if it can't. With `ifDirty`,
+ * skips the write when an earlier one already kept everything.
+ */
+export function saveCopy(tabId: string, ifDirty = false): Promise<void> {
+  const first = getState().tabs.find((x) => x.id === tabId)
+  if (!first) return Promise.resolve()
+  return inTurn(first.docId, async () => {
+    const t = getState().tabs.find((x) => x.id === tabId)
+    if (!t || (ifDirty && !t.dirty)) return
+    await writeCopy(t)
+  })
+}
+
+async function writeCopy(t: Tab) {
+  const r = revision(t)
+  const hash = unlisted.get(t.docId)
   await writeDoc(t.docId, stateOf(t), written.get(t.docId) === t.bytes ? undefined : t.bytes)
-  written.set(t.docId, t.bytes)
+  // A tab closed while this wrote keeps nothing more.
+  if (getState().tabs.some((x) => x.id === t.id)) written.set(t.docId, t.bytes)
   const prev = entryOf(t.docId)
   const now = Date.now()
-  setLibrary((l) => [
+  const listed = await setLibrary((l) => [
     {
       id: t.docId,
       name: t.name,
@@ -227,8 +365,9 @@ export async function saveCopy(tabId: string) {
       source: prev?.source || t.path,
       outName: t.outName,
       exported: prev?.exported || "",
+      exportedAt: prev?.exportedAt || 0,
       kind: t.kind,
-      hashes: prev?.hashes || (unlisted.has(t.docId) ? [unlisted.get(t.docId)!] : []),
+      hashes: prev?.hashes || (hash ? [hash] : []),
       openedAt: now,
       savedAt: now,
       pages: t.pages.length,
@@ -236,8 +375,12 @@ export async function saveCopy(tabId: string) {
     },
     ...l.filter((e) => e.id !== t.docId),
   ])
-  // Changes made while it was writing still need saving.
-  updateTab(t.id, (x) => (x.annos === t.annos && x.bytes === t.bytes ? { dirty: false } : {}))
+  // A copy Files doesn't list would never be found again, so the document isn't saved until it is.
+  if (!listed) throw new Error("The list in Files couldn’t be written.")
+  // Listed from here on, so Files knows its bytes.
+  unlisted.delete(t.docId)
+  // Changes made while it was writing, a rename included, still need saving.
+  updateTab(t.id, (x) => (sameRevision(x, r) ? { dirty: false } : {}))
 }
 
 /** ⌘S: saves the active document now. Changes also save on their own, a moment after each edit. */
@@ -251,21 +394,48 @@ export async function saveActive() {
 /** For quitting: saves every tab with changes. False if any couldn't be saved. */
 export async function saveAll() {
   commitEditing()
+  // An export that already has its place finishes writing first.
+  if (getState().exporting) await exportDone()
   return saveEverything()
 }
 
-/** After an export: keep the editable copy, and know the exported PDF when it is opened again. */
-export async function afterExport(tabId: string, exported: Uint8Array, path = "") {
+/**
+ * After an export: keep the editable copy, and know the exported PDF when it is opened again. `also` are more
+ * files that came from it (a protected copy). `from` is the document as it was exported: changed since, Files
+ * says so.
+ */
+export async function afterExport(tabId: string, exported: Uint8Array, path = "", opts: { also?: Uint8Array[]; from?: Tab; startedAt?: number } = {}) {
   const t = getState().tabs.find((x) => x.id === tabId)
   if (!t) return
   try {
     await saveCopy(tabId)
-    const hash = await hashBytes(exported)
+    const hashes = await Promise.all([exported, ...(opts.also || [])].map(hashBytes))
+    // Saved just now with what was exported, unless it changed while the export ran.
+    const now = getState().tabs.find((x) => x.id === tabId)
+    const same = !opts.from || (now && now.annos === opts.from.annos && now.bytes === opts.from.bytes && now.cleared === opts.from.cleared)
+    const exportedAt = same ? Date.now() : opts.startedAt || 0
     setLibrary((l) =>
-      l.map((e) => (e.id === t.docId ? { ...e, exported: path || e.exported, hashes: [hash, ...e.hashes.filter((h) => h !== hash)].slice(0, 12) } : e))
+      l.map((e) =>
+        e.id === t.docId
+          ? { ...e, exported: path || e.exported, exportedAt: path ? exportedAt : e.exportedAt, hashes: [...hashes, ...e.hashes.filter((h) => !hashes.includes(h))].slice(0, 12) }
+          : e
+      )
     )
   } catch (err) {
     console.error(err)
     toast.error("The PDF was exported, but its items couldn’t be kept for editing. " + ((err as Error)?.message || ""))
+  }
+}
+
+/** After Share or Print: no file is kept, but the PDF sent is known when it comes back. */
+export async function rememberSent(tabId: string, sent: Uint8Array) {
+  const t = getState().tabs.find((x) => x.id === tabId)
+  if (!t) return
+  try {
+    await saveCopy(tabId, true)
+    const hash = await hashBytes(sent)
+    setLibrary((l) => l.map((e) => (e.id === t.docId ? { ...e, hashes: [hash, ...e.hashes.filter((h) => h !== hash)].slice(0, 12) } : e)))
+  } catch (err) {
+    console.error(err)
   }
 }

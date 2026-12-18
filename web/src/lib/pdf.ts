@@ -1,8 +1,9 @@
 import { FONT_CSS, LINE_HEIGHT, MARKS, MARK_STROKE, PDF_FONTS } from "./constants"
 import { stampBorderPath, stampLayout, STAMP_BORDER } from "./stamps"
 import { dataUrlToBytes } from "./native"
-import { pdfWorkerReady } from "./pdf-worker"
+import { pdfWorker } from "./pdf-worker"
 import { arrowWings, FILL_OPACITY, lineEnds } from "./shapes"
+import { drawHidden, flattenFields, RENDER_MODE, type Field } from "./fields"
 import type { Anno, Any, PageInfo, TextAnno } from "./types"
 
 // pdf.js 3.11 and pdf-lib 1.17, loaded as plain scripts. pdf.js works in a background worker; see pdf-worker.ts.
@@ -12,21 +13,34 @@ declare global {
 
 export class PdfError extends Error {
   kind: "password" | "unreadable"
-  constructor(kind: "password" | "unreadable") {
-    super(kind === "password" ? "This PDF needs a password to open. Remove the password, then open it again." : "Could not read this PDF.")
+  /** A password was given, and it was not the right one. */
+  wrong: boolean
+  constructor(kind: "password" | "unreadable", wrong = false) {
+    super(kind === "password" ? "This PDF is protected with a password. Open it on its own first to unlock it." : "Could not read this PDF.")
     this.kind = kind
+    this.wrong = wrong
   }
 }
 
-export async function openPdf(bytes: Uint8Array): Promise<{ doc: Any; pages: PageInfo[] }> {
-  await pdfWorkerReady()
+/**
+ * Passwords typed in this session, for the bytes they open, so undo and the page tools can read a
+ * protected document again. Held in memory only and never written anywhere.
+ */
+const passwords = new WeakMap<Uint8Array, string>()
+
+export async function openPdf(bytes: Uint8Array, password?: string): Promise<{ doc: Any; pages: PageInfo[] }> {
+  const worker = await pdfWorker()
+  const pw = password ?? passwords.get(bytes)
   let doc
   try {
     // pdf.js may detach the buffer it gets, so it gets a copy.
-    doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise
+    doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, worker, password: pw }).promise
   } catch (err) {
-    throw new PdfError((err as Error)?.name === "PasswordException" ? "password" : "unreadable")
+    const e = err as { name?: string; code?: number }
+    // pdf.js says 2 (INCORRECT_PASSWORD) when a password was given and was wrong.
+    throw e?.name === "PasswordException" ? new PdfError("password", pw != null && e.code === 2) : new PdfError("unreadable")
   }
+  if (pw != null) passwords.set(bytes, pw)
   const pages: PageInfo[] = []
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i)
@@ -117,7 +131,9 @@ function fitToFont(line: string, font: Any) {
 }
 
 /** Protected PDFs can't be edited, so they are redrawn from page images instead. */
-async function rasterizedCopy(pages: PageInfo[]) {
+type Form = { fields: Field[]; hidden: Set<string>; doc?: Any }
+
+async function rasterizedCopy(pages: PageInfo[], form?: Form) {
   const out = await PDFLib.PDFDocument.create()
   for (const p of pages) {
     const vp = p.page.getViewport({ scale: 2 })
@@ -127,7 +143,9 @@ async function rasterizedCopy(pages: PageInfo[]) {
     const ctx = c.getContext("2d")!
     ctx.fillStyle = "#fff"
     ctx.fillRect(0, 0, c.width, c.height)
-    await p.page.render({ canvasContext: ctx, viewport: vp }).promise
+    // Fields whose value the person replaced are drawn empty (see lib/fields).
+    const start = () => p.page.render({ canvasContext: ctx, viewport: vp, annotationMode: RENDER_MODE })
+    await (form ? drawHidden(form.doc, form.fields, form.hidden, start) : start()).promise
     const img = await out.embedJpg(dataUrlToBytes(c.toDataURL("image/jpeg", 0.9)))
     const page = out.addPage([p.w, p.h])
     page.drawImage(img, { x: 0, y: 0, width: p.w, height: p.h })
@@ -139,19 +157,23 @@ async function rasterizedCopy(pages: PageInfo[]) {
 const isEncryptedError = (err: unknown) => /encrypt/i.test((err as Error)?.message || "")
 
 /** Loads bytes for editing with pdf-lib; protected files are redrawn from page images. */
-async function loadEditable(bytes: Uint8Array, pages?: PageInfo[]): Promise<{ pdf: Any; flattened: boolean }> {
+async function loadEditable(bytes: Uint8Array, pages?: PageInfo[], form?: Form): Promise<{ pdf: Any; flattened: boolean }> {
   try {
     return { pdf: await PDFLib.PDFDocument.load(bytes, { updateMetadata: false }), flattened: false }
   } catch (err) {
     if (!isEncryptedError(err)) throw err
     const info = pages || (await openPdf(bytes)).pages
-    return { pdf: await rasterizedCopy(info), flattened: true }
+    return { pdf: await rasterizedCopy(info, pages && form), flattened: true }
   }
 }
 
-/** Draws the placed items into a copy of the document. */
-export async function buildPdf(bytes: Uint8Array, pages: PageInfo[], annos: Anno[]) {
-  const { pdf, flattened } = await loadEditable(bytes, pages)
+/**
+ * Draws the placed items into a copy of the document. With `form`, the fields in `hidden` (the
+ * ones the person filled) become part of the page first; the others stay live.
+ */
+export async function buildPdf(bytes: Uint8Array, pages: PageInfo[], annos: Anno[], form?: Form) {
+  const { pdf, flattened } = await loadEditable(bytes, pages, form)
+  if (form && !flattened) flattenFields(pdf, form.fields, form.hidden)
   const { StandardFonts, degrees, LineCapStyle } = PDFLib
   const docPages = pdf.getPages()
   const fonts: Record<string, Any> = {}
@@ -236,10 +258,19 @@ export async function buildPdf(bytes: Uint8Array, pages: PageInfo[], annos: Anno
       const font = fonts[fontName] || (fonts[fontName] = await pdf.embedFont(StandardFonts[fontName]))
       const color = hexToRgb(a.color)
       const ratio = baselineRatio(a)
-      a.text.split("\n").forEach((raw, i) => {
+      textLines(a).forEach((raw, i) => {
         const line = fitToFont(raw, font)
         if (!line.trim()) return
         const by = a.y + ratio * a.size + i * LINE_HEIGHT * a.size
+        if (a.cell) {
+          // Character boxes: one character centred in each box.
+          ;[...line].forEach((ch, k) => {
+            if (!ch.trim()) return
+            const [cx, cy] = pt(a.x + k * a.cell! + (a.cell! - font.widthOfTextAtSize(ch, a.size)) / 2, by)
+            page.drawText(ch, { x: cx, y: cy, size: a.size, font, color, rotate: degrees(rot) })
+          })
+          return
+        }
         const [x, y] = pt(a.x, by)
         page.drawText(line, { x, y, size: a.size, font, color, rotate: degrees(rot) })
         if (a.underline) {
@@ -309,11 +340,21 @@ export async function combinePdfs(files: Uint8Array[]): Promise<Uint8Array> {
 
 /** A new PDF with only the given pages. */
 export async function extractPages(bytes: Uint8Array, indices: number[], pages?: PageInfo[]): Promise<Uint8Array> {
+  return (await splitPdf(bytes, [indices], pages))[0]
+}
+
+/** A new PDF for each group of pages. The source is read once for all of them, which for a file per page is
+ * many times faster than reading it again for each. */
+export async function splitPdf(bytes: Uint8Array, groups: number[][], pages?: PageInfo[]): Promise<Uint8Array[]> {
   const { pdf } = await loadEditable(bytes, pages)
-  const out = await PDFLib.PDFDocument.create()
-  const copies = await out.copyPages(pdf, indices)
-  copies.forEach((p: Any) => out.addPage(p))
-  return out.save()
+  const outs: Uint8Array[] = []
+  for (const indices of groups) {
+    const out = await PDFLib.PDFDocument.create()
+    const copies = await out.copyPages(pdf, indices)
+    copies.forEach((p: Any) => out.addPage(p))
+    outs.push(await out.save())
+  }
+  return outs
 }
 
 /** Parses "1-3, 5, 8-" into page groups (zero-based), or returns an error message. */
@@ -379,10 +420,44 @@ export function turnBox(a: { x: number; y: number }, w: number, h: number, page:
 }
 
 export const annoHeight = (a: Anno) =>
-  a.type === "text" ? a.size * LINE_HEIGHT * Math.max(1, a.text.split("\n").length) : a.h
+  a.type === "text" ? a.size * LINE_HEIGHT * Math.max(1, textLines(a).length) : a.h
 
 export const annoWidth = (a: Anno) => (a.type === "text" ? textBlockWidth(a) : a.w)
 
 export function textBlockWidth(a: TextAnno) {
+  if (a.cell) return Math.max(a.cell, [...a.text].length * a.cell)
+  if (a.wrap) return a.wrap
   return Math.max(6, ...a.text.split("\n").map((l) => textWidth(l, a.size, a)))
+}
+
+/**
+ * A text item's lines as drawn: the lines typed, each wrapped at its width when it has one (a
+ * multi-line form field), breaking between words the way the page shows it.
+ */
+export function textLines(a: Pick<TextAnno, "text" | "wrap" | "size" | "font" | "bold" | "italic">): string[] {
+  const typed = a.text.split("\n")
+  if (!a.wrap) return typed
+  const fits = (s: string) => textWidth(s, a.size, a) <= a.wrap!
+  const out: string[] = []
+  for (const raw of typed) {
+    let cur = ""
+    for (const word of raw.split(/(?<=\s)/)) {
+      if (fits((cur + word).trimEnd())) {
+        cur += word
+        continue
+      }
+      if (cur) out.push(cur.trimEnd())
+      // A word longer than the line breaks where it must.
+      let rest = word
+      while (rest && !fits(rest.trimEnd())) {
+        let n = 1
+        while (n < rest.length && fits(rest.slice(0, n + 1))) n++
+        out.push(rest.slice(0, n))
+        rest = rest.slice(n)
+      }
+      cur = rest
+    }
+    out.push(cur.trimEnd())
+  }
+  return out
 }

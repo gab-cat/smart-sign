@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* Brand colours, type, shapes, motion and the sky, shared with the website. */
+@import "./assets/brand/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -22,10 +24,11 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-sans: var(--brand-sans);
   --font-heading: var(--font-sans);
-  /* New York, Apple's editorial serif, built into macOS; the welcome and tour set their headings in it. */
-  --font-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  /* New York, Apple's editorial serif, built into macOS: the wordmark and the welcome, tour and About headings. */
+  --font-serif: var(--brand-serif);
+  --font-mono: var(--brand-mono);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -57,64 +60,13 @@
   --radius-2xl: var(--radius);
 }
 
-/* Dark blue accent and icons. Text stays near black (or near white in dark mode). */
+/* The theme colours live in assets/brand/tokens.css (shared with the website). These are the app's own. */
 :root {
-  color-scheme: light;
-  --radius: 0.5rem;
-  --background: #f3f4f6;
-  --panel: #fbfbfc;
-  --foreground: #15171c;
-  --card: #ffffff;
-  --card-foreground: #15171c;
-  --popover: #ffffff;
-  --popover-foreground: #15171c;
-  --primary: #1e3a8a;
-  --primary-hover: #1e40af;
-  --primary-foreground: #ffffff;
-  --secondary: #eceef2;
-  --secondary-foreground: #15171c;
-  --muted: #eceef2;
-  --muted-foreground: #646875;
-  --accent: rgba(17, 24, 39, 0.05);
-  --press: rgba(17, 24, 39, 0.09);
-  --accent-foreground: #15171c;
-  --destructive: #c8372d;
-  --border: #e1e3e8;
-  --input: #d9dce3;
-  --ring: #1e3a8a;
-  --brand: #1e3a8a;
-  --brand-soft: rgba(30, 58, 138, 0.09);
-  --icon: #24429a;
   --page-edge: rgba(15, 23, 42, 0.1);
   --ink-filter: none;
 }
 
 .dark {
-  color-scheme: dark;
-  --background: #0b0d12;
-  --panel: #10131a;
-  --foreground: #e7e9ef;
-  --card: #151922;
-  --card-foreground: #e7e9ef;
-  --popover: #171b25;
-  --popover-foreground: #e7e9ef;
-  --primary: #2747c0;
-  --primary-hover: #2e52d2;
-  --primary-foreground: #ffffff;
-  --secondary: #1c2130;
-  --secondary-foreground: #e7e9ef;
-  --muted: #1b2030;
-  --muted-foreground: #8b91a1;
-  --accent: rgba(255, 255, 255, 0.06);
-  --press: rgba(255, 255, 255, 0.1);
-  --accent-foreground: #e7e9ef;
-  --destructive: #f0675a;
-  --border: #222838;
-  --input: #2b3245;
-  --ring: #6d8cf5;
-  --brand: #8ea8ff;
-  --brand-soft: rgba(110, 140, 255, 0.15);
-  --icon: #8ea8ff;
   --page-edge: rgba(255, 255, 255, 0.08);
   --ink-filter: invert(1) hue-rotate(180deg) brightness(1.15);
 }
@@ -158,10 +110,10 @@
     cursor: default;
   }
   /* Icons are dark blue across the app, except on filled buttons and where a class sets a colour. */
-  :where(svg.lucide) {
+  :where(svg[data-ph]) {
     color: var(--icon);
   }
-  :where(button[data-variant="default"], button[data-variant="destructive"], button[data-variant="destructive-ghost"], .text-inherit-icons) svg.lucide {
+  :where(button[data-variant="default"], button[data-variant="destructive"], button[data-variant="destructive-ghost"], .text-inherit-icons) svg[data-ph] {
     color: inherit;
   }
 }
@@ -353,7 +305,8 @@
     opacity: 0.85;
   }
 }
-.pdf-page[data-loading]::before {
+/* Only pages near the view shimmer, so pages out of sight never animate. */
+.pdf-page[data-loading][data-near]::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -371,6 +324,16 @@
 }
 .placing .pdf-page {
   cursor: crosshair;
+}
+/* Pages: the page with keyboard focus gets a ring around the whole cell, apart from the blue
+   outline that marks a selected page. */
+.page-thumb {
+  border-radius: 8px;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+}
+.page-thumb:focus-visible {
+  outline-color: color-mix(in srgb, var(--foreground) 55%, transparent);
 }
 .anno {
   position: absolute;
@@ -658,16 +621,10 @@ html.grabbing * {
   background: color-mix(in srgb, var(--brand) 80%, transparent);
 }
 
-/* Night sky behind the top of the sidebar. Light mode is the sky just before dawn. */
+/* A crop of the brand sky behind the top of the sidebar (the .sky gradient and colours are in assets/brand/tokens.css).
+   Light mode is the sky just before dawn. */
 .night-sky {
-  --sky-top: #93a6ea;
-  --sky-mid: #c6d0f5;
-  --sky-low: #f1e5e6;
-  --sky-tint: rgba(122, 100, 214, 0.16);
   --sky-band: #ffffff;
-  --star-1: #ffffff;
-  --star-2: #f2f5ff;
-  --star-3: #fff3e2;
   /* Feathered: it fades out downward and toward the right edge, and stays flush with the window at the top and left. */
   -webkit-mask-image: linear-gradient(to bottom, #000 28%, transparent 100%), linear-gradient(to left, transparent, #000 72px);
   -webkit-mask-composite: source-in;
@@ -676,19 +633,7 @@ html.grabbing * {
   animation: fade 700ms ease-out both;
 }
 .dark .night-sky {
-  --sky-top: #05081a;
-  --sky-mid: #0a1338;
-  --sky-low: #16256a;
-  --sky-tint: rgba(120, 92, 255, 0.2);
   --sky-band: #a9b8ff;
-  --star-1: #eef2ff;
-  --star-2: #c3d0ff;
-  --star-3: #ffe4c2;
-}
-.night-sky-air {
-  background:
-    radial-gradient(70% 55% at 88% 10%, var(--sky-tint), transparent 70%),
-    linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 48%, var(--sky-low) 100%);
 }
 .night-sky-stars {
   opacity: 0.9;
@@ -710,10 +655,10 @@ html.grabbing * {
 .dark .night-sky-band {
   opacity: 0.32;
 }
+/* A few breaths after launch, then still: the app does no animation work at rest. */
 .star-twinkle {
   opacity: 0.85;
-  will-change: opacity;
-  animation: twinkle 5s ease-in-out infinite;
+  animation: twinkle 5s ease-in-out 3;
 }
 @keyframes twinkle {
   0%,
@@ -802,129 +747,13 @@ html.grabbing * {
   }
 }
 
-/* Nib, the mascot: blinks, raises an eyebrow, follows the pointer, leans, waves and cheers. */
-.nib .nib-lid {
-  animation: nib-blink 5s ease-in-out infinite;
-}
-@keyframes nib-blink {
-  0%,
-  93%,
-  98%,
-  100% {
-    transform: none;
-  }
-  95.5% {
-    transform: translateY(26px);
-  }
-}
-.nib-idle .nib-brow,
-.nib-wave .nib-brow {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: nib-brow 7s ease-in-out 1.5s infinite;
-}
-@keyframes nib-brow {
-  0%,
-  62%,
-  84%,
-  100% {
-    transform: none;
-  }
-  66%,
-  80% {
-    transform: translateY(-9px) rotate(-5deg);
-  }
-}
-.nib .nib-look {
-  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
-  transition: transform 220ms ease-out;
-}
-.nib-float {
-  transform-origin: 0 772px;
-  animation: nib-float 4.2s ease-in-out infinite alternate;
-}
-@keyframes nib-float {
-  from {
-    transform: rotate(-1.5deg);
-  }
-  to {
-    transform: rotate(1.5deg);
-  }
-}
-.nib-wave .nib-arm-right {
-  transform-origin: 74px 398px;
-  animation: nib-wave 1.3s ease-in-out infinite alternate;
-}
-@keyframes nib-wave {
-  from {
-    transform: rotate(-6deg);
-  }
-  to {
-    transform: rotate(12deg);
-  }
-}
-.nib-cheer .nib-arm-left,
-.nib-cheer .nib-arm-right {
-  animation: nib-cheer 380ms ease-in-out infinite alternate;
-}
-.nib-cheer .nib-arm-left {
-  transform-origin: -74px 398px;
-}
-.nib-cheer .nib-arm-right {
-  transform-origin: 74px 398px;
-  animation-direction: alternate-reverse;
-}
-@keyframes nib-cheer {
-  from {
-    transform: rotate(-9deg);
-  }
-  to {
-    transform: rotate(9deg);
-  }
-}
-.nib .nib-wear {
-  opacity: 0;
-  transform: translateY(-70px);
-  transition:
-    opacity 240ms ease-out,
-    transform 460ms cubic-bezier(0.3, 1.5, 0.5, 1);
-}
-.nib .nib-wear-on {
-  opacity: 1;
-  transform: none;
-}
-
-/* Stars that pop in one after another, for an intro. */
-.sky-intro .sky-star {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: star-pop 700ms cubic-bezier(0.3, 1.6, 0.5, 1) var(--d) both;
-}
-@keyframes star-pop {
-  from {
-    opacity: 0;
-    transform: scale(0);
-  }
-}
-.sky-twinkle {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: sky-twinkle 4s ease-in-out infinite alternate;
-}
-@keyframes sky-twinkle {
-  from {
-    transform: scale(0.55);
-    opacity: 0.6;
-  }
-}
-
 /* Welcome: a night-sky intro, then warm paper with painted planets that move on each step. Picking Dark brings the night back. */
 .welcome {
-  --w-fg: #0f1b4d;
-  --w-bg: #faf8f5;
+  --w-fg: var(--brand-ink);
+  --w-bg: var(--brand-paper);
   --w-line: rgb(15 27 77 / 0.14);
   --w-soft: rgb(15 27 77 / 0.06);
-  --glide: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --glide: var(--ease-glide);
   color: var(--w-fg);
   background: var(--w-bg);
   transition: color 700ms ease;
@@ -939,8 +768,8 @@ html.grabbing * {
   overflow: hidden;
 }
 .welcome[data-night] {
-  --w-fg: #f4efe6;
-  --w-bg: #050a1c;
+  --w-fg: var(--brand-starlight);
+  --w-bg: var(--brand-night);
   --w-line: rgb(244 239 230 / 0.22);
   --w-soft: rgb(244 239 230 / 0.1);
 }
@@ -978,7 +807,7 @@ html.grabbing * {
   background:
     radial-gradient(90% 70% at 85% 105%, #15296e 0%, rgb(21 41 110 / 0) 65%),
     radial-gradient(70% 60% at 0% 0%, #0a1642 0%, rgb(10 22 66 / 0) 70%),
-    linear-gradient(160deg, #03061a 0%, #07102f 55%, #0d1c52 100%);
+    linear-gradient(160deg, var(--sky-night-top) 0%, var(--sky-night-mid) 55%, var(--sky-night-low) 100%);
 }
 .silk-fold {
   position: absolute;
@@ -1016,6 +845,10 @@ html.grabbing * {
   height: 26%;
   background: linear-gradient(90deg, rgb(3 6 22 / 0), rgb(3 6 22 / 0.7) 50%, rgb(3 6 22 / 0));
 }
+/* The silk holds still while the paper covers it. */
+.welcome:not([data-night]) .silk-fold {
+  animation-play-state: paused;
+}
 @keyframes silk-drift {
   to {
     transform: rotate(calc(var(--r) + 3deg)) translate(3%, -4%) scale(1.06);
@@ -1041,29 +874,6 @@ html.grabbing * {
     opacity: 0;
     filter: blur(14px);
     transform: translateY(14px);
-  }
-}
-/* The underline is revealed from left to right under the travelling light (an SVG animateMotion, which every
-   WebKit supports). It clips to just behind the light, then lets go so the pen's tip and the gleam are never cut. */
-.intro-pen {
-  clip-path: inset(-12px 97% -12px -12px);
-  animation:
-    pen-draw 1100ms cubic-bezier(0.45, 0, 0.25, 1) 1600ms forwards,
-    pen-release 1ms linear 2700ms forwards;
-}
-@keyframes pen-draw {
-  to {
-    clip-path: inset(-12px 2.6% -12px -12px);
-  }
-}
-@keyframes pen-release {
-  to {
-    clip-path: inset(-12px -12px -12px -12px);
-  }
-}
-@keyframes trail-draw {
-  to {
-    stroke-dashoffset: 0;
   }
 }
 .intro-line {
@@ -1205,13 +1015,6 @@ html.grabbing * {
   }
 }
 
-/* About: a signature line draws itself across the night sky. */
-.about-swash {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: trail-draw 1400ms cubic-bezier(0.5, 0, 0.3, 1) 250ms forwards;
-}
-
 /* Tour: everything outside the spotlight dims, and both glide between stops. */
 .tour-spot {
   box-shadow: 0 0 0 9999px rgba(6, 10, 30, 0.5);
@@ -1243,24 +1046,112 @@ html.grabbing * {
   .planet-art,
   .silk-fold,
   .intro-word > span,
-  .intro-pen,
   .intro-line {
     animation: none !important;
   }
-  .intro-pen {
-    clip-path: none;
-  }
-  .nib-float,
-  .nib-brow,
-  .sky-twinkle,
-  .nib-wave .nib-arm-right,
-  .nib-cheer .nib-arm-left,
-  .nib-cheer .nib-arm-right,
   .ink-tip {
     animation: none !important;
   }
   .tour-spot,
   .tour-card {
     transition: none !important;
+  }
+}
+
+/* A form's own fields: a click fills them. A quiet outline on hover says so. */
+.field-spots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.field-spot {
+  position: absolute;
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 2px;
+  outline: 1.5px solid transparent;
+  outline-offset: 0;
+  transition:
+    outline-color 120ms ease-out,
+    background-color 120ms ease-out;
+}
+.field-spot:not([data-kind="text"]) {
+  cursor: pointer;
+}
+.field-spot:hover,
+.field-spot[data-open] {
+  outline-color: color-mix(in srgb, #2747c0 70%, transparent);
+  background: rgba(39, 71, 192, 0.06);
+}
+.field-spot:active {
+  background: rgba(39, 71, 192, 0.12);
+}
+.placing .field-spot {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-spot {
+    transition: none;
+  }
+}
+.anno-text[data-cells]:empty::before {
+  letter-spacing: normal;
+  font-family: Helvetica, Arial, sans-serif;
+}
+
+/* The drag box that selects several items, drawn from the margin around the pages. */
+.drag-box {
+  position: absolute;
+  z-index: 15;
+  pointer-events: none;
+  border: 1px solid #2747c0;
+  border-radius: 2px;
+  background: rgba(39, 71, 192, 0.08);
+}
+.dark .drag-box {
+  border-color: #8ea8ff;
+  background: rgba(142, 168, 255, 0.12);
+}
+
+/* The blank Tab is on: outlined until it's filled or left. Pages stay paper-white in dark mode, so one colour serves both. */
+.blank-current {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  border-radius: 4px;
+  outline: 2px solid #2747c0;
+  outline-offset: 0;
+  background: rgba(39, 71, 192, 0.07);
+  animation: blank-current-in 160ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes blank-current-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+
+/* The blank count beside Smart Fill: its slot is always there, so the bar never moves when it comes or goes. */
+.blank-count > button {
+  transition: opacity 160ms ease, background-color 120ms ease;
+}
+.blank-count:not([data-shown]) > button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The placing preview, snapped into a blank: it shows exactly where the click will place it. */
+.ghost[data-snapped] {
+  opacity: 0.7;
+  outline: 1px dashed #2747c0;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .blank-current {
+    animation: none;
+  }
+  .blank-count > button {
+    transition: none;
   }
 }

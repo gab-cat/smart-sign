@@ -1,4 +1,4 @@
-import { FileTextIcon, FolderIcon, FolderOpenIcon, PlusIcon, XIcon } from "lucide-react"
+import { FileTextIcon, FolderIcon, FolderOpenIcon, PlusIcon, XIcon, DeviceMobileIcon } from "@phosphor-icons/react"
 import { TabMenuItems } from "@/components/doc-menus"
 import { Button } from "@/components/ui/button"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/tip"
-import { isNative } from "@/lib/native"
+import { importFromDevice, isNative } from "@/lib/native"
 import { docName } from "@/lib/signature"
 import { TOOLS, toolLabel } from "@/lib/tools"
 import type { Tab } from "@/lib/types"
@@ -75,7 +75,7 @@ function TabItem({ tab, active, leaving }: { tab: Tab; active: boolean; leaving?
               if (e.key === "Enter" || e.key === " ") switchTab(tab.id)
             }}
             title={title}
-            className="group/tab enter-pop relative flex h-7 min-w-[92px] flex-[0_1_200px] items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[active]:bg-panel data-[active]:shadow-[0_0_0_1px_var(--border)] data-popup-open:bg-accent"
+            className="group/tab enter-pop relative flex h-7 min-w-[92px] flex-[0_1_200px] items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none transition-colors hover:bg-accent active:bg-press focus-visible:ring-2 focus-visible:ring-ring data-[active]:bg-panel data-[active]:shadow-[0_0_0_1px_var(--border)] data-[active]:active:bg-panel data-popup-open:bg-accent"
           />
         }
       >
@@ -169,6 +169,13 @@ function OpenMenu() {
             {toolLabel(t)}
           </DropdownMenuItem>
         ))}
+        {isNative ? (
+          // The system's own menu opens where this item was: it lists the iPhones and iPads nearby.
+          <DropdownMenuItem onClick={(e) => importFromDevice(e.currentTarget)}>
+            <DeviceMobileIcon />
+            Import from iPhone or iPad…
+          </DropdownMenuItem>
+        ) : null}
         {recent.length ? (
           <>
             <DropdownMenuSeparator />
