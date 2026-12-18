@@ -19,7 +19,7 @@ import {
 import { pictureFromBytes, pictureSize } from "@/lib/picture"
 import { boxFromDrag, defaultShapeSize, isLine, turnShape } from "@/lib/shapes"
 import { stampLayout } from "@/lib/stamps"
-import { baseName, defaultImageSize, outputName } from "@/lib/signature"
+import { defaultImageSize, docName, outputName } from "@/lib/signature"
 import type { Anno, Mode, NewAnno, ShapeAnno, ShapeKind, Snap, Tab } from "@/lib/types"
 import { hashBytes } from "@/lib/library"
 import { LiftError, picturePixels, removePicture } from "@/lib/lift"
@@ -660,7 +660,7 @@ export async function closeTab(id?: string) {
   // Changes save on their own; one still waiting is saved now. Only a failed save asks.
   if (t.dirty && !(await saveNow(t.id))) {
     const answer = await choose({
-      title: `Close ${baseName(t.name)} without saving?`,
+      title: `Close ${docName(t)} without saving?`,
       body: "Smart Sign couldn’t save your latest changes. If you close it, they’re lost.",
       action: "Try again",
       alt: "Close without saving",
@@ -966,7 +966,7 @@ export async function extractToTab(indices: number[]) {
     const bytes = await extractPages(signed, sorted)
     const { doc, pages } = await openPdf(bytes)
     const label = sorted.length === 1 ? `page ${sorted[0] + 1}` : `pages ${rangeLabel(sorted)}`
-    const tab = makeTab(bytes, `${baseName(t.name)} (${label}).pdf`, "", "new", doc, pages)
+    const tab = makeTab(bytes, `${docName(t)} (${label}).pdf`, "", "new", doc, pages)
     tab.dir = t.dir
     setState((s) => ({ tabs: [...s.tabs, tab] }))
     activateTab(tab.id)

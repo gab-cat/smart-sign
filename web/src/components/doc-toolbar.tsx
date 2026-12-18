@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { SaveStatus } from "@/components/save-status"
 import { Tip } from "@/components/tip"
 import { save } from "@/lib/persist"
-import { baseName, cleanFileName, outputName } from "@/lib/signature"
+import { baseName, cleanFileName, docName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { capturePointer } from "@/lib/utils"
 import { exportActive, setView, smartFill } from "@/state/docs"
@@ -34,12 +34,14 @@ import { runTool } from "@/state/tools"
 function RenameButton({ tab }: { tab: Tab }) {
   const open = useApp((s) => s.renameOpen)
   const [value, setValue] = useState("")
-  const title = tab.outName ? baseName(tab.outName) : baseName(tab.name)
+  const title = docName(tab)
 
   const commit = (v: string) => {
     const clean = cleanFileName(v)
     const out = !clean || clean === cleanFileName(baseName(tab.name)) ? null : clean + ".pdf"
-    if (out !== tab.outName) updateTab(tab.id, { outName: out })
+    // The name is the document's own, in its tab and in Files, and it saves like any other change.
+    // The original file keeps its name.
+    if (out !== tab.outName) updateTab(tab.id, { outName: out, dirty: true })
   }
 
   return (
@@ -68,7 +70,7 @@ function RenameButton({ tab }: { tab: Tab }) {
             setState({ renameOpen: false })
           }}
         >
-          <Label htmlFor="rename-input">Name of the exported PDF</Label>
+          <Label htmlFor="rename-input">Name</Label>
           <Input
             id="rename-input"
             autoFocus
@@ -87,7 +89,7 @@ function RenameButton({ tab }: { tab: Tab }) {
                 size="sm"
                 variant="ghost"
                 onClick={() => {
-                  updateTab(tab.id, { outName: null })
+                  updateTab(tab.id, { outName: null, dirty: true })
                   setState({ renameOpen: false })
                 }}
               >

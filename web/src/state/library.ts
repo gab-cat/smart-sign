@@ -5,7 +5,7 @@ import { deleteDoc, hashBytes, readDoc, writeDoc, type LibEntry, type SavedState
 import { b64ToBytes, callNative, isNative, reveal, type NativeFile } from "@/lib/native"
 import { openPdf } from "@/lib/pdf"
 import { load, save } from "@/lib/persist"
-import { baseName } from "@/lib/signature"
+import { baseName, docName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { activateTab, closeTab, commitEditing, exportActive, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
 import { saveEverything, saveNow } from "./autosave"
@@ -121,7 +121,7 @@ export async function openSaved(hash: string, f: Incoming): Promise<string | nul
   const tab = await restoreTab(e)
   if (!tab) return null
   const n = tab.annos.length
-  toast(`Opened ${baseName(e.name)} with your saved ${n === 1 ? "item" : "items"}.`, {
+  toast(`Opened ${docName(e)} with your saved ${n === 1 ? "item" : "items"}.`, {
     action: { label: "Open the file as is", onClick: () => openAsIs(tab.id, f) },
   })
   return tab.id
@@ -141,7 +141,7 @@ export async function openRecent(e: LibEntry) {
     if (e.savedAt) {
       const tab = await restoreTab(e)
       if (tab) return activateTab(tab.id)
-      toast.error(`Your saved items on ${baseName(e.name)} couldn’t be found.`)
+      toast.error(`Your saved items on ${docName(e)} couldn’t be found.`)
     }
     if (!isNative || !e.source) return
     const f = await callNative<NativeFile | null>("readFile", { path: e.source })
@@ -154,7 +154,7 @@ export async function openRecent(e: LibEntry) {
     await openIncoming([{ bytes: b64ToBytes(f.data), name: f.name, path: f.path }])
   } catch (err) {
     console.error(err)
-    toast.error(`Could not open ${baseName(e.name)}.`)
+    toast.error(`Could not open ${docName(e)}.`)
   }
 }
 
@@ -164,7 +164,7 @@ export async function removeRecent(id: string, confirm = false) {
   if (!e) return
   if (confirm && e.savedAt) {
     const ok = await ask({
-      title: `Remove ${baseName(e.name)} from Files?`,
+      title: `Remove ${docName(e)} from Files?`,
       body: "Your saved items on it are deleted. The PDF itself stays where it is.",
       action: "Remove",
       destructive: true,

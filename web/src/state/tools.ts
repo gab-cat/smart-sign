@@ -2,7 +2,7 @@ import { toast } from "sonner"
 import { collectLines } from "@/lib/autofill"
 import { reveal, saveFile } from "@/lib/native"
 import { openPdf } from "@/lib/pdf"
-import { baseName, outputName } from "@/lib/signature"
+import { baseName, docName, outputName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { openIncoming, pickFiles, setView, signedBytes } from "./docs"
 import { activeTab, getState, setState, type ToolId } from "./store"
@@ -67,7 +67,7 @@ export async function saveText(t: Tab) {
       toast("This PDF has no text to save. Its pages may be scans.")
       return
     }
-    const r = await saveFile(new TextEncoder().encode(text + "\n"), `${baseName(t.name)}.txt`, t.dir, "text/plain")
+    const r = await saveFile(new TextEncoder().encode(text + "\n"), `${docName(t)}.txt`, t.dir, "text/plain")
     if (r) toast(`Saved ${r.name}.`, r.path ? { action: { label: "Show in Finder", onClick: () => reveal(r.path) } } : undefined)
   } catch (err) {
     console.error(err)

@@ -15,8 +15,19 @@ declare global {
 const bridge = window.webkit?.messageHandlers?.sign
 export const isNative = !!bridge
 
-export function callNative<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (!bridge) return Promise.reject(new Error("Not in the Mac app"))
+/** Commands that open a file panel. */
+const PANELS = new Set(["open", "save", "saveFiles", "convert"])
+
+/** Resolves once the frame in progress is on screen. */
+function afterPaint() {
+  return new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+}
+
+export async function callNative<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!bridge) throw new Error("Not in the Mac app")
+  // A file panel holds up the app for a moment while macOS builds it, so the pressed button and its
+  // spinner go on screen first: the click shows at once.
+  if (PANELS.has(cmd)) await afterPaint()
   return bridge.postMessage({ cmd, ...(args || {}) }) as Promise<T>
 }
 

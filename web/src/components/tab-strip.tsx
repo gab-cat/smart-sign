@@ -15,7 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/tip"
 import { isNative } from "@/lib/native"
-import { baseName } from "@/lib/signature"
+import { docName } from "@/lib/signature"
 import { TOOLS, toolLabel } from "@/lib/tools"
 import type { Tab } from "@/lib/types"
 import { useBusy } from "@/lib/use-busy"
@@ -51,7 +51,7 @@ function useTabsWithClosing(tabs: Tab[]) {
 }
 
 function TabItem({ tab, active, leaving }: { tab: Tab; active: boolean; leaving?: boolean }) {
-  const title = baseName(tab.name)
+  const title = docName(tab)
   // Documents save themselves, so the dot only appears when a save failed.
   const failed = useSavePhase(tab.id) === "failed"
   return (
@@ -74,7 +74,7 @@ function TabItem({ tab, active, leaving }: { tab: Tab; active: boolean; leaving?
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") switchTab(tab.id)
             }}
-            title={tab.name}
+            title={title}
             className="group/tab enter-pop relative flex h-7 min-w-[92px] flex-[0_1_200px] items-center gap-1.5 rounded-md pr-1 pl-2.5 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[active]:bg-panel data-[active]:shadow-[0_0_0_1px_var(--border)] data-popup-open:bg-accent"
           />
         }
@@ -177,7 +177,7 @@ function OpenMenu() {
               {recent.map((e) => (
                 <DropdownMenuItem key={e.id} onClick={() => run(() => openRecent(e))}>
                   <FileTextIcon />
-                  <span className="min-w-0 flex-1 truncate">{baseName(e.name)}</span>
+                  <span className="min-w-0 flex-1 truncate">{docName(e)}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

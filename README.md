@@ -20,7 +20,7 @@ A small Mac app for signing PDFs. Place your signature and initials, fill in sav
 - **Text and pictures in the PDF.** Select a PDF's own text and copy it. Click a picture in the PDF to copy it or save it as a PNG. To move or resize one of the PDF's pictures, drag it, double-click it, or click it and choose Move; it becomes an item like any you placed, and undo puts it back. Pictures inside a form field or a drawing stay where they are.
 - **Moving around.** Hover the rail on the right to see a page before you go to it, click the page number to type another, and use Space, Home and End. Drag the Sign and Pages switch to the right if you'd rather have it next to Smart Fill.
 - **Default PDF app.** Smart Sign offers to open your PDFs, once, on its start page. You can also choose Open PDFs with Smart Sign in the Smart Sign menu.
-- **File name.** Click the document's name to choose what the exported copy is called. If you leave it, the copy is saved as `name-signed.pdf`.
+- **Renaming.** Click the document's name to rename it. The new name shows in its tab, in Files and in Search, and the export uses it. The original PDF keeps its name. Without a new name, the export is called `name-signed.pdf`.
 - **Settings.** Settings at the bottom of the sidebar, or ⌘,, holds the theme (Match Mac, Light or Dark), removing old documents, the version and a button to check for updates, automatic updates, and the default PDF app. About Smart Sign has the credits and links. The theme is also in View → Appearance.
 - **Shortcuts.** Press `?` or choose Help → Keyboard Shortcuts to see them all. Each button's tooltip shows its shortcut.
 

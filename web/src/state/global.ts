@@ -7,7 +7,7 @@ import { b64ToBytes, bytesToB64, callNative, isNative, tellNative } from "@/lib/
 import { baselineRatio, textWidth } from "@/lib/pdf"
 import { pictureFromBlob, pictureFromBytes } from "@/lib/picture"
 import { SHAPES } from "@/lib/shapes"
-import { isSignatureImage, signatureFromFile } from "@/lib/signature"
+import { docName, isSignatureImage, signatureFromFile } from "@/lib/signature"
 import type { Slot, TextAnno } from "@/lib/types"
 import {
   addPastedText,
@@ -375,7 +375,7 @@ function syncNative() {
       tellNative("dirty", { value: d })
     }
     const t = activeTab(s)
-    const name = t ? t.name : null
+    const name = t ? docName(t) : null
     if (name !== doc) {
       doc = name
       tellNative("doc", { name, path: t?.path || "" })
@@ -490,7 +490,7 @@ export function installGlobal() {
     saveAll,
     /** For quitting: are there unsaved changes in any tab? */
     dirtyNames() {
-      return getState().tabs.filter((t) => t.dirty).map((t) => t.name)
+      return getState().tabs.filter((t) => t.dirty).map((t) => docName(t))
     },
   }
 

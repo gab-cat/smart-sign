@@ -26,7 +26,7 @@ import { matches } from "@/lib/command-match"
 import { formatDate } from "@/lib/constants"
 import type { LibEntry } from "@/lib/library"
 import { isNative } from "@/lib/native"
-import { baseName } from "@/lib/signature"
+import { docName } from "@/lib/signature"
 import { STAMPS } from "@/lib/stamps"
 import { toolLabel, TOOLS } from "@/lib/tools"
 import { isCommandOpen, setCommandOpen, useCommandOpen } from "@/state/command"
@@ -75,7 +75,7 @@ function useGroups(open: boolean, searching: boolean): Group[] {
         .filter((t) => t.id !== activeId || searching)
         .map((t) => ({
           id: "tab:" + t.id,
-          label: baseName(t.name),
+          label: docName(t),
           hint: t.id === activeId ? "This tab" : "Open tab",
           icon: FileTextIcon,
           run: () => switchTab(t.id),
@@ -83,7 +83,7 @@ function useGroups(open: boolean, searching: boolean): Group[] {
       ...library
         .filter((e) => !openDocs.has(e.id) && reopenable(e))
         .slice(0, RECENT)
-        .map((e) => ({ id: "recent:" + e.id, label: baseName(e.name), hint: "Recent", icon: FileTextIcon, run: () => openRecent(e) })),
+        .map((e) => ({ id: "recent:" + e.id, label: docName(e), hint: "Recent", icon: FileTextIcon, run: () => openRecent(e) })),
       { id: "open", label: "Open file…", keys: "⌘ O", icon: FolderOpenIcon, words: "pdf document", run: openDialog },
       ...(files ? [] : [{ id: "files", label: "Files", keys: "⇧ ⌘ O", icon: FolderIcon, words: "recent documents home", run: showFiles }]),
     ]

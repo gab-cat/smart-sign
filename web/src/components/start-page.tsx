@@ -27,7 +27,7 @@ import { Spinner } from "@/components/ui/spinner"
 import type { LibEntry } from "@/lib/library"
 import { callNative, isNative } from "@/lib/native"
 import { load, save } from "@/lib/persist"
-import { baseName } from "@/lib/signature"
+import { docName } from "@/lib/signature"
 import { useThumb, type Thumb } from "@/lib/thumbs"
 import { useBusy } from "@/lib/use-busy"
 import { cn } from "@/lib/utils"
@@ -181,7 +181,7 @@ function RowMenu({ e, missing, className }: { e: LibEntry; missing: boolean; cla
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={`More for ${baseName(e.name)}`}
+              aria-label={`More for ${docName(e)}`}
               className={cn(
                 "opacity-0 transition-opacity group-hover/recent:opacity-100 group-focus-within/recent:opacity-100 data-popup-open:opacity-100",
                 className
@@ -227,7 +227,7 @@ function RecentRow({ e, i, isOpen }: ItemProps) {
       >
         <span className="flex min-w-0 items-center gap-3">
           <PageThumb thumb={thumb} size="row" busy={busy} />
-          <span className="truncate font-medium">{baseName(e.name)}</span>
+          <span className="truncate font-medium">{docName(e)}</span>
           {isOpen ? <OpenTag /> : null}
         </span>
         <Tip label={<span className="whitespace-pre-line">{where.title}</span>} side="bottom">
@@ -261,7 +261,7 @@ function RecentCard({ e, i, isOpen }: ItemProps) {
         </span>
         <span className="flex w-full min-w-0 flex-col gap-0.5 px-1.5 pb-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium">{baseName(e.name)}</span>
+            <span className="truncate font-medium">{docName(e)}</span>
             {isOpen ? <OpenTag /> : null}
           </span>
           <span className={cn("truncate text-xs", where.lost && "text-destructive")}>{where.place}</span>
@@ -388,7 +388,7 @@ function Recent({ recent }: { recent: LibEntry[] }) {
 
   const none = !recent.length
   const q = query.trim().toLowerCase()
-  const matching = recent.filter((e) => (filter === "all" || e.savedAt > 0) && (!q || e.name.toLowerCase().includes(q) || tildePath(e.source).toLowerCase().includes(q)))
+  const matching = recent.filter((e) => (filter === "all" || e.savedAt > 0) && (!q || docName(e).toLowerCase().includes(q) || e.name.toLowerCase().includes(q) || tildePath(e.source).toLowerCase().includes(q)))
   const shown = q || all ? matching : matching.slice(0, FIRST)
   const Item = view === "grid" ? RecentCard : RecentRow
 

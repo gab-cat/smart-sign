@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Tip } from "@/components/tip"
 import { b64ToBytes, callNative, isNative, reveal, saveFile, saveFiles, bytesToB64, type NativeFile } from "@/lib/native"
 import { asPdfBytes, combinePdfs, extractPages, imageToPdf, isImageName, openPdf, pageImage, parseRanges, repackPdf } from "@/lib/pdf"
-import { baseName } from "@/lib/signature"
+import { baseName, docName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
 import { useBusy } from "@/lib/use-busy"
 import { useLast } from "@/lib/use-last"
@@ -273,7 +273,7 @@ function CompressTool({ tab }: { tab: Tab }) {
     <>
       <DialogHeader>
         <DialogTitle>Compress</DialogTitle>
-        <DialogDescription className="text-foreground">Saves a smaller copy of {baseName(tab.name)}. Text stays sharp; images are made smaller.</DialogDescription>
+        <DialogDescription className="text-foreground">Saves a smaller copy of {docName(tab)}. Text stays sharp; images are made smaller.</DialogDescription>
       </DialogHeader>
       <RadioGroup value={level} onValueChange={(v) => setLevel(String(v))} className="gap-1.5" disabled={!isNative}>
         {LEVELS.map((l) => (
@@ -362,7 +362,7 @@ function SplitTool({ tab }: { tab: Tab }) {
       <DialogHeader>
         <DialogTitle>Split</DialogTitle>
         <DialogDescription className="text-foreground">
-          {baseName(tab.name)} has {count} {count === 1 ? "page" : "pages"}. The new files go into a folder you choose.
+          {docName(tab)} has {count} {count === 1 ? "page" : "pages"}. The new files go into a folder you choose.
         </DialogDescription>
       </DialogHeader>
       <RadioGroup value={mode} onValueChange={(v) => setMode(String(v))} className="gap-1.5">
@@ -447,7 +447,7 @@ function ImagesTool({ tab }: { tab: Tab }) {
     <>
       <DialogHeader>
         <DialogTitle>PDF to images</DialogTitle>
-        <DialogDescription className="text-foreground">Saves pages of {baseName(tab.name)} as images, into a folder you choose.</DialogDescription>
+        <DialogDescription className="text-foreground">Saves pages of {docName(tab)} as images, into a folder you choose.</DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-[88px_1fr] items-center gap-x-3 gap-y-3">
         <Label>Format</Label>

@@ -16,6 +16,7 @@ import { Tour } from "@/components/tour"
 import { Viewer } from "@/components/viewer"
 import { Welcome } from "@/components/welcome"
 import { PageTransition } from "@/components/animate-ui/components/page-transition"
+import { tellNative } from "@/lib/native"
 import { cn } from "@/lib/utils"
 import { addTransitionType, startTransition, useEffect, useState } from "react"
 import { activeTab, useApp } from "@/state/store"
@@ -69,7 +70,23 @@ function Panel() {
   )
 }
 
+/**
+ * macOS starts the helper that draws file panels the first time the app opens one, which made the first
+ * Open slower than the rest. Once nothing is animating (no welcome, no tour), the Mac app builds a
+ * panel to get that out of the way; it waits there until nobody is clicking or typing.
+ */
+function useWarmFilePanels() {
+  const welcome = useApp((s) => s.welcome)
+  const touring = useApp((s) => s.tour !== null)
+  useEffect(() => {
+    if (welcome || touring) return
+    const t = window.setTimeout(() => tellNative("warmPanels"), 2000)
+    return () => window.clearTimeout(t)
+  }, [welcome, touring])
+}
+
 export default function App() {
+  useWarmFilePanels()
   return (
     <div className="flex h-dvh w-dvw overflow-hidden bg-background text-foreground">
       <Sidebar />

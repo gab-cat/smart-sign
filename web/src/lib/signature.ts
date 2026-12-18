@@ -98,6 +98,9 @@ export function defaultImageSize(sig: Img, slot: "signature" | "initials") {
 
 export const baseName = (n: string) => n.replace(/\.pdf$/i, "")
 
+/** What a document is called in the app: the name it was given here, or else its file's name. No .pdf. */
+export const docName = (d: { name: string; outName: string | null }) => baseName(d.outName || d.name)
+
 export function cleanFileName(s: string) {
   return s
     // eslint-disable-next-line no-control-regex

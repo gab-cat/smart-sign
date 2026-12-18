@@ -368,6 +368,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var closeApproved = false
     var termSource: DispatchSourceSignal?
     var shownUpdate: String?
+    /** A file panel was built since launch; see warmFilePanels. */
+    var panelsWarm = false
+    /** When someone last clicked, typed, scrolled or moved the pointer in the app (seconds since startup). */
+    var lastInput: TimeInterval = 0
 
     #if SIGN_DEV
     var debugMode: Bool { env["SIGN_DEBUG_SNAPSHOT"] != nil }
@@ -474,6 +478,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         if let page = Bundle.main.url(forResource: "Sign", withExtension: "html") {
             webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+        }
+        NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .mouseMoved, .leftMouseDragged]
+        ) { [weak self] event in
+            self?.lastInput = event.timestamp
+            return event
         }
         if !background { NSApp.activate(ignoringOtherApps: true) }
     }
@@ -749,7 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             panel.allowedContentTypes = (kinds.contains("pdf") ? [UTType.pdf] : []) + (kinds.contains("image") ? [.png, .jpeg] : [])
                 + (kinds.contains("picture") ? [.image] : [])
             panel.allowsMultipleSelection = body["multiple"] as? Bool ?? true
-            panel.beginSheetModal(for: window) { [weak self] result in
+            present(panel) { [weak self] result in
                 guard result == .OK, let self else { replyHandler(nil, nil); return }
                 replyHandler(["files": panel.urls.compactMap(self.payload(for:))], nil)
             }
@@ -771,7 +781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if let dir = body["dir"] as? String, !dir.isEmpty {
                 panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true)
             }
-            panel.beginSheetModal(for: window) { result in
+            present(panel) { result in
                 guard result == .OK, let dir = panel.url else { replyHandler(nil, nil); return }
                 do {
                     let count = try PDFTools.write(files, into: dir)
@@ -802,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             panel.allowsMultipleSelection = true
             panel.message = "Choose images or documents to turn into PDFs."
             panel.prompt = "Convert"
-            panel.beginSheetModal(for: window) { result in
+            present(panel) { result in
                 guard result == .OK else { replyHandler(nil, nil); return }
                 // Documents use AppKit's text layout, so this stays on the main thread.
                 DispatchQueue.main.async {
@@ -820,6 +830,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     replyHandler(["files": files, "failed": failed], nil)
                 }
             }
+
+        case "warmPanels":
+            warmFilePanels()
+            replyHandler(true, nil)
 
         case "closeWindow":
             window.performClose(nil)
@@ -849,7 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if let dir = body["dir"] as? String, !dir.isEmpty {
                 panel.directoryURL = URL(fileURLWithPath: dir, isDirectory: true)
             }
-            panel.beginSheetModal(for: window) { result in
+            present(panel) { result in
                 guard result == .OK, let url = panel.url else { replyHandler(nil, nil); return }
                 do {
                     try data.write(to: url, options: .atomic)
@@ -1230,9 +1244,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.png, .jpeg, .webP, .pdf]
-        panel.beginSheetModal(for: window) { result in
+        present(panel) { result in
             completionHandler(result == .OK ? panel.urls : nil)
         }
+    }
+
+    // MARK: File panels
+
+    // A sheet slides down over about a quarter of a second, and AppKit plays that slide while holding up the whole
+    // app. Add the tenth of a second macOS takes to build a panel (a third the first time), and every Open, Picture
+    // or Export froze the app for half a second or more. So file panels open as their own window in front of this
+    // one, the way Preview's Open does: one is up in about a seventh of a second, and the app keeps drawing while it
+    // is open. Like a sheet, it holds the app until it is answered.
+
+    /// macOS starts the helper that draws file panels the first time one is built, which made the first panel a
+    /// third of a second slower. The page asks for this once nothing is animating; it builds a panel and drops it,
+    /// after a second in which nobody clicked, typed, scrolled or moved the pointer, so the short hold-up lands where
+    /// nobody sees it. (Doing it while the page loaded held up its first paint.) A panel is never kept for later:
+    /// if macOS ends its helper before the panel is shown, showing it crashes the app.
+    func warmFilePanels() {
+        guard !panelsWarm else { return }
+        if ProcessInfo.processInfo.systemUptime - lastInput < 1 || NSApp.modalWindow != nil || window.attachedSheet != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.warmFilePanels() }
+            return
+        }
+        panelsWarm = true
+        _ = NSOpenPanel()
+    }
+
+    /// Shows a file panel in front of the window and answers once it is closed.
+    func present(_ panel: NSSavePanel, _ done: @escaping (NSApplication.ModalResponse) -> Void) {
+        #if SIGN_DEV
+        // Test runs close the panel by themselves after a moment.
+        if let ms = env["SIGN_DEBUG_CANCEL_PANELS"].flatMap(Double.init) {
+            let close = Timer(timeInterval: ms / 1000, repeats: false) { _ in panel.cancel(nil) }
+            RunLoop.main.add(close, forMode: .common)
+        }
+        #endif
+        panelsWarm = true
+        // From the run loop, not inside the page's message, so the page's other messages keep flowing meanwhile.
+        RunLoop.main.perform(inModes: [.default]) { done(panel.runModal()) }
     }
 
     // MARK: Menu bar

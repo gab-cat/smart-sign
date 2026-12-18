@@ -15,7 +15,7 @@ import { pictureSize } from "@/lib/picture"
 import { KeptDrawings } from "@/lib/kept-drawings"
 import { PageRenderer } from "@/lib/renderer"
 import { SHAPES } from "@/lib/shapes"
-import { baseName, defaultImageSize } from "@/lib/signature"
+import { defaultImageSize, docName } from "@/lib/signature"
 import type { Anno, Mode, PageInfo, ShapeKind, Tab } from "@/lib/types"
 import { capturePointer, cn } from "@/lib/utils"
 import { useLeaving } from "@/lib/leaving"
@@ -86,7 +86,7 @@ async function savePdfPicture() {
   try {
     const pic = await pickedPicture()
     if (!pic) return
-    const r = await saveFile(pic.bytes, `${baseName(pic.t.name)} picture, page ${pic.page + 1}.png`, pic.t.dir, "image/png")
+    const r = await saveFile(pic.bytes, `${docName(pic.t)} picture, page ${pic.page + 1}.png`, pic.t.dir, "image/png")
     if (r) toast(`Saved ${r.name}`)
   } catch (err) {
     console.error(err)

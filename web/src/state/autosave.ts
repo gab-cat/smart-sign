@@ -1,3 +1,4 @@
+import { docName } from "@/lib/signature"
 import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { load, save } from "@/lib/persist"
@@ -73,7 +74,7 @@ export async function saveNow(tabId: string): Promise<boolean> {
       console.error(err)
       ok = false
       // One notice per document: a second failure replaces it instead of stacking.
-      toast.error(`Couldn’t save ${t.name.replace(/\.pdf$/i, "")}`, {
+      toast.error(`Couldn’t save ${docName(t)}`, {
         id: "save-" + tabId,
         description: whyNot(err),
         action: { label: "Retry", onClick: () => void saveNow(tabId) },
@@ -140,9 +141,9 @@ function noteFirstSave() {
 subscribe(() => {
   const tabs = getState().tabs
   for (const t of tabs) {
-    const key = [t.annos, t.bytes]
+    const key = [t.annos, t.bytes, t.outName]
     const last = seen.get(t.id) as unknown[] | undefined
-    if (last && last[0] === key[0] && last[1] === key[1]) continue
+    if (last && last.every((v, i) => v === key[i])) continue
     seen.set(t.id, key)
     if (t.dirty && !t.practice) schedule(t.id)
   }
