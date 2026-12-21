@@ -33,7 +33,8 @@ import { afterExport, forgetDoc, noteOpened, openSaved } from "./library"
 import { dropDestination, pickSave, printBytes, shareBytes, writeProtected } from "@/lib/native"
 import { showExported } from "@/components/export-notice"
 import { rememberSent } from "./library"
-import { activeSet, activeTab, choose, getState, setState, subscribe, updateTab } from "./store"
+import { loadWaiting, closeWaiting, showWaiting } from "./session"
+import { activeSet, activeTab, choose, getState, setState, stripTabs, subscribe, updateTab } from "./store"
 
 let nextAnnoId = 1
 const hist = new Map<string, { key: string | null; time: number }>()
@@ -601,6 +602,12 @@ export async function openIncoming(
       last = open.id
       continue
     }
+    // Its tab from last time is still there, not read yet: that one opens.
+    const asleep = !opts.fresh && f.path && getState().waiting.find((w) => getState().library.find((e) => e.id === w.docId)?.source === f.path)
+    if (asleep) {
+      last = (await loadWaiting(asleep.id))?.id || last
+      continue
+    }
     if (!isPdfName(f.name) && !isImageName(f.name)) {
       toast.error(`${f.name} isn’t a PDF, PNG or JPG.`)
       continue
@@ -623,6 +630,8 @@ export async function openIncoming(
       if (opts.practice) tab.practice = true
       // Kept at once: the dialog said Smart Sign keeps an unlocked copy.
       if (opened.unlocked) tab.unlocked = tab.dirty = true
+      // Dropped from Mail or a browser there is no file to open it from again, so a copy is kept at once.
+      if (isNative && !f.path && !opts.practice) tab.dirty = true
       tellAboutForm(tab)
       tab.docId = noteOpened(tab, hash, f.path, opts.fresh)
       setState((s) => ({ tabs: [...s.tabs, tab] }))
@@ -636,18 +645,26 @@ export async function openIncoming(
 }
 
 export function activateTab(id: string) {
-  if (getState().activeTabId === id) return
+  const s = getState()
+  if (s.activeTabId === id && !s.opening) return
   commitEditing()
-  setState({ activeTabId: id, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
+  setState({ activeTabId: id, opening: null, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
 }
 
 /** Closes every tab but one, saving changes as it goes. Stops if one couldn’t be saved and stays open. */
 export async function closeOtherTabs(keep: string) {
-  for (const t of getState().tabs.filter((x) => x.id !== keep)) {
+  // Shown first: closing the one on screen would otherwise read its neighbour, only to close it too.
+  await openTab(keep)
+  for (const t of stripTabs().filter((x) => x.id !== keep && x.docId !== keep)) {
     await closeTab(t.id)
     if (getState().tabs.some((x) => x.id === t.id)) return
   }
-  activateTab(keep)
+}
+
+/** Shows a tab, reading its document first when it's one from last time. */
+export async function openTab(id: string) {
+  if (getState().waiting.some((w) => w.id === id)) await showWaiting(id)
+  else activateTab(id)
 }
 
 /** The tab Files was opened from, to go back to when Files is closed. */
@@ -657,21 +674,21 @@ let filesFrom: string | null = null
 export function showFiles() {
   if (isFilesView()) return
   const s = getState()
-  filesFrom = s.activeTabId
+  filesFrom = s.opening ?? s.activeTabId
   // Files first, so the start page never flashes between the document and Files.
   setFilesView(true)
-  if (!s.activeTabId) return
+  if (!s.activeTabId && !s.opening) return
   commitEditing()
-  setState({ activeTabId: null, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
+  setState({ activeTabId: null, opening: null, selected: null, mode: null, pageSel: [], editingText: null, renameOpen: false })
 }
 
 /** Closes Files: back to the tab it was opened from (or the last tab), or the start page with none open. */
 export function leaveFiles() {
   if (!isFilesView()) return
-  const { tabs } = getState()
+  const tabs = stripTabs()
   const to = tabs.find((t) => t.id === filesFrom) || tabs[tabs.length - 1]
   filesFrom = null
-  if (to) activateTab(to.id)
+  if (to) void openTab(to.id)
   else setFilesView(false)
 }
 
@@ -686,8 +703,9 @@ let pending: string | null = null
  */
 export function switchTab(id: string) {
   const s = getState()
-  if ((pending ?? s.activeTabId) === id) return
-  if (!s.activeTabId && !pending) return activateTab(id)
+  if ((pending ?? s.opening ?? s.activeTabId) === id) return
+  if (s.waiting.some((w) => w.id === id)) return void showWaiting(id)
+  if ((!s.activeTabId || s.activeTabId === id) && !pending) return activateTab(id)
   pending = id
   crossfade(() => {
     const to = pending
@@ -698,12 +716,20 @@ export function switchTab(id: string) {
 
 export function stepTab(dir: 1 | -1) {
   const s = getState()
-  const n = s.tabs.length
-  const i = s.tabs.findIndex((t) => t.id === (pending ?? s.activeTabId))
+  const tabs = stripTabs(s)
+  const n = tabs.length
+  const i = tabs.findIndex((t) => t.id === (pending ?? s.opening ?? s.activeTabId))
   // From Files or the start page, the next tab is the first and the previous one the last.
-  if (i < 0) return n ? switchTab(s.tabs[dir === 1 ? 0 : n - 1].id) : undefined
+  if (i < 0) return n ? switchTab(tabs[dir === 1 ? 0 : n - 1].id) : undefined
   if (n < 2) return
-  switchTab(s.tabs[(i + dir + n) % n].id)
+  switchTab(tabs[(i + dir + n) % n].id)
+}
+
+/** The tab to show once this one closes: the one after it, or the one before when it's last. */
+export function neighbour(id: string) {
+  const strip = stripTabs()
+  const i = strip.findIndex((t) => t.id === id)
+  return (strip[i + 1] ?? strip[i - 1])?.id ?? null
 }
 
 /** Tabs being closed, so a second ⌘W waits on the first instead of saving twice. */
@@ -711,12 +737,15 @@ const closing = new Map<string, Promise<void>>()
 
 export function closeTab(id?: string): Promise<void> {
   const s = getState()
-  const t = s.tabs.find((x) => x.id === (id || s.activeTabId))
+  const target = id || s.opening || s.activeTabId
+  const t = s.tabs.find((x) => x.id === target)
   if (!t) {
-    if (id) return Promise.resolve()
+    // One from last time that was never read: everything on it is saved already.
+    if (target && s.waiting.some((w) => w.id === target)) closeWaiting(target)
+    if (target) return Promise.resolve()
     // ⌘W closes Files like a tab. On the start page it closes the window, once no documents are open.
     if (isFilesView()) leaveFiles()
-    else if (isNative && !s.tabs.length) callNative("closeWindow").catch(() => {})
+    else if (isNative && !stripTabs(s).length) callNative("closeWindow").catch(() => {})
     return Promise.resolve()
   }
   let run = closing.get(t.id)
@@ -765,8 +794,13 @@ async function finishClose(id: string) {
   if (i < 0) return
   const t = tabs[i]
   const rest = tabs.filter((x) => x.id !== id)
-  const next = getState().activeTabId === id ? rest[Math.min(i, rest.length - 1)]?.id || null : getState().activeTabId
-  setState({ tabs: rest, activeTabId: next, selected: null, mode: null, pageSel: [] })
+  if (getState().activeTabId === id && !getState().opening) {
+    // The tab that slides into its place shows next. One from last time is read first.
+    const next = neighbour(id)
+    const waits = !!next && getState().waiting.some((w) => w.id === next)
+    setState({ tabs: rest, activeTabId: waits ? null : next, opening: waits ? next : null, selected: null, mode: null, pageSel: [] })
+    if (waits) void showWaiting(next!)
+  } else setState((s) => ({ tabs: rest, activeTabId: s.activeTabId === id ? null : s.activeTabId, selected: null, mode: null, pageSel: [] }))
   hist.delete(id)
   forgetDoc(t.docId)
   // The page view may still be drawing from it for a moment.
@@ -1392,7 +1426,7 @@ function tellAboutForm(t: Tab) {
 type Opened = { bytes: Uint8Array; doc: Tab["doc"]; pages: Tab["pages"]; unlocked?: boolean }
 
 /** Opens PDF bytes, asking for the password when the file has one. Null when the person cancels. */
-async function openOrUnlock(bytes: Uint8Array, name: string): Promise<Opened | null> {
+export async function openOrUnlock(bytes: Uint8Array, name: string): Promise<Opened | null> {
   try {
     return { bytes, ...(await openPdf(bytes)) }
   } catch (err) {

@@ -8,6 +8,9 @@ declare global {
   interface Window {
     webkit?: { messageHandlers?: { sign?: Handler } }
     __signStore?: Record<string, unknown>
+    /** The tabs open last time (state/session.ts), and how this launch started. */
+    __signSession?: unknown
+    __signLaunch?: { files?: boolean; recovered?: boolean }
     signApp?: unknown
     __sign?: unknown
     /** Timing tests set this to an array to collect [step, epoch ms] marks. Off otherwise. */

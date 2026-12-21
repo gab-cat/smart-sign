@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from "react"
 import { cleanLibrary, type LibEntry } from "@/lib/library"
 import { load, loadSets, loadTheme } from "@/lib/persist"
+import { inOrder } from "@/lib/session"
 import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
 import { cleanCustomStamps, type CustomStamp } from "@/lib/stamps"
 import type { Blank, Side } from "@/lib/autofill"
-import type { Mode, ShapeKind, ShapeStyle, SigSet, SkyArt, Slot, Tab, Theme } from "@/lib/types"
+import type { Mode, ShapeKind, ShapeStyle, SigSet, SkyArt, Slot, Tab, Theme, Waiting } from "@/lib/types"
 
 export type ToolId = "combine" | "convert" | "compress" | "split" | "images" | "text"
 
@@ -29,6 +30,10 @@ export type AppState = {
   dark: boolean
   tabs: Tab[]
   activeTabId: string | null
+  /** Tabs from last time that haven't been read yet (state/session.ts). In the strip like the rest; see stripTabs. */
+  waiting: Waiting[]
+  /** The waiting tab being read now, by its id: it shows as the selected tab. */
+  opening: string | null
   mode: Mode | null
   /** The one selected item, or null when nothing or several items are selected. */
   selected: number | null
@@ -129,6 +134,8 @@ let state: AppState = {
   dark: false,
   tabs: [],
   activeTabId: null,
+  waiting: [],
+  opening: null,
   mode: null,
   selected: null,
   selection: [],
@@ -218,6 +225,11 @@ export function useApp<T>(selector: (s: AppState) => T): T {
 
 export const activeSet = (s: AppState = state) => s.sets.find((x) => x.id === s.activeSetId) || s.sets[0]
 export const activeTab = (s: AppState = state) => s.tabs.find((t) => t.id === s.activeTabId) || null
+
+/** Every tab in the strip, in order: open documents and ones not read yet. Makes a new list, so not for useApp. */
+export const stripTabs = (s: Pick<AppState, "tabs" | "waiting"> = state): (Tab | Waiting)[] => (s.waiting.length ? inOrder<Tab | Waiting>([...s.tabs, ...s.waiting]) : s.tabs)
+/** The documents that have a tab, read or not. */
+export const openDocIds = (s: Pick<AppState, "tabs" | "waiting"> = state) => new Set([...s.tabs, ...s.waiting].map((t) => t.docId))
 
 export function updateTab(id: string, update: Partial<Tab> | ((t: Tab) => Partial<Tab>)) {
   setState((s) => ({

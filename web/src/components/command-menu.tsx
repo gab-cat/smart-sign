@@ -25,6 +25,7 @@ type Group = { value: string; items: Cmd[] }
 /** Everything the menu offers right now, in groups, from the command list. Only built while the menu is open. */
 function useGroups(open: boolean, query: string): Group[] {
   const tabs = useApp((s) => s.tabs)
+  const waiting = useApp((s) => s.waiting)
   const activeId = useApp((s) => s.activeTabId)
   const library = useApp((s) => s.library)
   const sets = useApp((s) => s.sets)
@@ -36,7 +37,7 @@ function useGroups(open: boolean, query: string): Group[] {
 
   return useMemo(() => {
     if (!open) return []
-    void [tabs, activeId, library, sets, activeSetId, selection, theme, files]
+    void [tabs, waiting, activeId, library, sets, activeSetId, selection, theme, files]
     const c = contextNow("search", { query: searching ? query : "" })
     const by = new Map<string, Cmd[]>()
     for (const cmd of commandsFor(c)) {
@@ -62,7 +63,7 @@ function useGroups(open: boolean, query: string): Group[] {
       .map((g) => ({ value: g, items: by.get(g)!.map((x) => ({ ...x, words: `${x.words ?? ""} ${g}` })) }))
     // The query only matters as far as whether something is typed: the list filters itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, searching, tabs, activeId, library, sets, activeSetId, selection, theme, files])
+  }, [open, searching, tabs, waiting, activeId, library, sets, activeSetId, selection, theme, files])
 }
 
 const findText = (c: Cmd) => `${c.label} ${c.hint ?? ""} ${c.words ?? ""}`

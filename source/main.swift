@@ -288,6 +288,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     var droppedPaths: [String: String] = [:]
     var dirty = false
     var store: [String: Any] = [:]
+    /** The tabs that were open and where each one was, to open again at the next launch. The page writes it. */
+    var session: [String: Any] = [:]
+    /** The page stopped by itself (WebKit ran out of memory or crashed) and was loaded again. */
+    var recovered = false
     let env = ProcessInfo.processInfo.environment
     lazy var updater = Updater(env: env)
     var updateItem: NSMenuItem?
@@ -344,9 +348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         let content = WKUserContentController()
         content.addScriptMessageHandler(self, contentWorld: .page, name: "sign")
-        let json = (try? JSONSerialization.data(withJSONObject: store)) ?? Data("{}".utf8)
-        let boot = "window.__signStore = \(String(data: json, encoding: .utf8) ?? "{}");"
-        content.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        for arg in CommandLine.arguments.dropFirst() where !arg.hasPrefix("-") {
+            if FileManager.default.fileExists(atPath: arg) { pendingOpen.append(URL(fileURLWithPath: arg)) }
+        }
+        addBootScript(to: content)
 
         let config = WKWebViewConfiguration()
         config.userContentController = content
@@ -409,13 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if let path = env["SIGN_DEBUG_HITTEST"] { debugHitTest(to: path) }
         #endif
 
-        for arg in CommandLine.arguments.dropFirst() where !arg.hasPrefix("-") {
-            if FileManager.default.fileExists(atPath: arg) { pendingOpen.append(URL(fileURLWithPath: arg)) }
-        }
-
-        if let page = Bundle.main.url(forResource: "Sign", withExtension: "html") {
-            webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
-        }
+        loadPage()
         NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .mouseMoved, .leftMouseDragged]
         ) { [weak self] event in
@@ -423,6 +422,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             return event
         }
         if !background { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    /// Hands the page what it needs before it draws: the settings, the tabs from last time, whether a file is
+    /// about to open (that file shows, not the tab from last time) and whether it is starting over after a crash.
+    func addBootScript(to content: WKUserContentController) {
+        func json(_ value: [String: Any]) -> String {
+            (try? JSONSerialization.data(withJSONObject: value)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        }
+        let boot = """
+        window.__signStore = \(json(store));
+        window.__signSession = \(json(session));
+        window.__signLaunch = { files: \(!pendingOpen.isEmpty), recovered: \(recovered) };
+        """
+        content.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
+    func loadPage() {
+        guard let page = Bundle.main.url(forResource: "Sign", withExtension: "html") else { return }
+        webView.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+    }
+
+    /// The page's process stopped, which would leave an empty window. Load it again with the settings and tabs
+    /// as they were last saved.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        pageLoaded = false
+        dirty = false // whatever wasn't saved went with the page
+        shownUpdate = nil
+        recovered = true
+        let content = webView.configuration.userContentController
+        content.removeAllUserScripts()
+        addBootScript(to: content)
+        loadPage()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -453,6 +484,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         // A downloaded update goes in as Sign quits, so the next launch is the new version.
         if updater.installReady(), relaunchAfterUpdate { Updater.relaunch(Bundle.main.bundleURL) }
         sending.cleanUp()
+        // Quit in the ordinary way: nothing went wrong while opening the last documents.
+        if (session["tries"] as? Int ?? 0) != 0 {
+            session["tries"] = 0
+            saveSession()
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -697,9 +733,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue { try? fm.removeItem(at: url) }
             }
         }
-        guard let data = try? Data(contentsOf: storeURL),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        store = obj
+        func read(_ url: URL) -> [String: Any]? {
+            (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        }
+        store = read(storeURL) ?? [:]
+        session = read(sessionURL) ?? [:]
+    }
+
+    /// Apart from the settings, which hold the signatures: this is small and is written each time scrolling pauses.
+    var sessionURL: URL { storeURL.deletingLastPathComponent().appendingPathComponent("session.json") }
+
+    @discardableResult
+    func saveSession() -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: session) else { return false }
+        return (try? data.write(to: sessionURL, options: .atomic)) != nil
     }
 
     /// Writes the settings. Returns why it couldn't, so the page can say so.
@@ -729,6 +776,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard let key = body["key"] as? String else { replyHandler(nil, "Missing key"); return }
             if let value = body["value"], !(value is NSNull) { store[key] = value } else { store.removeValue(forKey: key) }
             if let error = saveStore() { replyHandler(["error": error], nil) } else { replyHandler(true, nil) }
+
+        // The open tabs, for the next launch.
+        case "session":
+            session = body["value"] as? [String: Any] ?? [:]
+            replyHandler(saveSession(), nil)
 
         case "open":
             mark("received")
@@ -1057,6 +1109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     replyHandler("error \(error.localizedDescription)", nil)
                 }
             }
+
+        // Stops the page's own process, as WebKit does when it runs out of memory.
+        case "debugKillPage":
+            replyHandler(true, nil)
+            if let pid = webView.value(forKey: "_webProcessIdentifier") as? Int32, pid > 0 { kill(pid, SIGKILL) }
 
         // Quitting with unsaved changes, the way ⌘Q does, or from a dialog's button the way the
         // update dialog's Restart Now does.

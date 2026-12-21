@@ -79,7 +79,6 @@ import { detailIcon } from "@/components/sidebar"
 import { showInFinder } from "@/components/doc-menus"
 import type { Blank } from "@/lib/autofill"
 import { clamp, formatDate } from "@/lib/constants"
-import type { LibEntry } from "@/lib/library"
 import { isNative } from "@/lib/native"
 import { exportWithPassword, printActive, shareActive } from "./docs"
 import { SHAPES } from "@/lib/shapes"
@@ -123,10 +122,10 @@ import {
 import { isFilesView } from "./files-view"
 import { askMissing, canChangeSide, changeSide, dismissBlank, endReview, fillCurrent, focusOnPage, lastFilled, leaveBlank, missingNow, reviewing, reviewRemove, reviewStep, startReview, stepBlank } from "./finish"
 import { copyItems, pasteHereAt, saveAsDetail, detailLabelFor } from "./item-clipboard"
-import { openRecent, saveActive } from "./library"
+import { openRecent, reopenable, saveActive } from "./library"
 import { changeStyle, openSetDialog, selectSet, someoneElseSigns } from "./sets"
 import { openNewStamp, removeStamp } from "./stamps"
-import { activeSet, activeTab, getState, setState, type AppState } from "./store"
+import { activeSet, activeTab, getState, openDocIds, setState, stripTabs, type AppState } from "./store"
 import { pickSkyArt, SKY_ARTS } from "./sky"
 import { setSnapBlanks } from "./snapping"
 import { applyTheme } from "./theme"
@@ -257,7 +256,6 @@ const slot = (which: "signature" | "initials") => (c: CommandContext) => {
 
 const SHAPE_ICONS: Record<ShapeKind, PhosphorIcon> = { rect: SquareIcon, ellipse: CircleIcon, line: LineSegmentIcon, arrow: ArrowUpRightIcon }
 
-const reopenable = (e: LibEntry) => e.savedAt > 0 || (isNative && !!e.source)
 /** How many Recent documents ⌘K offers; typing narrows them. */
 const RECENT = 30
 
@@ -298,7 +296,7 @@ export const COMMANDS: CommandEntry[] = [
   (c) => {
     const searching = c.via === "search" && !!c.query?.trim()
     // The tab you're on only shows once you type, so an empty search starts on another document.
-    return c.state.tabs
+    return stripTabs(c.state)
       .filter((t) => t.id !== c.state.activeTabId || searching)
       .map((t) => ({
         id: "tab:" + t.id,
@@ -310,7 +308,7 @@ export const COMMANDS: CommandEntry[] = [
       }))
   },
   (c) => {
-    const open = new Set(c.state.tabs.map((t) => t.docId))
+    const open = openDocIds(c.state)
     return c.state.library
       .filter((e) => !open.has(e.id) && reopenable(e))
       .slice(0, RECENT)
@@ -1166,7 +1164,7 @@ export const COMMANDS: CommandEntry[] = [
     keys: "⌃ Tab",
     search: "typing",
     icon: ArrowRightIcon,
-    when: (c) => c.state.tabs.length > 0,
+    when: (c) => stripTabs(c.state).length > 0,
     bar: { menu: "Window", label: "Show Next Tab" },
     run: () => stepTab(1),
   },
@@ -1177,7 +1175,7 @@ export const COMMANDS: CommandEntry[] = [
     keys: "⌃ ⇧ Tab",
     search: "typing",
     icon: ArrowRightIcon,
-    when: (c) => c.state.tabs.length > 0,
+    when: (c) => stripTabs(c.state).length > 0,
     bar: { menu: "Window", label: "Show Previous Tab" },
     run: () => stepTab(-1),
   },

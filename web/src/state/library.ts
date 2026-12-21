@@ -3,15 +3,17 @@
 import { toast } from "sonner"
 import { deleteDoc, hashBytes, readDoc, writeDoc, type LibEntry, type SavedState } from "@/lib/library"
 import { b64ToBytes, callNative, isNative, reveal, type NativeFile } from "@/lib/native"
-import { openPdf, PdfError } from "@/lib/pdf"
+import { asPdfBytes, openPdf, PdfError } from "@/lib/pdf"
 import { load, saveKept } from "@/lib/persist"
+import { inOrder } from "@/lib/session"
 import { baseName, docName } from "@/lib/signature"
 import type { Tab } from "@/lib/types"
-import { activateTab, askPassword, closeOtherTabs, closeTab, commitEditing, exportActive, exportDone, freshIds, makeTab, openIncoming, type Incoming } from "./docs"
+import { activateTab, askPassword, closeOtherTabs, closeTab, commitEditing, exportActive, exportDone, freshIds, makeTab, openIncoming, openOrUnlock, type Incoming } from "./docs"
 import { saveEverything, saveNow } from "./autosave"
 // Old documents leave Files on their own, when that is chosen in Settings.
 import "./cleanup"
-import { activeTab, ask, getState, setState, updateTab } from "./store"
+import { closeWaiting, flushSession, showWaiting } from "./session"
+import { activeTab, ask, getState, openDocIds, setState, updateTab } from "./store"
 
 /** Entries without a saved copy are only a list of files; keep the newest of those. */
 const MAX_UNSAVED = 40
@@ -48,7 +50,9 @@ function setLibrary(change: (l: LibEntry[]) => LibEntry[]) {
   // Start from the stored list, so a change here never drops what another page added.
   const sorted = change(storedLibrary()).sort((a, b) => b.openedAt - a.openedAt)
   let unsaved = 0
-  const next = sorted.filter((e) => e.savedAt > 0 || ++unsaved <= MAX_UNSAVED)
+  // An open tab keeps its entry however old it is: the next launch finds the document by it.
+  const open = openDocIds()
+  const next = sorted.filter((e) => e.savedAt > 0 || ++unsaved <= MAX_UNSAVED || open.has(e.id))
   setState({ library: next })
   return saveKept("library", next)
 }
@@ -91,7 +95,7 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
   }
   // An entry an open tab already owns is never reused: two copies of one file, open side by side,
   // would save over each other.
-  const owned = new Set(getState().tabs.map((x) => x.docId))
+  const owned = openDocIds()
   const same = fresh ? null : getState().library.find((e) => !e.savedAt && !owned.has(e.id) && (e.source === source || e.hashes.includes(hash)))
   const id = same?.id || t.docId
   setLibrary((l) => [
@@ -118,11 +122,57 @@ export function noteOpened(t: Tab, hash: string, source: string, fresh = false):
 /** A saved copy that is there but couldn't be read just now (a busy or full disk, a damaged file). */
 export class CopyUnreadable extends Error {}
 
+/** Whether a document can be opened again: it has a saved copy, or (in the Mac app) a file to read. */
+export const reopenable = (e: LibEntry) => e.savedAt > 0 || (isNative && !!e.source)
+
+/**
+ * Puts a document that was just read in the strip. One from last time takes its old place there, with
+ * the view, zoom and scroll it had. If its tab was closed while it was being read, it isn't added.
+ */
+function addTab(tab: Tab, wasWaiting: boolean) {
+  const w = getState().waiting.find((x) => x.docId === tab.docId)
+  if (wasWaiting && !w) {
+    void tab.doc.destroy()
+    throw new Cancelled()
+  }
+  if (w) Object.assign(tab, { rank: w.rank, view: w.view, scale: w.scale, fit: !w.scale, place: w.place } satisfies Partial<Tab>)
+  setState((s) => ({ tabs: inOrder([...s.tabs, tab]), waiting: s.waiting.filter((x) => x !== w) }))
+}
+const isWaiting = (docId: string) => getState().waiting.some((x) => x.docId === docId)
+
+/**
+ * Reads a document that has no saved copy from its file again, for a tab from last time. Null when
+ * the file isn't there.
+ */
+export async function reopenFile(e: LibEntry): Promise<Tab | null> {
+  const wasWaiting = isWaiting(e.id)
+  // Nobody asked for this file just now, so it stays off the Mac's own recent list, like a preview.
+  const f = isNative && e.source ? await callNative<NativeFile | null>("readFile", { path: e.source, preview: true }) : null
+  if (!f) return null
+  const bytes = b64ToBytes(f.data)
+  const hash = await hashBytes(bytes)
+  const conv = await asPdfBytes(bytes, f.name)
+  const opened = await openOrUnlock(conv.bytes, conv.name)
+  if (!opened) throw new Cancelled()
+  const twin = getState().tabs.find((t) => t.docId === e.id)
+  if (twin) {
+    void opened.doc.destroy()
+    return twin
+  }
+  const tab = makeTab(opened.bytes, conv.name, conv.name === f.name ? f.path : "", e.kind, opened.doc, opened.pages)
+  tab.docId = e.id
+  if (opened.unlocked) tab.unlocked = tab.dirty = true
+  addTab(tab, wasWaiting)
+  setLibrary((l) => l.map((x) => (x.id === e.id ? { ...x, openedAt: Date.now(), pages: tab.pages.length, hashes: [hash, ...x.hashes.filter((h) => h !== hash)].slice(0, 12) } : x)))
+  return tab
+}
+
 /**
  * Opens a saved copy in a new tab, with its items editable. Null if the copy is gone. Throws
  * CopyUnreadable when it couldn't be read, keeping it in Files to try again.
  */
 export async function restoreTab(e: LibEntry): Promise<Tab | null> {
+  const wasWaiting = isWaiting(e.id)
   let saved
   try {
     saved = await readDoc(e.id)
@@ -162,13 +212,13 @@ export async function restoreTab(e: LibEntry): Promise<Tab | null> {
   if (Array.isArray(s.notBlanks)) tab.notBlanks = s.notBlanks.filter((x) => typeof x === "string")
   tab.dirty = false
   written.set(e.id, saved.pdf)
-  setState((st) => ({ tabs: [...st.tabs, tab] }))
+  addTab(tab, wasWaiting)
   setLibrary((l) => l.map((x) => (x.id === e.id ? { ...x, openedAt: Date.now() } : x)))
   return tab
 }
 
 /** Says a saved copy couldn't be read, with a way to try again. */
-function tellUnreadable(e: LibEntry, retry: () => void) {
+export function tellUnreadable(e: LibEntry, retry: () => void) {
   toast.error(`Couldn’t open your saved copy of ${docName(e)}`, {
     id: "read-" + e.id,
     description: "It’s still in Files. Try again in a moment.",
@@ -214,6 +264,7 @@ async function openAsIs(tabId: string, f: Incoming) {
 export async function openRecent(e: LibEntry) {
   const open = getState().tabs.find((t) => t.docId === e.id)
   if (open) return activateTab(open.id)
+  if (isWaiting(e.id)) return showWaiting(e.id)
   try {
     if (e.savedAt) {
       let tab: Tab | null
@@ -261,6 +312,8 @@ export async function removeRecent(id: string, confirm = false) {
     if (confirm && !e.savedAt && entryOf(id)?.savedAt) return
     void setLibrary((l) => l.filter((x) => x.id !== id))
     forgetDoc(id)
+    // An open tab still has the document; one not read yet has nothing left to read.
+    closeWaiting(id)
     // Whatever the entry said when Remove was pressed: that save may have written the first copy.
     await deleteDoc(id).catch((err) => console.error(err))
   })
@@ -271,7 +324,7 @@ const DAY = 24 * 60 * 60 * 1000
 /** Documents in Files not opened (or saved) in this many days, leaving out those open in a tab. */
 export function staleEntries(days: number, now = Date.now()): LibEntry[] {
   if (!(days > 0)) return []
-  const open = new Set(getState().tabs.map((t) => t.docId))
+  const open = openDocIds()
   return storedLibrary().filter((e) => !open.has(e.id) && now - Math.max(e.openedAt, e.savedAt) > days * DAY)
 }
 
@@ -284,7 +337,7 @@ export async function removeEntries(entries: LibEntry[]): Promise<LibEntry[]> {
   const kept = new Set<string>()
   for (const e of entries) {
     // Opened since the list was made: it stays, and that is no failure.
-    if (getState().tabs.some((t) => t.docId === e.id)) {
+    if (openDocIds().has(e.id)) {
       kept.add(e.id)
       continue
     }
@@ -396,7 +449,9 @@ export async function saveAll() {
   commitEditing()
   // An export that already has its place finishes writing first.
   if (getState().exporting) await exportDone()
-  return saveEverything()
+  const saved = await saveEverything()
+  await flushSession()
+  return saved
 }
 
 /**

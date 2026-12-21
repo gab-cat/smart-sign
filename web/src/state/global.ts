@@ -30,7 +30,8 @@ import { setSlot } from "./sets"
 import { isCommandOpen, setCommandOpen } from "./command"
 import { applies, barMenus, barState, commandForKey, commandsFor, contextNow, findCommand, menuEntries, runCommand, sheetSections, type MenuKind } from "./commands"
 import { copyItems, pasteHereAt, pasteItemsFrom } from "./item-clipboard"
-import { activeSet, activeTab, getState, setState, subscribe } from "./store"
+import { startSession } from "./session"
+import { activeSet, activeTab, getState, setState, stripTabs, subscribe } from "./store"
 import { applyTheme } from "./theme"
 
 const isEditable = (el: Element | null) =>
@@ -183,7 +184,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.metaKey && e.shiftKey && (e.key === "]" || e.key === "}")) return e.preventDefault(), stepTab(1)
   if (e.metaKey && e.shiftKey && (e.key === "[" || e.key === "{")) return e.preventDefault(), stepTab(-1)
   if (e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
-    const tabs = getState().tabs
+    const tabs = stripTabs()
     const target = e.key === "9" ? tabs[tabs.length - 1] : tabs[Number(e.key) - 1]
     if (target) {
       e.preventDefault()
@@ -466,6 +467,8 @@ export function installGlobal() {
       return getState().tabs.filter((t) => t.dirty).map((t) => docName(t))
     },
   }
+
+  startSession()
 
   // For testing from the console.
   window.__sign = {

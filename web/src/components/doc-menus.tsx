@@ -3,10 +3,10 @@ import { toast } from "sonner"
 import { DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from "@/components/ui/dropdown-menu"
 import type { LibEntry } from "@/lib/library"
 import { callNative, isNative } from "@/lib/native"
-import type { Tab } from "@/lib/types"
-import { activateTab, closeOtherTabs, closeTab, exportActive } from "@/state/docs"
+import type { Tab, Waiting } from "@/lib/types"
+import { closeOtherTabs, closeTab, exportActive, openTab } from "@/state/docs"
 import { exportRecent, openRecent, removeRecent } from "@/state/library"
-import { useApp } from "@/state/store"
+import { activeTab, useApp } from "@/state/store"
 
 /** "/Users/alex/Downloads/lease.pdf" as "~/Downloads/lease.pdf". */
 export const tildePath = (p: string) => p.replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
@@ -81,13 +81,14 @@ export function RecentMenuItems({ e, missing = false }: { e: LibEntry; missing?:
 }
 
 /** Export, find in Finder and close: for a tab, on right-click. Changes save on their own. */
-export function TabMenuItems({ tab }: { tab: Tab }) {
+export function TabMenuItems({ tab }: { tab: Tab | Waiting }) {
   const entry = useApp((s) => s.library.find((e) => e.id === tab.docId))
-  const others = useApp((s) => s.tabs.length > 1)
-  const source = entry?.source || tab.path
-  const act = (fn: () => unknown) => () => {
-    activateTab(tab.id)
-    void fn()
+  const others = useApp((s) => s.tabs.length + s.waiting.length > 1)
+  const source = entry?.source || ("path" in tab ? tab.path : "")
+  // A tab from last time is read first; if it couldn't be, there is nothing to act on.
+  const act = (fn: () => unknown) => async () => {
+    await openTab(tab.id)
+    if (activeTab()?.docId === tab.docId) void fn()
   }
   return (
     <>

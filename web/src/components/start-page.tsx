@@ -36,8 +36,8 @@ import { useBusy } from "@/lib/use-busy"
 import { cn } from "@/lib/utils"
 import { openDialog } from "@/state/docs"
 import { useFilesView } from "@/state/files-view"
-import { openRecent, removeRecent } from "@/state/library"
-import { setState, useApp } from "@/state/store"
+import { openRecent, removeRecent, reopenable } from "@/state/library"
+import { openDocIds, setState, useApp } from "@/state/store"
 import { runTool, type ToolKey } from "@/state/tools"
 
 function Art() {
@@ -422,7 +422,8 @@ function Recent({ recent }: { recent: LibEntry[] }) {
   const [filter, setFilter] = useState<Filter>("all")
   const [view, setView] = useState<View>(() => (load<string>("filesView", "grid") === "list" ? "list" : "grid"))
   const [all, setAll] = useState(false)
-  const openIds = useMemo(() => new Set(tabs.map((t) => t.docId)), [tabs])
+  const waiting = useApp((s) => s.waiting)
+  const openIds = useMemo(() => openDocIds({ tabs, waiting }), [tabs, waiting])
 
   const none = !recent.length
   const q = query.trim().toLowerCase()
@@ -638,9 +639,6 @@ function Files({ recent }: { recent: LibEntry[] }) {
     </div>
   )
 }
-
-/** What the browser can open again: saved copies, and in the Mac app any file opened before. */
-const reopenable = (e: LibEntry) => e.savedAt > 0 || (isNative && !!e.source)
 
 /** What shows when no document is: Files when it's open, otherwise the start page. */
 export function StartPage() {

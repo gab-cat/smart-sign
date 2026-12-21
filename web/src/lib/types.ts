@@ -121,4 +121,27 @@ export type Tab = {
   unlocked?: boolean
   /** Blanks (by `Blank.id`) the person said are not blanks: Still blank and the blank count skip them. */
   notBlanks?: string[]
+  /** Its place in the strip when it came back from last time, so tabs read later still land in order. */
+  rank?: number
+  /** Where it was scrolled last time, used the first time it shows. */
+  place?: Place
+}
+
+/** A spot in a document that holds at any zoom or window width: a page, and points down from its top. */
+export type Place = { page: number; y: number }
+
+/**
+ * A tab from last time whose document isn't read yet (state/session.ts). It looks and works like any
+ * other tab; choosing it reads the document. `id` is the document's own (Tab.docId).
+ */
+export type Waiting = {
+  id: string
+  docId: string
+  name: string
+  outName: string | null
+  view: Tab["view"]
+  /** 0 to fit the window, as in Tab. */
+  scale: number
+  place?: Place
+  rank: number
 }

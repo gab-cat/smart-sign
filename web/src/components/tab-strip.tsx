@@ -17,40 +17,45 @@ import { Tip } from "@/components/tip"
 import { importFromDevice, isNative } from "@/lib/native"
 import { docName } from "@/lib/signature"
 import { TOOLS, toolLabel } from "@/lib/tools"
-import type { Tab } from "@/lib/types"
+import type { Tab, Waiting } from "@/lib/types"
 import { useBusy } from "@/lib/use-busy"
 import { cn } from "@/lib/utils"
 import { closeTab, openDialog, showFiles, switchTab, toggleFiles } from "@/state/docs"
 import { useSavePhase } from "@/state/autosave"
 import { useFilesView } from "@/state/files-view"
 import { openRecent } from "@/state/library"
-import { useApp } from "@/state/store"
+import { openDocIds, stripTabs, useApp } from "@/state/store"
 import { runTool } from "@/state/tools"
 import { useEffect, useMemo, useRef, useState } from "react"
 
-/** The open tabs, plus ones just closed, kept in place for a moment so they can fold away. */
-function useTabsWithClosing(tabs: Tab[]) {
-  const [gone, setGone] = useState<{ tab: Tab; after: string | null }[]>([])
+type AnyTab = Tab | Waiting
+
+/**
+ * The open tabs, plus ones just closed, kept in place for a moment so they can fold away. Told apart by
+ * document, so a tab from last time stays the same tab once its document is read.
+ */
+function useTabsWithClosing(tabs: AnyTab[]) {
+  const [gone, setGone] = useState<{ tab: AnyTab; after: string | null }[]>([])
   const prev = useRef(tabs)
   useEffect(() => {
     const before = prev.current
     prev.current = tabs
-    const ids = new Set(tabs.map((t) => t.id))
-    const closed = before.flatMap((t, i): { tab: Tab; after: string | null }[] => (ids.has(t.id) ? [] : [{ tab: t, after: before[i - 1]?.id ?? null }]))
+    const ids = new Set(tabs.map((t) => t.docId))
+    const closed = before.flatMap((t, i): { tab: AnyTab; after: string | null }[] => (ids.has(t.docId) ? [] : [{ tab: t, after: before[i - 1]?.docId ?? null }]))
     if (!closed.length || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return
     setGone((g) => [...g, ...closed])
     setTimeout(() => setGone((g) => g.filter((x) => !closed.includes(x))), 170)
   }, [tabs])
   const out = tabs.map((tab) => ({ tab, leaving: false }))
   for (const g of gone) {
-    if (out.some((x) => x.tab.id === g.tab.id)) continue
-    const i = g.after ? out.findIndex((x) => x.tab.id === g.after) + 1 : 0
+    if (out.some((x) => x.tab.docId === g.tab.docId)) continue
+    const i = g.after ? out.findIndex((x) => x.tab.docId === g.after) + 1 : 0
     out.splice(i, 0, { tab: g.tab, leaving: true })
   }
   return out
 }
 
-function TabItem({ tab, active, leaving }: { tab: Tab; active: boolean; leaving?: boolean }) {
+function TabItem({ tab, active, leaving }: { tab: AnyTab; active: boolean; leaving?: boolean }) {
   const title = docName(tab)
   // Documents save themselves, so the dot only appears when a save failed.
   const failed = useSavePhase(tab.id) === "failed"
@@ -145,10 +150,11 @@ function OpenMenu() {
   const [busy, run] = useBusy()
   const library = useApp((s) => s.library)
   const tabs = useApp((s) => s.tabs)
+  const waiting = useApp((s) => s.waiting)
   const recent = useMemo(() => {
-    const open = new Set(tabs.map((t) => t.docId))
+    const open = openDocIds({ tabs, waiting })
     return library.filter((e) => !open.has(e.id) && (e.savedAt > 0 || (isNative && e.source))).slice(0, MENU_RECENT)
-  }, [library, tabs])
+  }, [library, tabs, waiting])
   return (
     <DropdownMenu>
       <Tip label="Open" keys="⌘ T">
@@ -196,8 +202,11 @@ function OpenMenu() {
 }
 
 export function TabStrip() {
-  const tabs = useTabsWithClosing(useApp((s) => s.tabs))
-  const activeId = useApp((s) => s.activeTabId)
+  const opened = useApp((s) => s.tabs)
+  const waiting = useApp((s) => s.waiting)
+  const tabs = useTabsWithClosing(useMemo(() => stripTabs({ tabs: opened, waiting }), [opened, waiting]))
+  // A tab being read is the selected one from the moment it's chosen.
+  const activeId = useApp((s) => s.tabs.find((t) => t.docId === s.opening)?.id ?? s.opening ?? s.activeTabId)
   // ⇧⌘O opens Files (as Finder opens Documents); again, it goes back. It listens before the page's
   // own ⌘O, which would otherwise open a file dialog too.
   useEffect(() => {
@@ -215,7 +224,7 @@ export function TabStrip() {
     <div data-drag role="tablist" aria-label="Open documents" className="flex h-10 min-w-0 shrink-0 items-center gap-1 pr-1">
       <FilesTab />
       {tabs.map(({ tab, leaving }) => (
-        <TabItem key={tab.id} tab={tab} active={!leaving && tab.id === activeId} leaving={leaving} />
+        <TabItem key={tab.docId} tab={tab} active={!leaving && tab.id === activeId} leaving={leaving} />
       ))}
       <OpenMenu />
     </div>

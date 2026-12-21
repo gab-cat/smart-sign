@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PasswordDialog } from "@/components/password-dialog"
 import { DocArea } from "@/components/doc-area"
 import { DocToolbar } from "@/components/doc-toolbar"
+import { Opening } from "@/components/opening"
 import { DrawDialog } from "@/components/draw-dialog"
 import { Organizer } from "@/components/organizer"
 import { SetDialog } from "@/components/set-dialog"
@@ -42,6 +43,7 @@ function useShownView(id: string | undefined, view: string | undefined) {
 
 function Panel() {
   const tab = useApp(activeTab)
+  const opening = useApp((s) => s.waiting.find((w) => w.id === s.opening))
   const dropping = useApp((s) => s.dropping)
   const { view, switched } = useShownView(tab?.id, tab?.view)
   return (
@@ -64,6 +66,8 @@ function Panel() {
             {view === "pages" ? <Organizer tab={tab} /> : <Viewer tab={tab} />}
           </PageTransition>
         </DocArea>
+      ) : opening ? (
+        <Opening key={opening.id} tab={opening} />
       ) : (
         <StartPage />
       )}

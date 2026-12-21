@@ -15,6 +15,11 @@ export function setFilesView(on: boolean) {
   listeners.forEach((l) => l())
 }
 
+/** Calls back whenever Files opens or closes. */
+export function onFilesView(l: () => void) {
+  listeners.add(l)
+}
+
 export function useFilesView() {
   return useSyncExternalStore(
     (l) => {

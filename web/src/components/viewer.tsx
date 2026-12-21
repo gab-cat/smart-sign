@@ -59,6 +59,7 @@ import { selectedIds, selectIds } from "@/state/docs"
 import { useBlanks } from "@/state/blanks"
 import { followGhost, GhostBody } from "@/components/snap-ghost"
 import { ensureLayout } from "@/state/item-clipboard"
+import { notePlace } from "@/state/session"
 import { snapsNow } from "@/state/snapping"
 
 const usePageInView = () => useSyncExternalStore(onPageInView, getPageInView)
@@ -636,6 +637,9 @@ export function Viewer({ tab }: { tab: Tab }) {
         if (list[mid] <= probe) lo = mid
         else hi = mid - 1
       }
+      // Kept for the next launch, in the page's own points: the window may be another size by then.
+      const { docId, scale } = tabRef.current
+      if (list.length && scale) notePlace(docId, { page: lo, y: Math.round((el.scrollTop - list[lo]) / scale) })
       setPageInView(Math.max(0, lo))
     })
   }
@@ -653,8 +657,12 @@ export function Viewer({ tab }: { tab: Tab }) {
     const page = takePendingPage()
     const target = page != null ? el.querySelector<HTMLElement>(`[data-page="${page}"]`) : null
     const saved = scrollMemory.get(tab.id)
+    // Back from last time: the spot it was left at, whatever size the window is now.
+    const place = saved == null ? tab.place : undefined
+    const left = place && el.querySelector<HTMLElement>(`[data-page="${Math.min(place.page, tab.pages.length - 1)}"]`)
     if (target) el.scrollTop = target.offsetTop - 24
     else if (saved != null) el.scrollTop = saved
+    else if (left) el.scrollTop = left.offsetTop + place!.y * tab.scale
     // Only on the first layout of this tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.id, !tab.scale])
