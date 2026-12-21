@@ -131,6 +131,7 @@ export function loadSets(): { sets: SigSet[]; activeSetId: string } {
         dateFormat: cleanDate(s.dateFormat ?? oldDate),
         style: cleanStyle(s.style ?? oldStyle),
         ...(isInk(s.ink) ? { ink: s.ink } : {}),
+        ...(Array.isArray(s.sides) ? { sides: s.sides.filter((x) => typeof x === "string") } : {}),
       }
     })
   } else {

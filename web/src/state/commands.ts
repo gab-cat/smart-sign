@@ -121,7 +121,7 @@ import {
   zoomOut,
 } from "./docs"
 import { isFilesView } from "./files-view"
-import { askMissing, dismissBlank, endReview, fillCurrent, focusOnPage, lastFilled, leaveBlank, missingNow, reviewing, reviewRemove, reviewStep, startReview, stepBlank } from "./finish"
+import { askMissing, canChangeSide, changeSide, dismissBlank, endReview, fillCurrent, focusOnPage, lastFilled, leaveBlank, missingNow, reviewing, reviewRemove, reviewStep, startReview, stepBlank } from "./finish"
 import { copyItems, pasteHereAt, saveAsDetail, detailLabelFor } from "./item-clipboard"
 import { openRecent, saveActive } from "./library"
 import { changeStyle, openSetDialog, selectSet, someoneElseSigns } from "./sets"
@@ -663,6 +663,18 @@ export const COMMANDS: CommandEntry[] = [
     run: (c) => c.tab && startReview(c.tab.id, lastFilled(c.tab.id)),
   },
   {
+    id: "changeSide",
+    label: "Change side…",
+    group: "This document",
+    icon: SignatureIcon,
+    words: "agreement contract client contractor landlord tenant which side sign as",
+    search: "typing",
+    sheet: false,
+    when: (c) => !!c.tab && canChangeSide(c.tab.id),
+    bar: { menu: "Edit", after: "reviewSmartFill" },
+    run: (c) => c.tab && changeSide(c.tab.id),
+  },
+  {
     id: "addMissing",
     label: "Add missing details…",
     group: "This document",
@@ -671,7 +683,7 @@ export const COMMANDS: CommandEntry[] = [
     search: "typing",
     sheet: false,
     when: (c) => !!c.tab && missingNow(c.tab.id).length > 0,
-    bar: { menu: "Edit", after: "reviewSmartFill" },
+    bar: { menu: "Edit", after: "changeSide" },
     run: (c) => c.tab && askMissing(c.tab.id),
   },
   {

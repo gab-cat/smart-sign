@@ -2,7 +2,7 @@
 
 Website: [gab-cat.github.io/smart-sign](https://gab-cat.github.io/smart-sign/). Download the [latest release](https://github.com/gab-cat/smart-sign/releases/latest/download/SmartSign.dmg).
 
-A 5 MB Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then export a signed copy. Smart Fill finds the blanks that ask for your details and fills them, using Apple Intelligence on the Mac when it's available.
+A 5 MB Mac app for signing PDFs. Place your signature and initials, fill in saved details like your name and the date, add text and check marks, then export a signed copy. Smart Fill finds the blanks that ask for your details and fills them.
 
 - **Welcome and tour.** The first time you open Smart Sign, a short welcome sets up your signature from your name and lets you pick Light or Dark. A tour on a practice form then shows where everything is. Run both again from Settings.
 - **Saves as you go, then Export.** Each document saves a moment after you change it, and Saving… then Saved shows beside its name. ⌘S saves at once. Everything you placed can still be moved, changed or removed later. Export (⌘E) writes the signed PDF for sending. Opening the same PDF again, or the PDF you exported from it, brings back your items, still editable. To start over from the file itself, choose Open the file as is in the message that appears.
@@ -12,7 +12,7 @@ A 5 MB Mac app for signing PDFs. Place your signature and initials, fill in save
 - **Drag and drop.** Drag your signature, initials, a detail, Text or a stamp from the sidebar onto the page, and it lands where you let go. Clicking an item and then the page works too. Press Esc to cancel a drag.
 - **Tabs.** Open several PDFs at once, each in its own tab. ⌘T opens another, ⌘W closes one, and ⌃Tab moves between them. Closing a tab or quitting saves first, and asks only if saving failed. A red dot on a tab means it couldn't be saved.
 - **PDF tools.** In Search (⌘K), in the + menu beside the tabs, and under the arrow beside Export: combine PDFs, convert images and Word, RTF or text files to PDF, compress, split into several files, and save pages as images or text. Pages view lets you reorder, turn, duplicate, delete and add pages by dragging thumbnails.
-- **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number. It reads lines, boxes and table cells, so values land on the blank and not on its caption, and signatures are sized to the line. When the form asks for details you haven’t saved, the result names them, and Add them fills those blanks and keeps the values in your details. Review steps through what Smart Fill placed: Return keeps each one, Delete removes it.
+- **Smart Fill.** Fills the blanks that ask for your details, including ones you added yourself, like an employee number. It reads lines, boxes and table cells, so values land on the blank and not on its caption, and signatures are sized to the line. It leaves places meant for someone else empty: a witness, a spouse, the preparer, your employer, the office’s own part of the form. When a contract has a signature block for each side and nothing says which is yours, it shows both blocks and asks. It takes the same side in the next contract, and says so; Change side… in the Edit menu fills the other one instead. When the form asks for details you haven’t saved, the result names them, and Add them fills those blanks and keeps the values in your details. Review steps through what Smart Fill placed: Return keeps each one, Delete removes it. It reads the PDF’s own text, so a scanned page has to be filled by hand.
 - **Forms.** Click a form field to type in it, tick a box, pick an option or sign. Smart Fill fills fields by their labels. When you export, the fields you filled become part of the page and the ones you didn't touch stay fillable. Rows of letter boxes take one character per box.
 - **Tab through a form.** Tab and ⇧Tab move from blank to blank and outline the one you're on. Type to fill it, or press S for your signature, I for initials, D for the date, C or X to mark a box. Once you've placed something, the toolbar shows how many blanks are left; click the count to go to the first. If something listed isn't a blank, remove it under Still blank, or right-click it and choose Not a blank.
 - **Snapping.** Text, signatures, the date and marks snap into a blank when you place or drag them near one. Hold ⌘ to place freely. To turn snapping off, use Snap into blanks in Settings or the View menu; then everything stays where you let go, and ⌘ snaps instead. A blank you right-click or reach with Tab is still filled. Lines drawn in white, which some exporters use for table borders, don’t count as blanks.
@@ -49,7 +49,7 @@ Many desktop apps are built with Electron, which puts a copy of the Chromium bro
 | The Mac program, for Apple silicon and Intel in one file | 1.4 MB |
 | The app icon | 0.4 MB |
 
-The same download runs natively on Apple silicon and Intel Macs with macOS 12.3 or later and Safari 16.4 or later, without Rosetta. There's no runtime, helper or account to set up, so every feature works on any Mac you install it on. Smart Fill uses Apple Intelligence on Macs that have it turned on, and label rules on the rest. Your signatures, details and saved documents stay on the Mac where you made them.
+The same download runs natively on Apple silicon and Intel Macs with macOS 12.3 or later and Safari 16.4 or later, without Rosetta. There's no runtime, helper or account to set up, so every feature works on any Mac you install it on. Smart Fill gives the same result on each one. Your signatures, details and saved documents stay on the Mac where you made them.
 
 ## Keyboard shortcuts
 
@@ -101,6 +101,11 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 This needs the Xcode command line tools and [Bun](https://bun.sh) (Node.js works too), and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
 
 The interface is a React app in `web/`. To work on it in a browser, run `bun install` and `bun run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents. `source/pages.swift` draws scanned pages with Quartz for the page view, which is about twice as fast as pdf.js for a page that is one big picture; every other page is drawn by pdf.js.
+
+Smart Fill is rules, in `web/src/lib`: `labels.ts` says what a label asks for and whose it is, `parties.ts` which signature block is the signer's, and `autofill.ts` reads the page and places the answers. After changing any of them, run both of these in `web/`:
+
+- `bun run test` fills small forms drawn in the tests, one for each layout that has caught it out.
+- `bun run calibrate` fills 170 public tax, immigration, job, medical, school and contract forms and lists every fill that differs from `web/tests/calibration.json`. It downloads the forms the first time, into `.cache/forms`. Look at each change, then save them with `bun run calibrate --accept`. To see how it does on forms it hasn't been tuned on, check new ones by eye before adding them.
 
 ## Website
 

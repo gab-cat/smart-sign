@@ -35,7 +35,7 @@ if [ -n "${UPDATE_REPO:-}" ]; then
   plutil -replace SignUpdatePublicKey -string "$key" "$plist"
 fi
 
-flags=(-O -swift-version 5 -Xlinker -weak_framework -Xlinker FoundationModels)
+flags=(-O -swift-version 5)
 [ "${RELEASE:-}" = 1 ] || flags+=(-D SIGN_DEV)
 
 # A fingerprint of everything that goes into a compiled file, to reuse it from SWIFT_CACHE.

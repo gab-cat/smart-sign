@@ -253,14 +253,9 @@ function ViewSwitch({ tab, at }: { tab: Tab; at: SwitchAt }) {
 
 function SmartFillButton() {
   const filling = useApp((s) => s.filling)
-  const ai = useApp((s) => s.aiState)
-  const label =
-    ai === "appleIntelligenceNotEnabled"
-      ? "Places your details where this document asks for them. Turn on Apple Intelligence in System Settings to find more kinds of fields."
-      : "Places your details where this document asks for them"
   return (
-    <Tip label={label} keys="⇧ ⌘ F">
-      <Button data-tour="smartfill" variant="outline" className="w-[128px]" disabled={filling} aria-busy={filling} onClick={smartFill}>
+    <Tip label="Places your details where this document asks for them" keys="⇧ ⌘ F">
+      <Button data-tour="smartfill" variant="outline" className="w-[128px]" disabled={filling} aria-busy={filling} onClick={() => smartFill()}>
         {filling ? <Spinner /> : <TextboxIcon />}
         {filling ? "Smart Filling" : "Smart Fill"}
       </Button>

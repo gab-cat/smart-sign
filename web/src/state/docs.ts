@@ -1,5 +1,5 @@
 import { toast } from "sonner"
-import { cellsAt, fieldBlank, findMatches, layoutNow, placeInBlank, placeMatches, type Blank, type FillWhat } from "@/lib/autofill"
+import { cellsAt, fieldBlank, fillPlaces, layoutNow, layoutOf, placeInBlank, planFill, type Blank, type FillWhat } from "@/lib/autofill"
 import { fieldsNow, fieldsOf, hiddenFields, onField, repairForm, type Field } from "@/lib/fields"
 import { clamp, formatDate, LINE_HEIGHT, newId } from "@/lib/constants"
 import { b64ToBytes, bytesToB64, callNative, isNative, saveFile, type NativeFile } from "@/lib/native"
@@ -28,7 +28,7 @@ import { imageBoxes } from "@/lib/page-objects"
 import { isFilesView, setFilesView } from "./files-view"
 import { crossfade } from "@/lib/crossfade"
 import { saveNow } from "./autosave"
-import { blanksNote, movedNotBlanks, smartFillResult, snapPlace } from "./finish"
+import { asSmart, blanksNote, hasRun, movedNotBlanks, sideOf, smartFillResult, smartFilled, snapPlace } from "./finish"
 import { afterExport, forgetDoc, noteOpened, openSaved } from "./library"
 import { dropDestination, pickSave, printBytes, shareBytes, writeProtected } from "@/lib/native"
 import { showExported } from "@/components/export-notice"
@@ -332,8 +332,9 @@ export function dropEmptyText(id: number, undoDepth: number) {
 }
 
 const copyOf = (a: Anno, over: Partial<Anno>): NewAnno => {
-  const { id: _id, ...rest } = a
-  void _id
+  // A copy made by hand stays when Smart Fill takes its own work back.
+  const { id: _id, smart: _smart, ...rest } = a
+  void [_id, _smart]
   return { ...rest, ...over, ...(a.type === "text" ? { fresh: false } : {}) } as NewAnno
 }
 
@@ -838,7 +839,12 @@ export function setView(view: Tab["view"]) {
 }
 
 // ---------- Smart Fill ----------
-export async function smartFill() {
+/**
+ * Fills the active document with the active set. An agreement with a place for each side is asked about
+ * first, unless the words, an earlier pick or `side` say which one is the signer's. With `redo` it takes
+ * back what the last run placed, for another side.
+ */
+export async function smartFill({ side, redo }: { side?: string; redo?: boolean } = {}) {
   const s = getState()
   const t = activeTab(s)
   if (!t) {
@@ -849,12 +855,9 @@ export async function smartFill() {
   commitEditing()
   if (t.view !== "sign") updateTab(t.id, { view: "sign" })
   const set = activeSet(s)
-  setState({ mode: null, filling: true, selected: null })
+  setState({ mode: null, filling: true, selected: null, sides: null })
   try {
-    const [{ matches, layout }, form] = await Promise.all([
-      findMatches(t.pages, set, s.aiState === "available"),
-      fieldsOf(t.pages, t.doc).catch(() => null),
-    ])
+    const [layout, form] = await Promise.all([layoutOf(t.pages), fieldsOf(t.pages, t.doc).catch(() => null)])
     // Reading the pages takes a moment. Whatever happened meanwhile, the result only goes into
     // the document it was read from, and only if its pages and the details used are unchanged.
     const now = getState()
@@ -868,19 +871,26 @@ export async function smartFill() {
       toast("Your details changed while Smart Fill ran. Run Smart Fill again.")
       return
     }
-    const props = placeMatches(matches, layout, x.pages, set, x.annos, form?.fields, x.cleared)
     const fields = form?.fields || []
-    if (!props.length) {
-      const hasAny = set.signature || set.details.some((d) => d.key.trim() && d.value.trim())
-      // With nothing missing, the result reads as it always has. See state/finish.
-      smartFillResult({ tabId: x.id, ids: [], filled: "", layout, fields, set, none: hasAny ? "Found no empty fields for your details." : "Add your details first." })
+    const plan = planFill(layout, fields, set, side ?? sideOf(x.id))
+    // With its work undone, the side it took before is asked about again.
+    const ask = plan.parties.ask || (hasRun(x.id) && sideOf(x.id) == null ? plan.parties.sides : null)
+    if (ask?.length && side == null) {
+      const rest = fillPlaces(planFill(layout, fields, set, ""), layout, set, x.annos, fields, x.cleared).items.length > 0
+      setState({ sides: { tabId: x.id, sides: ask, now: null, rest } })
       return
     }
-    const ids = addAnnos(props, { select: false, tabId: x.id })
+    const gone = new Set(redo ? smartFilled(x.id) : [])
+    const kept = gone.size ? x.annos.filter((a) => !gone.has(a.id)) : x.annos
+    const { items, places } = fillPlaces(plan, layout, set, kept, fields, x.cleared)
+    if (gone.size) {
+      checkpoint(x.id)
+      updateTab(x.id, { annos: kept, dirty: true })
+    }
+    const ids = addAnnos(asSmart(items, plan), { select: false, tabId: x.id, checkpoint: !gone.size })
     const shown = now.activeTabId === x.id
-    if (shown) setState({ flash: ids })
-    const filled = `Filled ${ids.length} ${ids.length === 1 ? "place" : "places"}${shown ? "" : ` in ${docName(x)}`}.`
-    smartFillResult({ tabId: x.id, ids, filled, layout, fields, set })
+    if (shown && ids.length) setState({ flash: ids })
+    smartFillResult({ tabId: x.id, ids, count: places.length, where: shown ? "" : ` in ${docName(x)}`, plan, layout, fields, set })
   } catch (err) {
     console.error(err)
     toast.error("Could not read the text in this PDF.")

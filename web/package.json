@@ -9,7 +9,9 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc -b",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "bun test tests",
+    "calibrate": "bun tests/calibrate.ts"
   },
   "dependencies": {
     "@animate-ui/react": "^2.5.1",

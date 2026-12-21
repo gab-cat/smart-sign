@@ -7,76 +7,6 @@ import Cocoa
 import CryptoKit
 import UniformTypeIdentifiers
 import WebKit
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
-
-// MARK: Apple Intelligence (on-device model, macOS 26+)
-
-#if canImport(FoundationModels)
-@available(macOS 26.0, *)
-enum FieldFinder {
-    static var status: String {
-        switch SystemLanguageModel.default.availability {
-        case .available: return "available"
-        case .unavailable(let reason): return "\(reason)"
-        }
-    }
-
-    static let instructions = """
-    You find the places in a document where the person signing it must fill in their own details. \
-    You get the document's short lines, each with an id. A line of underscores is a blank to write on. \
-    Return one field for each label that asks the signer for one of the listed kinds. \
-    Use the kind signatureOverName only for captions that mention a name, such as "Signature over printed name". \
-    A label that just says "Signature" or "Signed" is the kind signature. \
-    Labels may be short forms, such as "Emp. No." or "Employee #" for an employee number, or "Dept." for department. \
-    Use blank "above" when the label is a caption under a blank line, and "right" when the blank follows the label. \
-    Skip labels meant for someone else, such as a witness, a notary or the other party. \
-    Only use line ids that appear in the document. If nothing matches, return an empty list.
-    """
-
-    /// lines: (id, text) pairs. Returns [lineId, label, kind, blank] dictionaries.
-    static func find(lines: [(String, String)], kinds: [String], signer: String) async throws -> [[String: String]] {
-        let field = DynamicGenerationSchema(
-            name: "Field",
-            description: "A place where the signer writes something",
-            properties: [
-                .init(name: "lineId", description: "Id of the line that holds the label, such as L12",
-                      schema: DynamicGenerationSchema(type: String.self)),
-                .init(name: "label", description: "The label words, copied exactly from that line",
-                      schema: DynamicGenerationSchema(type: String.self)),
-                .init(name: "kind", description: "What the signer should put there",
-                      schema: DynamicGenerationSchema(name: "Kind", anyOf: kinds)),
-                .init(name: "blank", description: "right: the blank follows the label. above: the label is a caption under a blank line.",
-                      schema: DynamicGenerationSchema(name: "Blank", anyOf: ["right", "above"])),
-            ]
-        )
-        let root = DynamicGenerationSchema(name: "Fields", properties: [
-            .init(name: "fields", schema: DynamicGenerationSchema(arrayOf: DynamicGenerationSchema(referenceTo: "Field"), maximumElements: 40)),
-        ])
-        let schema = try GenerationSchema(root: root, dependencies: [field])
-        let session = LanguageModelSession(instructions: instructions)
-        let doc = lines.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
-        let prompt = (signer.isEmpty ? "" : "The signer is \(signer).\n")
-            + "Kinds: \(kinds.joined(separator: ", "))\n\nDocument lines:\n\(doc)"
-        let response = try await session.respond(
-            to: prompt, schema: schema,
-            options: GenerationOptions(sampling: .greedy)
-        )
-        guard case .structure(let props, _) = response.content.kind,
-              let list = props["fields"], case .array(let items) = list.kind else { return [] }
-        return items.compactMap { item -> [String: String]? in
-            guard case .structure(let p, _) = item.kind else { return nil }
-            func text(_ key: String) -> String? {
-                if case .string(let s)? = p[key]?.kind { return s }
-                return nil
-            }
-            guard let id = text("lineId"), let label = text("label"), let kind = text("kind") else { return nil }
-            return ["lineId": id, "label": label, "kind": kind, "blank": text("blank") ?? "right"]
-        }
-    }
-}
-#endif
 
 /// The name people see: "Smart Sign".
 let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Smart Sign"
@@ -982,35 +912,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         case "theme":
             applyTheme(body["value"] as? String ?? "system")
             replyHandler(true, nil)
-
-        case "aiStatus":
-            #if canImport(FoundationModels)
-            if #available(macOS 26.0, *) { replyHandler(FieldFinder.status, nil); return }
-            #endif
-            replyHandler("unsupported", nil)
-
-        case "aiFields":
-            #if canImport(FoundationModels)
-            if #available(macOS 26.0, *) {
-                let raw = body["lines"] as? [[String: Any]] ?? []
-                let lines = raw.compactMap { l -> (String, String)? in
-                    guard let id = l["id"] as? String, let text = l["text"] as? String else { return nil }
-                    return (id, text)
-                }
-                let kinds = body["kinds"] as? [String] ?? []
-                let signer = body["signer"] as? String ?? ""
-                Task { @MainActor in
-                    do {
-                        let fields = try await FieldFinder.find(lines: lines, kinds: kinds, signer: signer)
-                        replyHandler(["fields": fields], nil)
-                    } catch {
-                        replyHandler(["error": error.localizedDescription], nil)
-                    }
-                }
-                return
-            }
-            #endif
-            replyHandler(["error": "Apple Intelligence isn’t available on this Mac."], nil)
 
         case "appInfo":
             replyHandler(["version": updater.currentVersion, "updates": updater.isEnabled, "autoUpdate": updater.automatic], nil)

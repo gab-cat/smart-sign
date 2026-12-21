@@ -1,0 +1,2246 @@
+{
+ "blanks": {
+  "found": 2600,
+  "of": 4274,
+  "right": 2943,
+  "listed": 3299
+ },
+ "forms": [
+  {
+   "name": "au-les",
+   "url": "https://canada.highcommission.gov.au/files/otwa/June%202018%20-%20Application%20form%20for%20Locally%20Engaged%20Staff%20Employment.pdf",
+   "sha256": "2005ced96b3d46d4e4f7fd48ccca9b60060422ba0f83819171951428e68457a6",
+   "fills": [
+    "p1 firstName 145,371 First name",
+    "p1 lastName 145,394 Last name",
+    "p1 phone 145,416 Telephone",
+    "p1 email 145,439 Email",
+    "p1 address 144,461 Address",
+    "p1 zip 379,507 Postcode/Zip",
+    "p7 date 106,395 Date"
+   ]
+  },
+  {
+   "name": "au-passport",
+   "url": "https://japan.embassy.gov.au/files/tkyo/B11%20General%20Declaration%20form.pdf",
+   "sha256": "e1f907577224a476c5eb1e9189f0db9ee5b1af973691be49a9b1324b9c4eb585",
+   "fills": [
+    "p1 name 218,189 Your full name",
+    "p1 address 158,238 Your current address"
+   ]
+  },
+  {
+   "name": "bos-berkeley",
+   "url": "https://live-wp-sa-sls-1.pantheon.berkeley.edu/wp-content/uploads/2020/09/Form-Auto-Bill-of-Sale.pdf",
+   "sha256": "c7b30b3cdbf58087df21a1dcb8fceba7cf3ce44bf4d952be04491635dff49944",
+   "fills": []
+  },
+  {
+   "name": "bos-larimer",
+   "url": "https://www.larimer.gov/sites/default/files/lcvl05_bill_of_sale_for_a_motor_vehicle.pdf",
+   "sha256": "9408e32496576d3d17c58229b7cc554af3ba0d8fa4d45fde30e01763ea4f5748",
+   "fills": [],
+   "sides": [
+    "Buyer",
+    "Seller"
+   ]
+  },
+  {
+   "name": "bos-wa",
+   "url": "https://dol.wa.gov/forms/view/420065",
+   "sha256": "ab8ed908ed2748aa9c19908625bdb48f408f1c801005357745c708b29fbe5c59",
+   "fills": []
+  },
+  {
+   "name": "ca-de4",
+   "url": "https://edd.ca.gov/siteassets/files/pdf_pub_ctr/de4.pdf",
+   "sha256": "6d1e24c7081e4eab4d3380f197a87129b657f77bfb9be6a88784f536320e9e37",
+   "fills": [
+    "p1 name 40,139 First, Middle, Last Name",
+    "p1 ssn 310,139 Social Security Number",
+    "p1 address 40,170 Address",
+    "p1 city 40,197 City",
+    "p1 zip 252,197 ZIP Code",
+    "p1 date 457,406 Enter the date as a two-digit month / two-digit ",
+    "p1 signature 136,419 Employee’s Signature"
+   ]
+  },
+  {
+   "name": "ca-dmv-reg256",
+   "url": "https://www.dmv.ca.gov/portal/file/statement-of-facts-reg-256-pdf/",
+   "sha256": "0786e009ae3bdd221f7b6daee4f23bda47801f9d3dd81207a0e172166fc23b68",
+   "fills": [
+    "p1 address 37,708 Enter Address.",
+    "p1 city 37,731 Enter City.",
+    "p1 zip 491,731 Enter zip code.",
+    "p2 name 69,259 Enter your first and last name.",
+    "p2 lastName 35,705 Enter your last name.",
+    "p2 firstName 195,705 Enter first name.",
+    "p2 middleName 318,705 Enter MIDDLE NAME.",
+    "p2 phone 467,705 Enter phone number.",
+    "p2 date 428,729 Enter signature date.",
+    "p2 signature 46,746 X"
+   ]
+  },
+  {
+   "name": "ca-dmv-reg343",
+   "url": "https://www.dmv.ca.gov/portal/file/application-for-title-or-registration-reg-343-pdf/",
+   "sha256": "b416e61e342a464a54a35a2b554934f54a485e17c2f0b4aafff739dbaf4164e7",
+   "fills": [
+    "p2 signature 224,678 X"
+   ]
+  },
+  {
+   "name": "cms-1490s",
+   "url": "https://www.cms.gov/medicare/cms-forms/cms-forms/downloads/cms1490s-english.pdf",
+   "sha256": "baad33f7ab53097d77ff95f37f49b46d1a8dce143c4cf518e3f1da3e79269f34",
+   "fills": [
+    "p1 birthDate 331,547 Date of Birth (mm/dd/yyyy)",
+    "p1 address 37,578 Street address (or P.O. Box - include apartment ",
+    "p1 city 37,609 City",
+    "p1 zip 493,610 Zip Code",
+    "p1 phone 37,643 Telephone Number",
+    "p3 date 311,139 Date Signed (mm/dd/yyyy)",
+    "p3 signature 37,139 Section 4 - Signature. I declare under penalty o"
+   ]
+  },
+  {
+   "name": "cms-40b",
+   "url": "https://www.cms.gov/medicare/cms-forms/cms-forms/downloads/cms40b-e.pdf",
+   "sha256": "c991595989dafd5bff332bef16bc8f18bf2263db0799b738bdb9c528d51cf470",
+   "fills": [
+    "p2 address 36,199 3. Mailing address. Number and street, P.O. Box,",
+    "p2 city 39,229 City",
+    "p2 zip 471,228 5 digit ZIP code",
+    "p2 email 253,261 5. Email address",
+    "p3 date 431,77 2. Date signed. 2 digit month",
+    "p3 signature 35,77 Section 3: Signature(s). 1. Signature of applica"
+   ]
+  },
+  {
+   "name": "cms-l564",
+   "url": "https://www.cms.gov/medicare/cms-forms/cms-forms/downloads/cms-l564e.pdf",
+   "sha256": "dcfb1763ca8e5ab678271366cd69c255f8429a73f39283a19fbf3b6aad5d6070",
+   "fills": [
+    "p2 name 39,134 Section A: To be completed by person signing up ",
+    "p2 ssn 371,136 Applicant’s Social Security Number (S.S.N.). Fir"
+   ]
+  },
+  {
+   "name": "cr-maynooth",
+   "url": "https://www.maynoothuniversity.ie/sites/default/files/assets/document//APPLICATION%20TO%20OPEN%20CREDIT%20ACCOUNT%20Form.pdf",
+   "sha256": "104598fe9c6e2c2f8e608646fea7c41765343c6097916bbd1a70c1335f357cc6",
+   "fills": [
+    "p1 address 94,148 Address",
+    "p1 phone 52,204 Telephone No:",
+    "p1 email 52,313 Email:",
+    "p1 address 144,372 Registered Address",
+    "p1 name 298,473 Name:",
+    "p1 address 298,496 Address:"
+   ]
+  },
+  {
+   "name": "dd-adp",
+   "url": "https://support.adp.com/adp_payroll/content/hybrid/VerA/@banks/doc/pdf/FSDDenroll.pdf",
+   "sha256": "fe55895d1778618b6f570b0e1cc057345079b150fe79fd040b180407f9b10e30",
+   "fills": [
+    "p1 name 93,409 Legal Name",
+    "p1 date 506,440 Date Signed",
+    "p1 signature 79,440 Signature"
+   ]
+  },
+  {
+   "name": "dd-alleg",
+   "url": "https://sites.allegheny.edu/human-resources/files/2024/06/Authorization-for-Payroll-Direct-Deposit.pdf",
+   "sha256": "e285731c1d11a53ce568769d6bfe8003186b6a2beccaab5472daafcea669defb",
+   "fills": [
+    "p1 name 152,184 Employee Name:",
+    "p1 date 388,699 Date:",
+    "p1 signature 119,699 Signature:"
+   ]
+  },
+  {
+   "name": "dd-chase",
+   "url": "https://Chase.com/content/dam/chase-ux/documents/digital/45969_directdeposit.pdf",
+   "sha256": "b579284b111d332769e5ae4bd8d4576249d6306f4c7da983c23f02dc3e1be0fa",
+   "fills": [
+    "p1 name 36,121 Customer name",
+    "p1 address 36,160 Address",
+    "p1 company 87,521 Name of business",
+    "p1 date 430,593 Date",
+    "p1 signature 36,615 Customer signature"
+   ]
+  },
+  {
+   "name": "dd-csulb",
+   "url": "https://www.csulb.edu/sites/default/files/document/direct_deposit_enrollment_form_0.pdf",
+   "sha256": "6b6871546bc0a78299ef001d0022fb4448ae9cb74ec744f863700bb8e906be62",
+   "fills": [
+    "p1 lastName 49,136 Last Name",
+    "p1 firstName 279,136 First Name",
+    "p1 date 500,738 Date",
+    "p1 signature 49,738 Employee Signature"
+   ]
+  },
+  {
+   "name": "dd-down",
+   "url": "https://www.downstate.edu/about/our-administration/finance/faculty-student-association/_documents/paychex-direct-deposit-form-dp0002.pdf",
+   "sha256": "2cf6de1f4d2e8252551533c7d6b503a6e32ae945a63a47b2efbc959ace55ac5c",
+   "fills": [
+    "p1 name 154,83 Employee/Worker Name",
+    "p1 name 317,175 Account holder's Name",
+    "p1 name 316,299 Account holder's Name",
+    "p1 name 316,423 Accountholder's Name",
+    "p1 date 422,627 Date",
+    "p1 signature 175,638 Employee/Worker Signature"
+   ]
+  },
+  {
+   "name": "dd-fit",
+   "url": "https://cdn.fitsmallbusiness.com/Direct-Deposit-Authorization-Form-aa4dc0f1.pdf",
+   "sha256": "aa4dc0f10882c720447daf2fc603495e912cf7601ffd8c8823b9b1fbf39c0058",
+   "fills": [
+    "p1 name 140,194 Legal Name:",
+    "p1 ssn 194,219 Social Security Number:",
+    "p1 employeeNumber 449,219 Employee Number:",
+    "p1 date 414,698 Date:",
+    "p1 signature 179,698 Employee Signature:"
+   ]
+  },
+  {
+   "name": "dd-intuit",
+   "url": "https://static.onlinepayroll.intuit.com/flhelp/595/P007_FSP/Content/Resources/PDFs/Authorization_for_Direct_Deposit_IFSP.pdf",
+   "sha256": "4b6a6e53b043d29c91aa9d43c4f95447fbf31f4a1f1cf511218045fb938d1357",
+   "fills": [
+    "p1 employeeNumber 440,708 Employee ID",
+    "p1 name 93,729 Print name",
+    "p1 date 389,730 Date",
+    "p1 signature 143,708 Authorized signature"
+   ]
+  },
+  {
+   "name": "dd-nez",
+   "url": "https://nezperce.org/wp-content/uploads/2024/12/Direct-Deposit-Auth-Form-10.01.24-Non-Fill.pdf",
+   "sha256": "bfb5ad264c4baef25ff54ca85613bef8275d6de639efc910f908a300fc0a851c",
+   "fills": [
+    "p1 date 58,91 Date:",
+    "p1 name 209,91 Employee:",
+    "p1 employeeNumber 485,91 Employee #:",
+    "p1 date 329,699 Date",
+    "p1 signature 45,699 Employee Signature"
+   ]
+  },
+  {
+   "name": "dd-paychex",
+   "url": "https://www.paychex.com/es/sites/default/files/2025-07/direct-deposit-enrollment.pdf",
+   "sha256": "91623cf56da22c64438e967bc0a88d69f5076ef844d78648d11759109c795ff1",
+   "fills": [
+    "p1 name 117,192 Account Holders Name",
+    "p1 date 437,615 Date",
+    "p1 signature 133,616 Employee/Worker Signature:"
+   ]
+  },
+  {
+   "name": "dol-wh380e",
+   "url": "https://web.archive.org/web/2024id_/https://www.dol.gov/sites/dolgov/files/WHD/legacy/files/WH-380-E.pdf",
+   "sha256": "fbeab59d7b9a0928eb50c661f0e607d368d421ff661dde01f14ca1fff4e333da",
+   "fills": [
+    "p1 jobTitle 118,397 Employee's job title",
+    "p2 name 99,27 Employee Name",
+    "p3 name 99,27 Employee Name",
+    "p4 name 99,29 Employee Name"
+   ]
+  },
+  {
+   "name": "exp-arizona",
+   "url": "https://finance.arizona.edu/sites/default/files/2025-05/employee_reimbursement_request.pdf",
+   "sha256": "44163f9d51687c7f2e7190ad3fb779bd083b91fbe0e1d103d3e33f88c205f1bd",
+   "fills": [
+    "p1 date 58,81 Date",
+    "p1 name 32,129 NAME",
+    "p1 phone 468,155 PHONE NUMBER",
+    "p1 date 501,657 DATE",
+    "p1 signature 86,657 SIGNATURE"
+   ]
+  },
+  {
+   "name": "exp-uiw",
+   "url": "https://my.uiw.edu/accountspayable/_docs/expense-reimbursement-form.pdf",
+   "sha256": "0564231580231bee6efdc1745afcaa32a6d16f2e2955b07cf56f71598ca0c919",
+   "fills": [
+    "p1 phone 467,137 PHONE",
+    "p1 address 144,155 HOME ADDRESS",
+    "p1 city 298,155 CITY",
+    "p1 zip 487,155 ZIP CODE",
+    "p1 date 480,599 Date"
+   ]
+  },
+  {
+   "name": "exp-uky",
+   "url": "https://gws.as.uky.edu/sites/default/files/Employee%20Expense%20Reimbursement.pdf",
+   "sha256": "d3564538cb41098fcf7afff57a6ecdd2eac65644143ac6f22f99aedcc492448e",
+   "fills": [
+    "p1 name 50,98 Name:",
+    "p1 name 401,98 Dept. Name:",
+    "p1 phone 384,156 Phone #:",
+    "p1 email 372,171 Email:",
+    "p1 date 499,523 Date",
+    "p1 signature 135,523 Employee's Signature"
+   ]
+  },
+  {
+   "name": "fac-hayward",
+   "url": "https://hayward-ca.gov/sites/default/files/documents/City-Hall-Rental-Agreement-2023.pdf",
+   "sha256": "ac81b87df989f22f1a72fa506de0f71765f0377d63e342e7822285c3594d291f",
+   "fills": [
+    "p1 date 386,64 TODAY’S DATE:",
+    "p1 phone 309,197 Phone",
+    "p1 signature 156,744 AUTHORIZED LESSEE SIGNATURE:"
+   ]
+  },
+  {
+   "name": "fac-lemon",
+   "url": "https://www.lemongrove.ca.gov/media/dmwfk5wi/facility-use-application-2.pdf",
+   "sha256": "f2cf7e54a016f245320383968b407704a17abffa51756f2a7d86c5835e627fe8",
+   "fills": [
+    "p1 name 153,111 Applicant’s Full Name:",
+    "p1 company 178,136 Organization (If applicable):",
+    "p1 address 87,162 Address:",
+    "p1 city 330,162 City:",
+    "p1 zip 519,162 Zip:",
+    "p1 phone 274,204 Cell No.:",
+    "p1 email 440,204 E-mail:",
+    "p1 date 425,719 Date",
+    "p1 signature 42,719 Applicant Signature"
+   ]
+  },
+  {
+   "name": "free-la",
+   "url": "https://wagesla.lacity.gov/sites/g/files/wph1941/files/2025-03/FWPO%20Sample%20Contract%20FINAL%208-8-2024.pdf",
+   "sha256": "b3a136d8b4397fc1a509930bd4550167c81cf34b24097e9ff2c37df6e63f2561",
+   "fills": [],
+   "sides": [
+    "Hiring Entity",
+    "Second signature",
+    "Freelance Worker",
+    "Fourth signature"
+   ]
+  },
+  {
+   "name": "free-nyc",
+   "url": "https://www.nyc.gov/assets/dca/downloads/pdf/workers/Model-Contract-Freelance.pdf",
+   "sha256": "0c0f70d2c0c4aae4664319b9dc5129cc711f58b1ac596ff7dbeeb19d4dfab38a",
+   "fills": [],
+   "sides": [
+    "Hiring Party",
+    "Freelance Worker"
+   ]
+  },
+  {
+   "name": "gym-mnu",
+   "url": "https://mnu.edu.mv/wp-content/uploads/2022/09/MNU-Gym-Membership-Form.pdf",
+   "sha256": "95b079735e6ae43a5dc69ad3e6764040b7fb03ba3597d6aaf0258b3a4e8606d9",
+   "fills": [
+    "p1 name+address 76,186 Full Name and Address",
+    "p1 birthDate 157,217 Date of Birth",
+    "p1 phone 377,260 Mobile No.",
+    "p1 email 157,281 Email Address",
+    "p1 jobTitle 157,365 Position",
+    "p1 date 157,573 Date",
+    "p1 signature 393,573 Signature"
+   ]
+  },
+  {
+   "name": "hr-jmu",
+   "url": "https://www.jmu.edu/financeoffice/sample/emp_equip_loan_agreemt_sample.pdf",
+   "sha256": "5ff38703acc92771a82d17524ab567431c21ff87db4d5f83027b47c277032885",
+   "fills": [
+    "p1 date 459,589 Date:",
+    "p1 signature 113,589 Signature:"
+   ]
+  },
+  {
+   "name": "ic-calstate",
+   "url": "https://www.calstatela.edu/sites/default/files/independent_contactor_agreement%202024.pdf",
+   "sha256": "94c0ff017f9bea2579d8329ce97db8f07457d636579a9d07afb892f6702fef33",
+   "fills": [
+    "p1 department 258,476 Department"
+   ],
+   "sides": [
+    "UAS Project Authorized Signer",
+    "Contractor"
+   ]
+  },
+  {
+   "name": "ic-frostburg",
+   "url": "https://www.frostburg.edu/foundation/_files/pdfs/fsuf_independent_contractor_agreement.pdf",
+   "sha256": "3c69e1b6a82f7d4578d66bc821f33f734dcc2e8d3d9dd149e04ee975ee90ed34",
+   "fills": [
+    "p1 address 72,620 Address line 1",
+    "p1 ssn 119,709 SSN/TIN",
+    "p2 name 80,86 Contractor's Name",
+    "p2 date 396,330 Date",
+    "p2 signature 72,359 (Signature)"
+   ]
+  },
+  {
+   "name": "ic-osu",
+   "url": "https://english.osu.edu/sites/english.osu.edu/files/2019IndependentContractorAgreement.pdf",
+   "sha256": "0433d9be9f8f491b9f84a48196ecb1530d348c764ea7812d37d440fc012467bd",
+   "fills": [],
+   "sides": [
+    "Left signature",
+    "The Ohio State University"
+   ]
+  },
+  {
+   "name": "ica-fsb",
+   "url": "https://fitsmallbusiness.com/wp-content/uploads/2023/08/Independent-Contractor-Agreement-Template.pdf",
+   "sha256": "feb5297e25b09d362768982be5fdd34ef82d421d1685c7c652584303d16b451b",
+   "fills": [],
+   "sides": [
+    "Company",
+    "Contractor"
+   ]
+  },
+  {
+   "name": "ica-gdoc",
+   "url": "https://docs.google.com/document/d/1N8EpQUxOne5Z0OB6Pz3lfdrhy5C6ZDCM/export?format=pdf",
+   "sha256": "5ef2091024414de6069c99991181d3a23688dec54b788171a0418a5497b05464",
+   "fills": [],
+   "sides": [
+    "Client",
+    "Contractor"
+   ]
+  },
+  {
+   "name": "ica-gdoc2",
+   "url": "https://docs.google.com/document/d/19AxAB7n5-MgX-dkhGVPiiEP0VeG0NZvaTWU_knNUXns/export?format=pdf",
+   "sha256": "8d9fc7315751909b560190d904f76f32700815866d59d51ecf9a2cbab7a3593c",
+   "fills": [],
+   "sides": [
+    "Contractor",
+    "Client"
+   ]
+  },
+  {
+   "name": "irs-1040",
+   "url": "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+   "sha256": "b9c7d6f6027374fdd5dc4688bd9c8b1098084fabe719910aa2607c8e897ee2ef",
+   "fills": [
+    "p1 firstName+middleInitial 36,94 Your first name and middle initial",
+    "p1 lastName 253,94 Last name",
+    "p1 ssn 469,94 Your social security number",
+    "p1 address 36,142 Home address",
+    "p1 city 36,166 City, town, or post office",
+    "p1 zip 397,166 ZIP code",
+    "p2 jobTitle 311,664 Your occupation",
+    "p2 phone 128,703 Phone no.",
+    "p2 email 310,703 Email address",
+    "p2 date 259,662 Date",
+    "p2 signature 90,662 Your signature"
+   ]
+  },
+  {
+   "name": "irs-1310",
+   "url": "https://www.irs.gov/pub/irs-pdf/f1310.pdf",
+   "sha256": "c8ee1ef5368003ff3c3a138c1d415153715a9e3f18feb8fcca9edab4dec97cc6",
+   "fills": [
+    "p1 name 36,154 Name of person claiming refund",
+    "p1 ssn 455,154 Your social security number",
+    "p1 address 36,178 Address of person claiming refund",
+    "p1 city 36,202 City, town, or post office",
+    "p1 zip 483,202 ZIP code",
+    "p1 phone 101,468 Phone no. (optional)",
+    "p1 date 459,468 Date",
+    "p1 signature 175,468 Signature of person claiming refund"
+   ]
+  },
+  {
+   "name": "irs-13844",
+   "url": "https://www.irs.gov/pub/irs-pdf/f13844.pdf",
+   "sha256": "075091c8d889341fe20230a2349791f25b05b94941a6640ad3f6f156e33467f8",
+   "fills": [
+    "p2 name 36,243 Page 2. Your name (Last, First, Middle Initial) ",
+    "p2 ssn 310,243 Social Security Number (S S N) or Taxpayer Ident",
+    "p2 date 446,341 Date.",
+    "p2 signature 36,339 Your signature"
+   ]
+  },
+  {
+   "name": "irs-14039",
+   "url": "https://www.irs.gov/pub/irs-pdf/f14039.pdf",
+   "sha256": "0a71eb605c24219489f190fcee5f7c7f1f8b5a978a4d7e84ab04a0c561ac2032",
+   "fills": [
+    "p1 tin 461,517 Taxpayer Identification Number (provide 9-digit ",
+    "p1 phone 324,626 Cell phone number.",
+    "p1 firstName 270,517 Taxpayer's first name.",
+    "p1 middleInitial 421,517 Taxpayer's middle initial.",
+    "p2 date 500,81 Date signed.",
+    "p2 signature 29,81 Section E – Penalty of Perjury Statement and Sig"
+   ]
+  },
+  {
+   "name": "irs-2848",
+   "url": "https://www.irs.gov/pub/irs-pdf/f2848.pdf",
+   "sha256": "14377021f95856c453d903aae6a178d8371b3a96e65c28418862394d9f8c2d8e",
+   "fills": [
+    "p1 name 36,144 Taxpayer name and address",
+    "p1 address 36,156 Taxpayer name and address",
+    "p1 phone 338,168 Daytime telephone number",
+    "p2 name 36,252 Print name",
+    "p2 date 273,240 Date",
+    "p2 signature 36,240 Signature"
+   ]
+  },
+  {
+   "name": "irs-4506c",
+   "url": "https://www.irs.gov/pub/irs-pdf/f4506c.pdf",
+   "sha256": "5a5dfb4d1fd69341cc638955626956a9413c003a4b86d8b0bddb0dc7997fd2e1",
+   "fills": [
+    "p1 firstName 25,114 Page 1. 1a. Current name. 1a.i. First name.",
+    "p1 middleInitial 112,114 1a.i i. Middle initial.",
+    "p1 address 25,211 3. Current address (including apt., room, or sui",
+    "p1 city 310,211 b. City.",
+    "p1 address 25,297 5a.i v. Street address (including apt., room, or",
+    "p1 city 310,297 5a.v. City."
+   ]
+  },
+  {
+   "name": "irs-4506t",
+   "url": "https://www.irs.gov/pub/irs-pdf/f4506t.pdf",
+   "sha256": "4de7303eee766f31deb9afbb66aa538e8e04909d31307c494b328e69fbbe634e",
+   "fills": [
+    "p1 name+address 36,234 3. Current name, address (including apt., room, ",
+    "p1 phone 439,684 Sign Here. Phone number of taxpayer on line 1a o",
+    "p1 date 348,698 Date",
+    "p1 signature 65,698 Signature (see instructions)"
+   ]
+  },
+  {
+   "name": "irs-4852",
+   "url": "https://www.irs.gov/pub/irs-pdf/f4852.pdf",
+   "sha256": "810e5e4df3022cf5421094b1d19dcf47eee020c751c47585b72d3249309cd066",
+   "fills": [
+    "p1 ssn 410,202 Your social security number",
+    "p1 address 36,226 Address"
+   ]
+  },
+  {
+   "name": "irs-4868",
+   "url": "https://www.irs.gov/pub/irs-pdf/f4868.pdf",
+   "sha256": "36c7607db08ff469ed4e5df89e27ca90f29023c7cd6ca77c69343045e8f33d29",
+   "fills": [
+    "p1 name 36,658 Your name(s)",
+    "p1 address 36,682 Address (see instructions)",
+    "p1 city 36,718 City, town, or post office",
+    "p1 zip 238,718 ZIP code",
+    "p1 ssn 36,742 Your social security number"
+   ]
+  },
+  {
+   "name": "irs-56",
+   "url": "https://www.irs.gov/pub/irs-pdf/f56.pdf",
+   "sha256": "ef82ec5a7dc8c11399103a6354820eb9d6fa75a019493a6bbb9a34aea96cd93f",
+   "fills": [
+    "p2 date 338,478 Date"
+   ]
+  },
+  {
+   "name": "irs-8233",
+   "url": "https://www.irs.gov/pub/irs-pdf/f8233.pdf",
+   "sha256": "6a614673727fcb21fa8b3d2a9d5c0cb05ed1b18e7344a858125d2c91007abd9a",
+   "fills": [
+    "p1 name 36,526 Name of individual who is the beneficial owner",
+    "p1 address 36,550 Permanent residence address",
+    "p1 city+state+zip 36,574 City or town, state or province",
+    "p2 date 381,600 Date",
+    "p2 signature 371,612 ▶ Signature of beneficial owner (or individual a"
+   ]
+  },
+  {
+   "name": "irs-8332",
+   "url": "https://www.irs.gov/pub/irs-pdf/f8332.pdf",
+   "sha256": "527e99ce5812bfcb61cde80dcac3858f7dde5cfcbd74f894f6deb1a7472089f7",
+   "fills": [
+    "p1 ssn 353,204 Custodial parent’s SSN",
+    "p1 ssn 353,312 Custodial parent’s SSN",
+    "p1 date 489,216 Date",
+    "p1 date 489,324 Date",
+    "p1 signature 36,216 Signature of custodial parent releasing claim to",
+    "p1 signature 36,324 Signature of custodial parent releasing claim to"
+   ]
+  },
+  {
+   "name": "irs-843",
+   "url": "https://www.irs.gov/pub/irs-pdf/f843.pdf",
+   "sha256": "03ca49bde54cbde77b927968f632f459eb83506de5dde29e874fb59d4dd95bfc",
+   "fills": [
+    "p1 name 36,466 Name of person requesting the refund or abatemen",
+    "p1 ssn 425,466 Social security number (SSN)",
+    "p1 address 36,514 Address",
+    "p1 city 36,538 City, town, or post office",
+    "p1 zip 389,538 ZIP code",
+    "p1 phone 461,586 Daytime telephone number",
+    "p2 signature 36,216 Signature"
+   ],
+   "sides": [
+    "First signature",
+    "Second signature"
+   ]
+  },
+  {
+   "name": "irs-8821",
+   "url": "https://www.irs.gov/pub/irs-pdf/f8821.pdf",
+   "sha256": "8c9561c2059c30866d8e80e8db85e3847d68e6fa74cebf4062d6dadca372799c",
+   "fills": [
+    "p1 name+address 36,120 Taxpayer name and address",
+    "p1 phone 346,144 Daytime telephone number",
+    "p1 name 58,672 Print Name",
+    "p1 date 434,660 Date",
+    "p1 signature 57,660 Signature"
+   ]
+  },
+  {
+   "name": "irs-8822",
+   "url": "https://www.irs.gov/pub/irs-pdf/f8822.pdf",
+   "sha256": "200ec0db82a1f8ea0c37f5ffdad562926dfe26c1d537ff701755989ce4197be6",
+   "fills": [
+    "p1 name 36,240 Your name",
+    "p1 ssn 439,240 Your social security number",
+    "p1 date 276,624 Date",
+    "p1 signature 86,624 Your signature"
+   ]
+  },
+  {
+   "name": "irs-8879",
+   "url": "https://www.irs.gov/pub/irs-pdf/f8879.pdf",
+   "sha256": "37eef83ab02392f24de8ceaa7a572349a34036393476e0dc65e9a130a290af58",
+   "fills": [
+    "p1 name 36,130 Taxpayer’s name",
+    "p1 ssn 432,130 Taxpayer’s social security number",
+    "p1 date 425,516 Date",
+    "p1 signature 94,516 Your signature"
+   ]
+  },
+  {
+   "name": "irs-9465",
+   "url": "https://www.irs.gov/pub/irs-pdf/f9465.pdf",
+   "sha256": "2c1253f4902d2ae20a3041d04b64e206f618cbd9d4500ae0aa3d859fc063191a",
+   "fills": [
+    "p1 firstName+middleInitial 65,222 a Your first name and initial",
+    "p1 lastName 267,222 Last name",
+    "p1 ssn 440,222 Your social security number",
+    "p1 address 65,270 Current address",
+    "p1 phone 65,367 Your home phone number",
+    "p1 date 238,707 Date",
+    "p1 signature 36,707 Your signature"
+   ]
+  },
+  {
+   "name": "irs-ss4",
+   "url": "https://www.irs.gov/pub/irs-pdf/fss4.pdf",
+   "sha256": "99ab6c63f717b1b99fa12e40f83b3658516526f2dfaf260304be0484afc4da84",
+   "fills": [
+    "p1 name 51,94 Legal name of entity",
+    "p1 address 51,142 Mailing address",
+    "p1 city+state+zip 51,166 City, state, and ZIP code",
+    "p1 name+jobTitle 151,720 Name and title",
+    "p1 phone 433,718 Applicant’s telephone number",
+    "p1 fax 433,742 Applicant’s fax number",
+    "p1 signature 68,732 Signature"
+   ]
+  },
+  {
+   "name": "irs-w10",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw10.pdf",
+   "sha256": "61903748c81fc1294e989320308d2a8603a199b6faa6676a9c7e944db5408a38",
+   "fills": [
+    "p1 address 73,130 Address",
+    "p1 city+state+zip 73,154 City, state, and ZIP code"
+   ]
+  },
+  {
+   "name": "irs-w4",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw4.pdf",
+   "sha256": "46313fcddfb5c3f0d842c79f9a511e1aa61f5c561f02f7f29ed8e55aa43c269f",
+   "fills": [
+    "p1 firstName+middleInitial 95,94 (a) First name and middle initial",
+    "p1 lastName 275,94 Last name",
+    "p1 city+state+zip 95,142 City or town, state, and ZIP code",
+    "p1 ssn 476,94 (b) Social security number",
+    "p1 address 95,118 Address",
+    "p1 date 461,702 Date",
+    "p1 signature 101,702 Employee’s signature (This form is not valid unl"
+   ]
+  },
+  {
+   "name": "irs-w4p",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw4p.pdf",
+   "sha256": "61b3debdef79ac2fe5f556092ad90296ddf8ad6e70ca397dc7bc901d997db578",
+   "fills": [
+    "p1 firstName+middleInitial 95,88 (a) First name and middle initial",
+    "p1 lastName 275,88 Last name",
+    "p1 city+state+zip 95,136 City or town, state, and ZIP code",
+    "p1 ssn 476,88 (b) Social security number",
+    "p1 address 95,112 Address",
+    "p1 date 461,738 Date",
+    "p1 signature 101,738 Your signature (This form is not valid unless yo"
+   ]
+  },
+  {
+   "name": "irs-w4v",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw4v.pdf",
+   "sha256": "59a5efd8e791e5c23ce6a2514a87dd2eacd89364ce165c9b1e46d06cb750e6bd",
+   "fills": [
+    "p1 firstName+middleInitial 65,96 First name and middle initial",
+    "p1 lastName 275,96 Last name",
+    "p1 ssn 462,96 Social security number",
+    "p1 address 65,120 Home address",
+    "p1 city 275,120 City or town",
+    "p1 zip 505,120 ZIP code",
+    "p1 date 446,276 Date",
+    "p1 signature 72,276 Your signature (This form is not valid unless yo"
+   ]
+  },
+  {
+   "name": "irs-w7",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw7.pdf",
+   "sha256": "0917902b7fd3caaf63a4562fea3d23765fdfd4715f3b2470adb56a930556a943",
+   "fills": [
+    "p1 middleName 275,286 Middle name",
+    "p1 lastName 419,286 Last name",
+    "p1 city+state+country 109,358 City or town, state or province, and country",
+    "p1 birthDate 130,432 Date of birth",
+    "p1 phone 418,658 Phone number",
+    "p1 firstName 109,286 1a First name",
+    "p1 address 109,334 2 Street address, apartment number, or rural rou",
+    "p1 nationality 109,454 6a Country(ies) of citizenship",
+    "p1 signature 109,652 Signature of applicant (if delegate, see instruc"
+   ]
+  },
+  {
+   "name": "irs-w8ben",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw8ben.pdf",
+   "sha256": "b821dc1172c91b348a65675529cc792782f11fc1ae8579df92d627113203f918",
+   "fills": [
+    "p1 name 36,238 Name of individual who is the beneficial owner",
+    "p1 nationality 376,238 Country of citizenship",
+    "p1 address 36,262 Permanent residence address",
+    "p1 city+state+zip 36,286 City or town, state or province",
+    "p1 birthDate 288,408 Date of birth (MM-DD-YYYY)",
+    "p1 date 432,708 Date (MM-DD-YYYY)",
+    "p1 name 108,732 Print name of signer",
+    "p1 signature 108,708 Signature of beneficial owner"
+   ]
+  },
+  {
+   "name": "irs-w8ben-s",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw8exp.pdf",
+   "sha256": "c3d48afbd34a08aeb81cee280e1645a84bc06f0351c20704f7dd98694d736475",
+   "fills": [
+    "p1 company 36,226 Name of organization",
+    "p1 address 36,418 Permanent address",
+    "p1 city+state+zip 36,442 City or town, state or province",
+    "p3 name 302,420 Print name",
+    "p3 date 490,420 Date (MM-DD-YYYY)",
+    "p3 signature 72,408 Here"
+   ]
+  },
+  {
+   "name": "irs-w8bene",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw8bene.pdf",
+   "sha256": "d67fc5abae5af11df5d6168a60f7a7e7f27044efa63f660cb76c0e47a241ef6e",
+   "fills": [
+    "p1 address 36,611 Permanent residence address",
+    "p1 city+state+zip 36,635 City or town, state or province",
+    "p7 date 86,84 dated",
+    "p8 name 331,672 Print Name",
+    "p8 date 497,672 Date (MM-DD-YYYY)",
+    "p8 signature 101,660 Sign Here"
+   ]
+  },
+  {
+   "name": "irs-w9",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw9.pdf",
+   "sha256": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53",
+   "fills": [
+    "p1 name 59,118 Name of entity/individual",
+    "p1 address 59,286 Address",
+    "p1 city+state+zip 59,310 City, state, and ZIP code",
+    "p1 ssn 418,372 Social security number",
+    "p1 date 403,576 Date",
+    "p1 signature 119,576 Signature of U.S. person"
+   ]
+  },
+  {
+   "name": "irs-w9s",
+   "url": "https://www.irs.gov/pub/irs-pdf/fw9s.pdf",
+   "sha256": "b66a9aa231bb1936f087c92498683b20a74f320f097ae5059d1df92ec1e05e47",
+   "fills": [
+    "p1 name 36,106 Name of student or borrower",
+    "p1 tin 455,106 Taxpayer identification number",
+    "p1 address 36,142 Address (number and street)",
+    "p1 city 36,178 City",
+    "p1 zip 455,178 ZIP code",
+    "p1 date 454,252 Date",
+    "p1 signature 72,264 Signature of borrower"
+   ]
+  },
+  {
+   "name": "lease-berk",
+   "url": "https://housing.berkeley.edu/wp-content/uploads/Sample_Rental-Agreement.pdf",
+   "sha256": "e474193f61369f7117c3dbf410d8462f9a55aeac5559e8bfe2367c7dade8a6fa",
+   "fills": [
+    "p1 name 84,158 NAME:",
+    "p1 birthDate 109,189 BIRTHDATE:",
+    "p2 date 407,119 DATE",
+    "p7 date 379,605 Dated:",
+    "p8 date 348,651 Date",
+    "p9 date 398,447 Date",
+    "p10 date 376,542 Date:",
+    "p11 date 399,515 Date",
+    "p2 signature 161,119 RESIDENT’S SIGNATURE",
+    "p2 initials 29,442 Initial",
+    "p2 initials 31,592 Initial",
+    "p2 initials 37,726 Initial",
+    "p3 initials 34,412 Initial",
+    "p3 initials 30,552 Initial",
+    "p4 initials 34,429 Initial",
+    "p7 signature 89,605 Signed:",
+    "p8 signature 67,651 Resident By:",
+    "p9 signature 83,447 Signed",
+    "p10 signature 139,542 Resident signature:",
+    "p11 signature 143,515 Resident’s signature"
+   ]
+  },
+  {
+   "name": "lease-esign",
+   "url": "https://esign.com/wp-content/uploads/Simple-1-Page-Residential-Lease-Agreement.pdf",
+   "sha256": "ea76670375f8d5ea0991eb2ef863e786a90534707872d63ae12bf6c3f806885f",
+   "fills": [
+    "p1 name 172,166 Tenant Name(s)",
+    "p1 name 159,641 Printed Name",
+    "p1 date 398,634 Date:",
+    "p1 signature 180,633 Tenant Signature:"
+   ]
+  },
+  {
+   "name": "lease-fandm",
+   "url": "https://www.fandm.edu/_resources/pdfs/SA-Housing-college-row-sample-lease-2020-2021.pdf",
+   "sha256": "bc2ac130c77dc187a8a056e135821b0d17f18cac5c0a5ba1b6b3e3013c0a3c19",
+   "fills": [
+    "p9 name 72,435 Resident’s Name (Printed)",
+    "p9 date 311,465 Date",
+    "p15 date 473,493 Date",
+    "p18 date 482,431 Date",
+    "p19 date 476,571 Date",
+    "p20 name 112,142 Resident:",
+    "p22 date 484,441 Date",
+    "p24 name 112,148 Resident:",
+    "p24 date 484,633 Date",
+    "p25 date 473,497 Date",
+    "p27 date 220,272 Date",
+    "p28 date 468,346 Date",
+    "p30 date 482,124 Date",
+    "p31 date 482,580 Date",
+    "p32 date 473,672 Date",
+    "p33 date 473,397 Date",
+    "p34 date 468,498 Date",
+    "p1 initials 136,738 Resident Initials:",
+    "p2 initials 136,739 Resident Initials:",
+    "p3 initials 136,739 Resident Initials:",
+    "p4 initials 136,739 Resident Initials:",
+    "p5 initials 136,739 Resident Initials:",
+    "p6 initials 136,739 Resident Initials:",
+    "p7 initials 136,739 Resident Initials:",
+    "p8 initials 136,739 Resident Initials:",
+    "p9 signature 72,465 Resident’s Signature",
+    "p9 initials 136,739 Resident Initials:",
+    "p10 initials 136,749 Resident Initials:",
+    "p11 initials 136,739 Resident Initials:",
+    "p12 initials 136,739 Resident Initials:",
+    "p13 initials 136,739 Resident Initials:",
+    "p14 initials 136,739 Resident Initials:",
+    "p15 signature 324,493 Resident",
+    "p15 initials 136,739 Resident Initials:",
+    "p16 initials 136,749 Resident Initials:",
+    "p17 initials 136,739 Resident Initials:",
+    "p18 signature 326,431 Resident",
+    "p18 initials 136,739 Resident Initials:",
+    "p19 signature 324,571 Resident",
+    "p19 initials 136,749 Resident Initials:",
+    "p20 initials 136,749 Resident Initials:",
+    "p21 initials 136,739 Resident Initials:",
+    "p22 signature 324,441 Resident",
+    "p22 initials 136,739 Resident Initials:",
+    "p23 initials 136,739 Resident Initials:",
+    "p24 signature 324,633 Resident",
+    "p24 initials 136,749 Resident Initials:",
+    "p25 signature 324,497 Resident",
+    "p25 initials 136,749 Resident Initials:",
+    "p26 initials 136,749 Resident Initials:",
+    "p27 signature 72,272 Resident Signature",
+    "p27 initials 136,739 Resident Initials:",
+    "p28 signature 313,346 Resident",
+    "p28 initials 136,749 Resident Initials:",
+    "p29 initials 136,749 Resident Initials:",
+    "p30 signature 326,124 Resident",
+    "p30 initials 135,749 Resident Initials:",
+    "p31 signature 326,580 Resident",
+    "p31 initials 136,749 Resident Initials:",
+    "p32 signature 324,672 Resident",
+    "p32 initials 136,749 Resident Initials:",
+    "p33 signature 324,397 Resident",
+    "p33 initials 134,767 Resident Initials:",
+    "p34 signature 324,498 Resident",
+    "p34 initials 136,749 Resident Initials:"
+   ]
+  },
+  {
+   "name": "lease-ipm",
+   "url": "https://ipropertymanagement.com/wp-content/uploads/34521/1-Page-Lease-Agreement-Template.pdf",
+   "sha256": "0ff939a65626ba294e874722acbe0a6c6227051b5b0bfde5051534051dea84a0",
+   "fills": [
+    "p1 date 338,683 Date",
+    "p1 signature 157,683 Tenant’s Signature"
+   ]
+  },
+  {
+   "name": "lease-legalt",
+   "url": "https://legaltemplates.net/wp-content/uploads/Tenant-Room-Rental-Agreement-.pdf",
+   "sha256": "c83ecb78ad784c16a88de7fad5bf0394e68b86100e45a8c56326c6a0bbc3d486",
+   "fills": [
+    "p4 name 79,407 Principal Tenant Full Name",
+    "p4 date 392,408 Date",
+    "p4 signature 232,437 Principal Tenant Signature"
+   ]
+  },
+  {
+   "name": "lease-puget",
+   "url": "https://www.pugetsound.edu/sites/default/files/file/1888_OCSSsamplelease_0.pdf",
+   "sha256": "260a21aeb7973aef43260aaa715d1173dc4d184e70a4ee30fae1d1b0967efa00",
+   "fills": [
+    "p1 name 145,252 Tenant(s):",
+    "p1 address 137,265 Address:"
+   ]
+  },
+  {
+   "name": "lease-uri",
+   "url": "https://web.uri.edu/wp-content/uploads/sites/1078/lease.pdf",
+   "sha256": "53fecc8eed1b64c3d249b457882194506572d3d1a0125388e5ea3e0d43bf13c6",
+   "fills": [
+    "p1 name 180,180 Lessee/Tenant Name(s):",
+    "p5 name 36,56 Tenant #1 Name",
+    "p5 ssn 324,111 Tenant #1 Social Security #",
+    "p6 signature 36,304 Tenant #1 Signature"
+   ]
+  },
+  {
+   "name": "loan-pagibig",
+   "url": "https://generaltrias.gov.ph/storage/pdf_files/PAG-IBIG%20SLF065_MultiPurposeLoanApplicationForm_V07.pdf",
+   "sha256": "9cb1123484742b32f27fa2a21e19b597bf840fb0f75a81d79f49473206db9a06",
+   "fills": [
+    "p1 lastName 26,80 LAST NAME",
+    "p1 firstName 82,80 FIRST NAME",
+    "p1 birthDate 394,80 DATE OF BIRTH",
+    "p1 birthPlace 501,80 PLACE OF BIRTH",
+    "p1 nationality 149,101 NATIONALITY",
+    "p1 nationality 394,101 CITIZENSHIP",
+    "p1 email 501,101 EMAIL ADDRESS",
+    "p1 address 26,122 PRESENT HOME ADDRESS",
+    "p1 phone 394,122 CELL PHONE NUMBER",
+    "p1 city 182,142 Municipality/City",
+    "p1 zip 355,142 ZIP Code",
+    "p1 employeeNumber 26,271 EMPLOYEE ID NUMBER",
+    "p2 name 36,141 NAME OF BORROWER",
+    "p1 signature 120,564 Signature of Applicant Over Printed Name",
+    "p1 signature 390,807 Signature of Applicant Over Printed Name"
+   ]
+  },
+  {
+   "name": "loan-smsla",
+   "url": "https://www.smsla.com.ph/images/2024/FORMS/Loan_Form_2024.pdf",
+   "sha256": "6c62da2d8eb1b94e5dfbbcf433ef9501c8953e20d31b834bc4a35d1196ca76be",
+   "fills": [
+    "p1 date 496,99 DATE",
+    "p1 name 95,184 Employee Name",
+    "p1 employeeNumber 144,196 Employee Number",
+    "p1 jobTitle 144,210 Designation/Position",
+    "p1 phone 144,253 Mobile Number",
+    "p1 email 144,267 Email Address",
+    "p1 signature 41,338 Signature of Principal Borrower/Date",
+    "p1 signatureOverName 41,627 Signature over printed name of Principal Borrowe"
+   ]
+  },
+  {
+   "name": "loan-upm",
+   "url": "https://hrdo.upm.edu.ph/sites/default/files/2024-09/OB_F_017.pdf",
+   "sha256": "14b13773c94fe81bc217152ff7b4d2d5007a10918680d8253f48daa74bc551fc",
+   "fills": [
+    "p1 name 40,197 Name of Applicant",
+    "p1 birthDate 36,244 Birthdate (MM/DD/YYYY)",
+    "p1 phone 221,384 Mobile Phone No.",
+    "p1 email 398,384 Email Address",
+    "p3 date 318,375 DATE SIGNED",
+    "p3 signatureOverName 318,321 (Signature over Printed Name)"
+   ]
+  },
+  {
+   "name": "med-utc",
+   "url": "https://www.utc.edu/sites/default/files/2026-08/authorization-for-release-of-medical-information.pdf",
+   "sha256": "c0004514afb66e99c84181967be039b3462ca8d84a4dab11b7a0bf7bba29312c",
+   "fills": [
+    "p1 name 108,128 Name:",
+    "p1 phone 157,149 Patient Phone #:",
+    "p1 birthDate 379,149 Date of Birth:",
+    "p1 date 464,708 Date:",
+    "p1 signature 253,708 Signature of Patient/ Legal Representative:"
+   ]
+  },
+  {
+   "name": "nda-bucknell",
+   "url": "https://www.bucknell.edu/sites/default/files/general-counsel/unilateral_university_nda_form.pdf",
+   "sha256": "aee642b9849e05438fa289c9a887d580ff0931b149ae15d6049414ea0040b67a",
+   "fills": [],
+   "sides": [
+    "Company",
+    "Bucknell University"
+   ]
+  },
+  {
+   "name": "nda-cmu",
+   "url": "https://www.cmu.edu/osp/forms/non-disclosure_agreement_sample.pdf",
+   "sha256": "4e4653b650e467c44232cfb2cac3acb7ed7cfb1401bb45d94aa16a9fc020e30f",
+   "fills": [],
+   "sides": [
+    "Left signature",
+    "Carnegie Mellon University"
+   ]
+  },
+  {
+   "name": "nda-cornell",
+   "url": "https://researchservices.cornell.edu/sites/default/files/2019-06/Cornell%20Standard%20Bilateral%20NDA%202019%20-%20fillable%20form_0.pdf",
+   "sha256": "0a1f6cd041fbdc6944a24a0252a90c80a50525558d4fd453b53087d66c68cd26",
+   "fills": [],
+   "sides": [
+    "Collaborator",
+    "Cornell"
+   ]
+  },
+  {
+   "name": "nda-cornell-vet",
+   "url": "https://pcvd.cornell.edu/wp-content/uploads/2018/10/Non-Disclosure_Agreement.pdf",
+   "sha256": "ce0d47a2e9a44a8dc6183c3140ceeefb23b71e3d7d192134c6f5131ccd80a3e5",
+   "fills": [],
+   "sides": [
+    "First signature",
+    "Second signature"
+   ]
+  },
+  {
+   "name": "nda-milken",
+   "url": "https://milkeninstitute.org/sites/default/files/2020-08/mutual-nondiscolsure-agreement.pdf",
+   "sha256": "dfc93a55e7064ad9dd7222c7083975fc4b43febba77e0e1c28c3b0ec4c0ad21d",
+   "fills": [],
+   "sides": [
+    "Company",
+    "Foundation"
+   ]
+  },
+  {
+   "name": "nda-uw",
+   "url": "https://www.washington.edu/research/wp-content/uploads/mnda-sample-template.2025.pdf",
+   "sha256": "0ae61a3007e2450004a4d97f69743f99545b4eb8e83cc412349678c40c66ee2b",
+   "fills": [],
+   "sides": [
+    "Company",
+    "University of Washington",
+    "UW Investigator",
+    "Company Representative"
+   ]
+  },
+  {
+   "name": "nhs-cheriton",
+   "url": "https://www.cheritonbishoppractice.co.uk/data/uploads/239_321125018.pdf",
+   "sha256": "2b162d0b2a8d072e3a657bdee52b73c46d69278ff0d39feb868933822b62fbc7",
+   "fills": [
+    "p1 lastName 173,108 Surname",
+    "p1 birthDate 83,108 Date of birth",
+    "p1 address 39,193 Home address",
+    "p1 zip 38,236 Postcode",
+    "p1 date 319,574 Date",
+    "p2 date 285,509 Date:",
+    "p2 name 111,524 Print name:",
+    "p1 signature 48,556 Signature of Patient",
+    "p2 signature 111,509 Signed:"
+   ]
+  },
+  {
+   "name": "ny-dmv-mv44",
+   "url": "https://dmv.ny.gov/forms/mv44.pdf",
+   "sha256": "d3cc225ea13d356ce02c968e60d046b81ec8f9c8abf895556e48606256923268",
+   "fills": [
+    "p1 lastName 78,147 FULL LAST NAME",
+    "p1 firstName 80,174 FULL FIRST NAME",
+    "p1 middleName 87,200 FULL MIDDLE NAME",
+    "p1 ssn 22,324 SOCIAL SECURITY NUMBER* (* If you were ever issu",
+    "p2 lastName 352,4 FULL LAST NAME",
+    "p2 name 116,722 PLEASE PRINT NAME",
+    "p2 date 485,718 CERTIFICATION DATE:",
+    "p3 lastName 353,4 FULL LAST NAME",
+    "p3 email 134,653 Email",
+    "p3 phone 514,653 Telephone Number",
+    "p3 date 518,737 AFFIDAVIT Date",
+    "p2 signature 132,694 X"
+   ]
+  },
+  {
+   "name": "ny-it2104",
+   "url": "https://www.tax.ny.gov/pdf/current_forms/it/it2104_fill_in.pdf",
+   "sha256": "e767ee4ff01f1cae49dc96ea9a9859d2d5766bd2df459603b80ba84ed81a6377",
+   "fills": [
+    "p1 firstName+middleInitial 40,96 First name and middle initial",
+    "p1 lastName 258,96 Last name",
+    "p1 address 40,120 Permanent home address",
+    "p1 city 40,143 City, village, or post office",
+    "p1 zip 360,143 ZIP code",
+    "p1 ssn 432,96 Your Social Security number",
+    "p1 date 415,334 Date",
+    "p1 signature 36,333 Employee’s signature"
+   ]
+  },
+  {
+   "name": "opm-of306",
+   "url": "https://www.opm.gov/forms/pdf_fill/of0306.pdf",
+   "sha256": "3229d821dd6b07b2f38c73fa5be4ce87276a09f03df881fab2be9ef3bd5b6261",
+   "fills": [
+    "p2 ssn 45,128 Enter your Social Security Number.",
+    "p2 birthPlace 232,128 Enter your place of birth. Include the city and ",
+    "p2 birthDate 429,163 Enter your date of birth (MM/DD/YYYY).",
+    "p3 date 374,550 Enter the date the applicant signed this form (M",
+    "p3 signature 124,544 Applicant's digital signature."
+   ]
+  },
+  {
+   "name": "opm-sf1152",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf1152.pdf",
+   "sha256": "932daa6337cd6dec94443858fdd308947c9c81b5de2676abc6cd657181e49184",
+   "fills": [
+    "p1 name 27,109 Name (Last, first, middle)",
+    "p1 birthDate 256,110 Date of birth (mm, dd, yyyy)",
+    "p1 ssn 429,110 Social Security Number",
+    "p3 name 27,110 Name (Last, first, middle)",
+    "p3 birthDate 254,110 Date of birth (mm, dd, yyyy)",
+    "p3 ssn 429,110 Social Security Number",
+    "p1 signature 216,398 Your signature",
+    "p3 signature 212,401 Your signature"
+   ]
+  },
+  {
+   "name": "opm-sf144",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf144.pdf",
+   "sha256": "f12c93bf129b85a09352b1b4a1dba2704aff85ddb59130779d3544febe25f2e6",
+   "fills": [
+    "p2 name 26,99 Name (Last, First, Middle Initial)",
+    "p2 ssn 264,99 Social Security Number",
+    "p2 birthDate 399,99 Date of birth (Month, Day, Year)",
+    "p2 date 426,725 date",
+    "p2 signature 25,739 Signature"
+   ]
+  },
+  {
+   "name": "opm-sf15",
+   "url": "https://www.opm.gov/forms/pdf_fill/SF15.pdf",
+   "sha256": "4e5451516f9506f751a268f962da51aded7617d41cfcc3e4868b0c3ce05f5290",
+   "fills": [
+    "p1 name 33,102 1.  Enter name (Last, First, Middle)",
+    "p1 address 33,128 3.  Enter home address (street number, city, Sta"
+   ]
+  },
+  {
+   "name": "opm-sf182",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf182.pdf",
+   "sha256": "c47495016b15e1abecb568c066acbc2cdb8e1530784e41124276aca5f5c16e73",
+   "fills": [
+    "p1 name 21,90 Enter the applicant's name (Last, First, Middle "
+   ]
+  },
+  {
+   "name": "opm-sf2809",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf2809.pdf",
+   "sha256": "10ba6030b6f853c6e205e70b1d3bfee6a6d242e804e5c2fe930bc421a19ccbd6",
+   "fills": [
+    "p17 name 31,83 Enter enrollee's last name, first name, and midd",
+    "p17 ssn 245,83 Enter enrollee's social security number.",
+    "p17 birthDate 335,83 Enter enrollee's date of birth.  Enter a two dig",
+    "p17 email 33,221 Enter the email address for the enrollee.",
+    "p18 name 72,11 Enter the enrollee name.",
+    "p18 birthDate 354,11 Enter the enrollee's date of birth.  Enter a two",
+    "p18 date 436,232 Enter the date the enrollee digitally signed the",
+    "p18 signature 25,232 Enrolee's digital signature (do not print)."
+   ]
+  },
+  {
+   "name": "opm-sf2823",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf2823.pdf",
+   "sha256": "d6718c0d87d30a9c9b550f308ceb76427a7a440a77e1a41b5ccec1a39c55d35a",
+   "fills": [
+    "p1 name 28,98 Name of the insured in last, first, middle forma",
+    "p1 birthDate 309,98 Insured's date of birth.  Enter a two digit mont",
+    "p1 name 27,444 Insured or Assignee's name.",
+    "p1 date 453,605 Date (mm/dd/yyyy)",
+    "p1 signature 40,603 Digital Signature of Insured/Assignee"
+   ]
+  },
+  {
+   "name": "opm-sf3102",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf3102.pdf",
+   "sha256": "ea49f453b6e5fe77f09ac4747bc3986a456bf13efb3c619e555d52e866d66865",
+   "fills": [
+    "p1 birthDate 370,96 Enter your date of birth.  Enter a two digit mon",
+    "p1 ssn 465,96 Enter your social security number (###-##-####).",
+    "p1 signature 208,486 Digital signature."
+   ]
+  },
+  {
+   "name": "opm-sf61",
+   "url": "https://www.opm.gov/forms/pdf_fill/sf61.pdf",
+   "sha256": "d196bccbb8f14aa7c16e376687bad30703e11c0f54d3d152165b927b1c570ab2",
+   "fills": [
+    "p1 name 82,238 Enter appointed employee's name",
+    "p1 signature 363,505 (Signature of Appointee)"
+   ]
+  },
+  {
+   "name": "ph-bir1902",
+   "url": "https://www.rcbc.com/uploads/media/BIR-1902.pdf",
+   "sha256": "9b103adc4c319f88bfa1eb6db4ab41616b676eefadabf88b676c07dbab21ae32",
+   "fills": [
+    "p1 phone 433,686 Mobile Number",
+    "p1 email 20,723 Email Address (required)",
+    "p1 lastName 20,232 Last Name",
+    "p1 firstName 303,232 First Name",
+    "p1 middleName 20,261 Middle Name",
+    "p1 birthDate 34,312 Date of Birth (MM/DD/YYYY)",
+    "p1 birthPlace 161,312 Place of Birth",
+    "p2 signatureOverName 206,298 (Signature over Printed Name)"
+   ]
+  },
+  {
+   "name": "ph-bir2316",
+   "url": "https://clara.abbott.com/wp-content/uploads/2024/12/Philippines-BIR-2316-Blank.pdf",
+   "sha256": "4c2a3b6c30ad40dde7122346104337899e55e14eebb536b600c83446ff7445e6",
+   "fills": [
+    "p1 tin 86,124 3 TIN",
+    "p1 name 42,148 4 Employee's Name (Last Name, First Name, Middle",
+    "p1 address 43,177 6 Registered Address",
+    "p1 zip 261,177 6A ZIP Code",
+    "p1 address 43,202 6B Local Home Address",
+    "p1 zip 262,202 6C ZIP Code",
+    "p1 phone 167,255 8 Contact Number",
+    "p1 date 416,788 Date Signed",
+    "p1 signatureOverName 62,801 Employee Signature over Printed Name",
+    "p1 signatureOverName 382,896 Employee Signature over Printed Name"
+   ]
+  },
+  {
+   "name": "ph-chr",
+   "url": "https://chr.gov.ph/wp-content/uploads/2026/06/CHR-Clearance-Application-Form-CHR-LO-ILSD-FR-001-Rev.-008-Rev.-Date-June-1-2026.pdf",
+   "sha256": "cfc5f920c4dae362c2480ff711de2a904bccd915c43e761fe4bc017e145a087e",
+   "fills": [
+    "p1 lastName 42,302 (Last Name)",
+    "p1 firstName 221,302 (First Name)",
+    "p1 birthDate 36,328 2. Date of Birth: (Month/Day/Year)",
+    "p1 phone 269,370 Telephone/Mobile Number:",
+    "p1 email 439,370 Email:",
+    "p1 jobTitle 36,419 5. Position:",
+    "p1 date 442,630 Date Filed:",
+    "p1 name 106,713 Name of Applicant:",
+    "p1 date 76,733 Date Filed:",
+    "p2 signatureOverName 295,345 Signature over Printed Name of Applicant"
+   ]
+  },
+  {
+   "name": "ph-emp1",
+   "url": "https://docs.google.com/document/d/19bApMJH6iyuo-kC-feFMUJKrgTH9ylIv/export?format=pdf",
+   "sha256": "813aa37ecc5c6736a3d2ccdb804d2040de73ca67a090d4176b6f1e9e20df2957",
+   "fills": [
+    "p1 date 431,108 Date :",
+    "p1 signatureOverName 306,562 (EMPLOYER’s Signature over Printed Name)"
+   ]
+  },
+  {
+   "name": "ph-emp2",
+   "url": "https://docs.google.com/document/d/13Oc-WgpXFnFu6K8tLDg3RRvwGLVvbLtZ/export?format=pdf",
+   "sha256": "09586a223478c81fd8975579ebf03869dd517b148d10a75eac9b0ab81077dab1",
+   "fills": [],
+   "sides": [
+    "SPES Beneficiary Representative",
+    "Employer/Authorized",
+    "Parent/Guardian"
+   ]
+  },
+  {
+   "name": "ph-emp3",
+   "url": "https://docs.google.com/document/d/1859nISYUvVmCaZr2TdffR6Gc272048CZ/export?format=pdf",
+   "sha256": "eb6b69ce0be338ba5528398989c3137b3c0104a954022bcc77f274b90c07d317",
+   "fills": [
+    "p1 company 116,375 *Name of Establishment:"
+   ],
+   "sides": [
+    "Employees' Representative",
+    "Owner or Company Representative"
+   ]
+  },
+  {
+   "name": "ph-emp4",
+   "url": "https://docs.google.com/document/d/1tmJsNigyBOeD_OgyeVHlKW6PSrhAoGMs/export?format=pdf",
+   "sha256": "5f5468aaba690c87739f568890f134a3ae6374316512d58f740810d3c2ae75c0",
+   "fills": [
+    "p1 signatureOverName+jobTitle 338,696 (Print Name and position/Signature)"
+   ]
+  },
+  {
+   "name": "ph-ic-app",
+   "url": "https://www.insurance.gov.ph/wp-content/uploads/2022/05/REVISED-IC-MHR-DP-001-F-02-IC-Application-for-Employment-Form.pdf",
+   "sha256": "95b39f1a74dcb1f59b071853a8768544f15b3cc2ccbfb5f578ec0335d955757b",
+   "fills": [
+    "p1 name 24,271 1. SURNAME FIRST NAME MIDDLE NAME",
+    "p1 birthDate 24,381 7. DATE OF BIRTH (mm/dd/yyyy)",
+    "p1 birthPlace 248,381 9. PLACE OF BIRTH",
+    "p1 email 306,421 14. E-MAIL ADDRESS",
+    "p1 phone 446,421 15. CONTACT NUMBER/S",
+    "p1 address 24,459 16. PRESENT ADDRESS",
+    "p1 address 24,495 17. PERMANENT ADDRESS (indicate “same with above",
+    "p3 date 362,794 Date Accomplished",
+    "p1 nationality 23,348 6. CITIZENSHIP",
+    "p3 signatureOverName 297,764 Signature over Printed Name"
+   ]
+  },
+  {
+   "name": "ph-leave-cat",
+   "url": "https://catanduanes.deped.gov.ph/files/Application-for-Leave--Form-6-.pdf",
+   "sha256": "0335207c06d694da300e5ff7553579ed0d7b0bb1cd684a12fada05cc679131d4",
+   "fills": [
+    "p1 lastName 221,121 2.Name (last)",
+    "p1 firstName 351,121 First",
+    "p1 middleName 456,121 Middle",
+    "p1 jobTitle 221,151 4.Position",
+    "p1 signature 353,434 Signature of Applicant"
+   ]
+  },
+  {
+   "name": "ph-leave-pgh",
+   "url": "https://www.pgh.gov.ph/wp-content/uploads/2025/05/Application-for-Leave-Revised-2022.pdf",
+   "sha256": "e53786fb768327e00d547afa02e6cf4274f79d67da5174ffb54132d3aa4a114d",
+   "fills": [
+    "p1 lastName 121,77 2. NAME: (Last)",
+    "p1 firstName 243,77 (First)",
+    "p1 middleName 353,77 (Middle)",
+    "p1 lastName 542,77 2. NAME: (Last)",
+    "p1 firstName 664,77 (First)",
+    "p1 middleName 774,77 (Middle)",
+    "p1 date 10,103 3. DATE OF FILING",
+    "p1 jobTitle 120,103 4. POSITION",
+    "p1 date 431,103 3. DATE OF FILING",
+    "p1 jobTitle 541,103 4. POSITION",
+    "p1 signature 267,337 (Signature of Applicant)",
+    "p1 signature 689,337 (Signature of Applicant)"
+   ]
+  },
+  {
+   "name": "ph-leave-up",
+   "url": "https://www.upmin.edu.ph/wp-content/uploads/2025/03/Application-for-CSC-Approved-Leave-CSC-form-No.-6-as-of-2021.pdf",
+   "sha256": "ab12d57e3b0d52d5825e271d580aec70e9c7c7967b70c72ca1bad4c68fa8146c",
+   "fills": [
+    "p1 lastName 283,137 (Last)",
+    "p1 firstName 375,137 (First)",
+    "p1 middleName 453,137 (Middle)",
+    "p1 date 120,157 3. DATE OF FILING:",
+    "p1 jobTitle 274,176 4. POSITION"
+   ]
+  },
+  {
+   "name": "ph-morong",
+   "url": "https://morongrizal.gov.ph/wp-content/uploads/2017/10/MORONG-Business-Permit-Form-ARTA.pdf",
+   "sha256": "07e55db603f5534145cbf96fc243d6d5d5a949aa436ee4e6bbab69b0c0bcf5e4",
+   "fills": [
+    "p1 jobTitle 206,897 DESIGNATION/POSITION/TITLE",
+    "p1 signature 207,860 SIGNATURE OF APPLICANT/OWNER OVER PRINTED NAME"
+   ]
+  },
+  {
+   "name": "ph-munti",
+   "url": "https://muntinlupacity.gov.ph/wp-content/uploads/2025/07/01F13-Unified-Form-New-REVISED-09112024.pdf",
+   "sha256": "841fcfdf00486b4c74e823878d14ade5bc4286f6302946c7b4aee95d9770fd87",
+   "fills": [
+    "p1 date 473,111 DATE OF APPLICATION:",
+    "p1 address 36,171 BUSINESS ADDRESS",
+    "p1 tin 311,195 TAX IDENTIFICATION NUMBER (TIN)",
+    "p1 email 219,219 EMAIL",
+    "p1 lastName 156,243 SURNAME",
+    "p1 firstName 291,243 FIRST NAME",
+    "p1 middleInitial 427,243 M.I.",
+    "p1 phone 483,243 MOBILE NO.",
+    "p1 jobTitle 372,723 POSITION/ DESIGNATION/ TITLE",
+    "p1 signatureOverName 372,697 SIGNATURE OVER PRINTED NAME OF APPLICANT"
+   ]
+  },
+  {
+   "name": "ph-naga",
+   "url": "https://cityofnagacebu.gov.ph/wp-content/uploads/2024/04/application-form-UNIFIED.pdf",
+   "sha256": "dcc1046a40d4838f56095c4033c727d8ba35f497b9756997e5cbd48f36873fe9",
+   "fills": [
+    "p1 date 110,165 Date of Application:",
+    "p1 jobTitle 331,710 POSITION/ TITLE",
+    "p2 date 319,565 DATE:",
+    "p2 name 129,599 Name of Applicant/Owner:",
+    "p2 phone 290,625 Contact No.:",
+    "p1 signature 302,681 SIGNATURE OF APPLICANT/ TAXPAYER OVER PRINTED NA",
+    "p2 signature 53,642 Signature of Applicant/Owner"
+   ]
+  },
+  {
+   "name": "ph-pagibig-mdf",
+   "url": "https://web.archive.org/web/2024id_/https://www.pagibigfund.gov.ph/document/pdf/dlforms/providentrelated/PFF039_MembersDataForm_V07.pdf",
+   "sha256": "cc8c233f8146ca6ba1a6dc12ebaca6830ea4e883f4300176f7e37e227abfdf5b",
+   "fills": [
+    "p1 birthDate 25,492 *DATE OF BIRTH",
+    "p1 nationality 207,524 *CITIZENSHIP",
+    "p1 employeeNumber 401,546 EMPLOYEE NUMBER",
+    "p1 email 402,745 Email Address",
+    "p2 jobTitle 18,109 *OCCUPATION",
+    "p2 date 350,647 DATE",
+    "p2 signature 179,647 SIGNATURE OF MEMBER"
+   ]
+  },
+  {
+   "name": "ph-philhealth-hh",
+   "url": "https://www.philhealth.gov.ph/downloads/kasambahay/Household_Employment_Unified_Report_Form.pdf",
+   "sha256": "cb2d49e277741a27ec65a1d6f6c63297fc20ac2e06853ddf98a5cfcb3dfd2086",
+   "fills": [],
+   "sides": [
+    "Household Employer",
+    "Authorized Officer"
+   ]
+  },
+  {
+   "name": "ph-sss-e1",
+   "url": "https://web.archive.org/web/2024id_/https://www.sss.gov.ph/sss/DownloadContent?fileName=SSSForms_Personal_Record.pdf",
+   "sha256": "ca4df6dd510290d4c3d3d0c32698948906b7deb259401a7844bdcbbe533f7863",
+   "fills": [
+    "p1 lastName 76,129 (LAST NAME)",
+    "p1 firstName 200,129 (FIRST NAME)",
+    "p1 middleName 322,129 (MIDDLE NAME)",
+    "p1 birthDate 475,129 DATE OF BIRTH (MMDDYYYY)",
+    "p1 tin 460,154 TAX IDENTIFICATION NUMBER (IF ANY)",
+    "p1 nationality 15,179 NATIONALITY",
+    "p1 birthPlace 261,179 PLACE OF BIRTH (CITY/MUNICIPALITY, PROVINCE)",
+    "p1 phone 15,244 MOBILE/CELLPHONE NUMBER",
+    "p1 email 185,244 E-MAIL ADDRESS",
+    "p1 name 31,653 PRINTED NAME",
+    "p1 date 307,653 DATE",
+    "p3 lastName 107,104 (LAST NAME)",
+    "p3 firstName 244,104 (FIRST NAME)",
+    "p3 middleName 382,104 (MIDDLE NAME)",
+    "p3 name 32,299 PRINTED NAME OF REGISTRANT",
+    "p3 date 504,299 DATE",
+    "p1 signature 185,653 SIGNATURE",
+    "p3 signature 276,299 SIGNATURE"
+   ]
+  },
+  {
+   "name": "ph-upb",
+   "url": "https://www.upb.edu.ph/wp-content/uploads/2025/03/OUR-FORM-1-Request-Form-for-Certs.pdf",
+   "sha256": "9cf2f6fd971adc7488b7821574f2dee28411dc4feafd541a247304f38d50ad94",
+   "fills": [
+    "p1 name 143,811 COMPLETE NAME",
+    "p1 email 143,858 EMAIL ADDRESS",
+    "p1 phone 143,873 CONTACT NO"
+   ]
+  },
+  {
+   "name": "ph-upd",
+   "url": "https://www.our.upd.edu.ph/forms/requestformRMS.pdf",
+   "sha256": "22b309958bc9aaaa2867a6bc7dda65828ce5b4a7c22707beba41be695461a877",
+   "fills": [
+    "p1 date 47,760 Date",
+    "p1 name 53,781 Name",
+    "p1 phone 249,803 Contact No.",
+    "p1 email 434,803 Email address",
+    "p1 address 93,845 Present Address"
+   ]
+  },
+  {
+   "name": "ph-upm",
+   "url": "https://hrdo.upm.edu.ph/sites/default/files/2026-03/R%26S_F_017.pdf",
+   "sha256": "e07e0b4e7ade7a12bd713e5ff561a0470367226e9a0f87624611f0bef3507208",
+   "fills": [
+    "p1 date 487,165 Date of Filing",
+    "p2 date 202,336 Date:"
+   ]
+  },
+  {
+   "name": "photo-bcoe",
+   "url": "https://www.bagley.msstate.edu/outreach/wp-content/uploads/BCoE-PHOTO-RELEASE-Form_FILLABLE-2.pdf",
+   "sha256": "1fd1d4057a7da9147313d571462851d959d88d71c0510f8c03696bea99cba771",
+   "fills": [
+    "p1 name 130,363 Name (Printed",
+    "p1 date 79,384 Date",
+    "p1 signature 103,407 Signature:"
+   ]
+  },
+  {
+   "name": "photo-cpp",
+   "url": "https://www.cpp.edu/rms/youth-protection-program/csuphotoreleaseminor.pdf",
+   "sha256": "16d4e1d58bbaf60ef4339d9c9d8012af765c8eba3809d0b9954da49a02360d00",
+   "fills": [
+    "p1 name 248,172 PARENT OR LEGAL GUARDIAN’S FULL NAME:",
+    "p1 date 82,642 DATE:",
+    "p1 name 220,667 PRINT NAME (Parent or Legal Guardian):",
+    "p1 address 101,719 ADDRESS:",
+    "p1 email 87,745 EMAIL:",
+    "p1 phone 365,745 PHONE NO.:",
+    "p1 signature 215,693 SIGNATURE (Parent or Legal Guardian):"
+   ]
+  },
+  {
+   "name": "photo-globe",
+   "url": "https://observer.globe.gov/documents/19589576/51873111/Media+Consent+Form.pdf",
+   "sha256": "e6274b367cb6849e5bf76e6e2f588e9bd0335cde3c8f413d10a65e4c76162b03",
+   "fills": [
+    "p1 date 135,367 Participant Signature Date entry box",
+    "p1 address 135,390 Participant Address entry box",
+    "p1 phone 135,413 Participant Phone Number entry box",
+    "p1 email 135,436 Participant Email Address entry box",
+    "p1 signature 135,343 Participant Signature entry box"
+   ]
+  },
+  {
+   "name": "photo-maine",
+   "url": "https://www.maine.gov/doe/sites/maine.gov.doe/files/inline-files/Maine%20DOE%20-%20Media%20Consent%20Form%20-%202.4.2026%20-%20English.pdf",
+   "sha256": "3b814fac6b6b5ea902cdc2ab119c21b18c5abb84f84ceaf4cdc32dac8b0c703e",
+   "fills": [
+    "p1 name 150,430 Printed name",
+    "p1 email 155,525 Email address",
+    "p1 signature 130,411 Signature:"
+   ]
+  },
+  {
+   "name": "photo-mn",
+   "url": "https://www.health.mn.gov/about/tools/photorelease.pdf",
+   "sha256": "5e00161ab34b1456196810195a3a1f1b15e91ce04556f7f9c8a9662bcb391740",
+   "fills": [
+    "p1 date 74,148 Date",
+    "p1 name 84,189 Name – Please print",
+    "p1 signature 72,507 Signature"
+   ]
+  },
+  {
+   "name": "photo-nps",
+   "url": "https://www.nps.gov/fols/getinvolved/supportyourpark/upload/PhotoReleaseForm.pdf",
+   "sha256": "201088f30a3910b35a89899e3fed213b507b6b5214eecb8fd1d7fa43b3e4e649",
+   "fills": [
+    "p1 name+date 72,454 Printed Name/Date",
+    "p1 address 72,482 Address",
+    "p1 city 72,510 City",
+    "p1 phone 72,538 Phone",
+    "p1 signature+date 72,426 Signature/Date"
+   ]
+  },
+  {
+   "name": "photo-nps2",
+   "url": "https://www.nps.gov/subjects/undergroundrailroad/upload/PhotoReleaseForm2-508-Compliant-Fillable.pdf",
+   "sha256": "6be75b325ee59f6a1b33f7f91d272697af91ed401449b6fb94da9e5822d86859",
+   "fills": [
+    "p1 name+date 72,441 Printed Name/Date",
+    "p1 address 72,469 Address",
+    "p1 phone 72,525 Phone",
+    "p1 city 72,497 City",
+    "p1 zip 428,497 Zip Code",
+    "p1 signature+date 72,413 Signature/Date"
+   ]
+  },
+  {
+   "name": "photo-ospi",
+   "url": "https://ospi.k12.wa.us/sites/default/files/2023-08/photo-consent-form_english.pdf",
+   "sha256": "4b9e1796953d513742ced9682dcf6c692cb94e5a7ed5f10b77477da0a8118329",
+   "fills": [
+    "p1 date 436,461 (Date)",
+    "p1 name 39,489 (Printed Name)",
+    "p1 signature 39,461 (Signature)"
+   ]
+  },
+  {
+   "name": "photo-smmusd",
+   "url": "https://www.smmusd.org/cms/lib/CA50000164/Centricity/Domain/305/PhotoReleaseForm.pdf",
+   "sha256": "9537b7f01e85ee9c524a1edcc7fc83fa48825ea141fd1b0ff93b2438a87fa2c8",
+   "fills": [
+    "p1 date 411,596 Date",
+    "p1 name 51,636 Parent or Guardian Name (PLEASE PRINT CLEARLY",
+    "p1 signature 52,593 Signature of Parent or Guardian"
+   ]
+  },
+  {
+   "name": "photo-usu",
+   "url": "https://www.usu.edu/service-sustainability/files/Photo-Release-Form.pdf",
+   "sha256": "54239e77b442a1927ca9999d3a451792d642733671540397430b046db95fbaa7",
+   "fills": [
+    "p1 date 297,381 (Date)",
+    "p1 name 72,425 (Printed Name)",
+    "p1 date 166,425 (Date)",
+    "p1 signature 72,381 (Signature)"
+   ]
+  },
+  {
+   "name": "pt-case",
+   "url": "https://case.edu/dental/sites/case.edu.dental/files/2019-08/Sample%20New%20Patient%20Admitting%20Information%20Form.pdf",
+   "sha256": "f71b6477a02a46fe467d974aa6329875340209f985d10a07e4c0848550ead15c",
+   "fills": [
+    "p1 date 73,52 Date:",
+    "p1 name 57,117 Name:"
+   ]
+  },
+  {
+   "name": "pt-irp",
+   "url": "https://irp.cdn-website.com/de840854/files/uploaded/Intake.pdf",
+   "sha256": "d9d745f9f7d75af350577411b2d5f38d5e63a1bfd002af3b3400c85c9bbee038",
+   "fills": [
+    "p1 name 62,152 Name:",
+    "p1 birthDate 340,152 Birthdate:",
+    "p1 address 70,170 Address:",
+    "p1 city 282,170 City:",
+    "p1 zip 423,170 Zip:",
+    "p1 phone 237,188 Cell phone:",
+    "p1 email 369,188 Email:",
+    "p1 ssn 238,207 Social Security Number (required by some insuran",
+    "p1 name 107,376 Subscriber Name:",
+    "p1 name 107,487 Subscriber Name:",
+    "p1 date 381,662 Date:",
+    "p1 signature 139,662 Patient/Guardian Signature:"
+   ]
+  },
+  {
+   "name": "sample-consent-form",
+   "url": "site/samples/consent-form.pdf",
+   "sha256": "5a34388ede2bffe2d305e789f7e4c9c302ffb37c4a9e76c64b9d20cbb7a3f193",
+   "fills": [
+    "p1 date 360,336 Date",
+    "p1 signatureOverName 72,336 Signature over printed name"
+   ]
+  },
+  {
+   "name": "sample-equipment-loan-form",
+   "url": "site/samples/equipment-loan-form.pdf",
+   "sha256": "3590ad17635cc35eab5bb5ecc7475661cf340c0a9ce65e1a4916faf59ff48af7",
+   "fills": [
+    "p1 name 105,223 Name:",
+    "p1 employeeNumber 143,251 Employee No.:",
+    "p1 department 133,279 Department:",
+    "p1 email 104,307 Email:",
+    "p1 phone 108,335 Phone:",
+    "p1 date 387,566 Date:",
+    "p1 signature 122,566 Signature:"
+   ]
+  },
+  {
+   "name": "sample-nda",
+   "url": "site/samples/nda.pdf",
+   "sha256": "06970e455799dffcdd2ca9d03f5eb102c9745c57aad30bcc7f9c6383a40ffcc5",
+   "fills": [
+    "p2 name 107,317 Name:",
+    "p2 date 101,353 Date:",
+    "p1 initials 472,749 Initials:",
+    "p2 signature 125,281 Signature:"
+   ]
+  },
+  {
+   "name": "tx-130u",
+   "url": "https://web.archive.org/web/2024id_/https://www.txdmv.gov/sites/default/files/form_files/130-U.pdf",
+   "sha256": "c294642d6240ac908bd04767a7c6075b914a06bbb6e23f393643a342e46398b1",
+   "fills": [
+    "p1 phone 20,372 25. Applicant Phone Number (optional)",
+    "p1 email 149,372 26. Email (optional)",
+    "p1 name 294,704 Applicant/Owner printed name",
+    "p1 date 519,704 Date",
+    "p1 signature 23,725 Signature of Applicant/Owner"
+   ]
+  },
+  {
+   "name": "uk-barrow",
+   "url": "https://www.barrowbc.gov.uk/sites/default/files/attachment/10207.pdf",
+   "sha256": "71227692dfb0fa9d86ad5706e572e87ca2644045de583e5026193ebd482139c8",
+   "fills": [
+    "p1 lastName 198,398 Surname or family name",
+    "p1 birthDate 198,471 Date of birth",
+    "p1 phone 198,519 Telephone Number",
+    "p5 date 441,678 Date",
+    "p6 date 439,803 Date",
+    "p7 date 439,565 Date",
+    "p9 name 200,717 Name",
+    "p9 date 439,739 Date",
+    "p10 name 198,104 Your name",
+    "p11 name 198,111 Your name",
+    "p5 signature 200,656 Signature of person claiming",
+    "p6 signature 200,781 Your signature",
+    "p7 signature 200,543 Signature of person claiming"
+   ]
+  },
+  {
+   "name": "uk-charn",
+   "url": "https://charnwood.gov.uk/files/documents/tenancy_change_application_form/Tenancy%20change%20application%20form%2004.06.24.pdf",
+   "sha256": "6cf457dcb2b78be55a5d307d558e62b4ce28d04d27b1f7be2bda16d934c91389",
+   "fills": [
+    "p1 address 199,270 ADDRESS",
+    "p2 date 488,183 DATE:",
+    "p2 signature 64,183 SIGNATURE(S) OF APPLICANT(S):"
+   ]
+  },
+  {
+   "name": "uk-mk",
+   "url": "https://www.milton-keynes.gov.uk/sites/default/files/2023-11/Housing%20Declaration%20and%20Consent%20Form%20MKCC%20%28editable%29.pdf",
+   "sha256": "e216b0c38e6bef9eea2839527015f5c1d973e4ff1deba0876a4710c3b8784d00",
+   "fills": [
+    "p1 name 111,153 Name",
+    "p1 address 121,176 Address",
+    "p1 birthDate 146,198 Date of Birth",
+    "p1 name 72,650 Print name",
+    "p1 date 72,721 Date",
+    "p1 signature 72,565 Signature of Applicant"
+   ]
+  },
+  {
+   "name": "uk-mr1",
+   "url": "https://assets.publishing.service.gov.uk/media/69f33660161a319cff4fbb64/MR1_0526.pdf",
+   "sha256": "752b63cf62b968cfbdcfd0f552545dbe4a105d6013406e892579c8a67152ea6b",
+   "fills": [
+    "p3 lastName 57,130 Last name",
+    "p3 company 57,177 Company name (optional)",
+    "p3 firstName 57,86 First name",
+    "p5 firstName 57,674 First name",
+    "p5 lastName 57,718 Last name",
+    "p5 company 57,764 Company name",
+    "p19 email 96,449 email",
+    "p20 email 102,107 email",
+    "p21 date 57,190 Date",
+    "p21 signature 57,102 Signature"
+   ]
+  },
+  {
+   "name": "uk-nyorks",
+   "url": "https://www.northyorks.gov.uk/sites/default/files/2023-03/HB1%20April%202023.pdf",
+   "sha256": "d20e96580a9b64d64c11e8c3abde665d4851d3c911880977cb9ef78cf384988f",
+   "fills": [
+    "p1 lastName 793,371 Last name",
+    "p1 name 180,568 Name of account holder",
+    "p1 birthDate 794,598 Date of birth",
+    "p1 phone 794,745 Your daytime phone number",
+    "p2 name 755,270 Name(s) of tenant(s)",
+    "p3 date 190,631 Date",
+    "p6 name+address 788,123 Name and address",
+    "p7 name 195,673 Name(s) of account holder(s)",
+    "p12 address 789,526 Address",
+    "p12 zip 838,569 Postcode",
+    "p12 zip 1031,568 Postcode",
+    "p3 signature 190,580 Signature of person claiming",
+    "p6 signature 787,237 Claimant’s Signature",
+    "p7 signature 195,731 Signature"
+   ]
+  },
+  {
+   "name": "uk-steven",
+   "url": "https://www.stevenage.gov.uk/documents/benefits/benefit-leaflets-and-forms-dec-2023/change-of-address-housing-benefit-and-council-tax.pdf",
+   "sha256": "123e16bf48915f744c3d826e3f56d10c6b0f20eb86733b02c1470e00d1ab4dde",
+   "fills": [
+    "p1 name 211,615 Your name",
+    "p2 birthDate 805,663 Date of birth",
+    "p5 date 1063,413 Date",
+    "p5 date 1064,598 Date",
+    "p6 name 165,396 Account holder name",
+    "p5 signature 766,634 Signature of person claiming",
+    "p5 signature 766,413 Signature of person claiming",
+    "p6 signature 165,531 Your signature"
+   ]
+  },
+  {
+   "name": "uscis-ar11",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/ar-11.pdf",
+   "sha256": "f02879c3dcb820468e24d0dc6987c232ae6bb5ae0814881f80f3d606251cd0ff",
+   "fills": [
+    "p1 middleName 438,138 Information About You.  Enter Middle Name (if ap",
+    "p1 firstName 264,138 Information About You.  Enter Given Name (First ",
+    "p1 lastName 36,138 Information About You.  Enter Family Name (Last ",
+    "p1 birthDate 36,174 Information About You.  Enter your Date of Birth",
+    "p1 zip 462,300 Information About Your Address.  Present Physica",
+    "p1 street 36,264 Information About Your Address.  Present Physica",
+    "p1 city 36,300 Information About Your Address.  Present Physica",
+    "p1 zip 462,492 Information About Your Address.  Mailing Address",
+    "p1 street 36,456 Information About Your Address.  Mailing Address",
+    "p1 city 36,492 Information About Your Address.  Mailing Address",
+    "p1 date 444,564 Your Signature.  Date of Signature. Enter the 2 ",
+    "p1 signature 36,564 Your Signature.  Signature of Applicant.  This f"
+   ]
+  },
+  {
+   "name": "uscis-g1145",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/g-1145.pdf",
+   "sha256": "f06c73937567793cbad9e5c0a5a025ba3823406ebc16b69bb1aee9964cf5b8f8",
+   "fills": [
+    "p1 lastName 37,657 Complete this form and clip it on top of the fir",
+    "p1 firstName 218,657 Complete this form and clip it on top of the fir",
+    "p1 middleName 402,659 Complete this form and clip it on top of the fir",
+    "p1 email 37,690 Complete this form and clip it on top of the fir"
+   ]
+  },
+  {
+   "name": "uscis-g1450",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/g-1450.pdf",
+   "sha256": "59d0e7b8e7a007a063b3fca5faee97d5ff11f043285b5ccf2cfb3fb499d40c93",
+   "fills": [
+    "p1 street 41,539 Credit Card Billing Information. Credit Card Hol",
+    "p1 city 41,572 Credit Card Billing Information. Credit Card Hol",
+    "p1 zip 474,572 Credit Card Billing Information.  Credit Card Ho",
+    "p1 email 269,650 Credit Card Billing Information.  Credit Card Ho",
+    "p1 signature 169,614 Credit Card Billing Information.  Credit Card Ho"
+   ]
+  },
+  {
+   "name": "uscis-g28",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/g-28.pdf",
+   "sha256": "50c1864c8b8a858f4e3f3dfd3a204d55b25400c0b63209bb1fe8856e7ba35efd",
+   "fills": [],
+   "sides": [
+    "Client",
+    "Attorney or Accredited Representative"
+   ]
+  },
+  {
+   "name": "uscis-g639",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/g-639.pdf",
+   "sha256": "917570e0c063d558d5d24ce5586f52d0e4215e042d0831ad8987ef2f00b313b6",
+   "fills": [
+    "p4 birthDate 186,642 Part 2.  Provide Information to Identify the Sub",
+    "p5 lastName 72,216 Part 2.  Provide Information to Identify the Sub",
+    "p5 firstName 252,216 Part 2.  Provide Information to Identify the Sub",
+    "p5 middleName 432,216 Part 2. Provide Information to Identify the Subj",
+    "p5 street 54,594 Part 2.  Provide Information to Identify the Sub",
+    "p5 city 54,630 Part 2.  Provide Information to Identify the Sub",
+    "p5 zip 450,630 Part 2.  Provide Information to Identify the Sub",
+    "p5 phone 54,702 Part 2.  Provide Information to Identify the Sub",
+    "p5 email 294,702 Part 2.  Provide Information to Identify the Sub",
+    "p8 date 432,660 Part 4.  Third-Party Requestor.  Option 1.  5. S",
+    "p8 signature 54,660 Part 4.  Third-Party Requestor.  Option 1.  5. S",
+    "p9 signature 54,168 Part 4.  Third-Party Requestor.  Option 2. Notar"
+   ]
+  },
+  {
+   "name": "uscis-i130",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/i-130.pdf",
+   "sha256": "7fc733d4639995d6ad4798f1031464d044bd0da4233caa4ada886e79e762a88f",
+   "fills": [
+    "p1 ssn 447,558 Part 2. Information About You (Petitioner). 3. E",
+    "p1 lastName 402,612 Part 2. Information About You (Petitioner). Your",
+    "p1 firstName 402,636 Part 2. Information About You (Petitioner). Your",
+    "p1 middleName 402,660 Part 2. Information About You (Petitioner). Your",
+    "p2 birthDate 210,324 Part 2. Information About You (Petitioner). Othe",
+    "p2 street 126,438 Part 2. Information About You (Petitioner). Mail",
+    "p2 city 126,486 Part 2. Information About You (Petitioner). Mail",
+    "p2 street 408,402 Part 2. Information About You (Petitioner). Addr",
+    "p2 city 402,450 Part 2. Information About You (Petitioner). Addr",
+    "p2 zip 474,474 Part 2. Information About You (Petitioner). Addr",
+    "p9 phone 342,90 Part 6. Petitioner's Statement, Contact Informat",
+    "p9 email 342,162 Part 6. Petitioner's Statement, Contact Informat",
+    "p9 date 492,624 Part 6. Petitioner's Statement, Contact Informat",
+    "p9 signature 342,600 Part 6. Petitioner's Statement, Contact Informat"
+   ]
+  },
+  {
+   "name": "uscis-i134",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/i-134.pdf",
+   "sha256": "e887f9dbb4660ff9eec47d740c00358e45fcfb9c04a9776d8d95cda2e7a5e0d8",
+   "fills": [
+    "p1 middleName 445,306 Part 2. Information About the Individual Agreein",
+    "p1 firstName 276,306 Part 2. Information About the Individual Agreein",
+    "p1 lastName 60,306 Part 2. Information About the Individual Agreein",
+    "p1 street 60,504 Part 2. Information About the Individual Agreein",
+    "p1 city 60,540 Part 2. Information About the Individual Agreein",
+    "p1 zip 486,540 Part 2. Information About the Individual Agreein",
+    "p7 email 60,378 Part 5. Statement, Contact Information, Certific",
+    "p7 phone 60,342 Part 5. Statement, Contact Information, Certific",
+    "p8 date 444,126 Part 5.  Statement, Contact Information, Certifi",
+    "p8 signature 60,126 Part 5.  Statement, Contact Information, Certifi"
+   ]
+  },
+  {
+   "name": "uscis-i765",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/i-765.pdf",
+   "sha256": "9ac0eae287749d4c2dfa0a591f464cc2124c18647c10e999b59484f090e0dc7d",
+   "fills": [
+    "p1 lastName 120,642 Part 2.  Information About You. Your Full Legal ",
+    "p1 firstName 120,666 Part 2.  Information About You. Your Full Legal ",
+    "p1 middleName 120,690 Part 2.  Information About You. Your Full Legal ",
+    "p2 city 126,396 Part 2.  Information About You. U.S. Physical Ad",
+    "p2 street 126,348 Part 2.  Information About You. U.S. Physical Ad",
+    "p2 ssn 447,258 Part 2.  Information About You. Other Informatio",
+    "p2 city 126,192 Part 2.  Information About You. Your U.S. Mailin",
+    "p2 street 126,144 Part 2.  Information About You. Your U.S. Mailin",
+    "p3 birthDate 210,246 Part 2.  Information About You. Place of Birth. ",
+    "p4 date 492,468 Part 3.  Applicant's Statement, Contact Informat",
+    "p4 phone 60,438 Part 3.  Applicant's Statement, Contact Informat",
+    "p4 email 60,510 Part 3.  Applicant's Statement, Contact Informat",
+    "p4 signature 342,444 Part 3.  Applicant's Statement, Contact Informat"
+   ]
+  },
+  {
+   "name": "uscis-i9",
+   "url": "https://www.uscis.gov/sites/default/files/document/forms/i-9.pdf",
+   "sha256": "780f348c34df694bb0b4dbbfaf9f22b99b9757b80d16a37ba89aadf069597281",
+   "fills": [
+    "p1 lastName 43,172 Employee Last Name (Family Name)",
+    "p1 firstName 204,172 Section 1., Enter First Name (Given Name).",
+    "p1 middleInitial 348,172 Section 1., Enter Middle Initial, if any",
+    "p1 address 42,199 Section 1., Enter Address (Street Number and Nam",
+    "p1 city 306,199 Section 1., Enter City or Town.",
+    "p1 zip 510,199 Section 1., Enter ZIP Code.",
+    "p1 birthDate 42,225 Section 1., Enter Date of Birth as 2-digit Month",
+    "p1 ssn 150,225 Section 1: Enter U.S. Social Security Number.",
+    "p1 email 264,225 Section 1., Enter Employee's E-mail Address.",
+    "p1 phone 456,224 Section 1., Enter Employee's Telephone Number.",
+    "p1 date 372,358 Section 1., Enter Today's Date of Signature as 2",
+    "p3 lastName 37,112 Supplement A, Preparer and / or Translator Certi",
+    "p3 firstName 259,112 Supplement A, Preparer and / or Translator Certi",
+    "p3 middleInitial 439,112 Supplement A, Preparer and / or Translator Certi",
+    "p4 lastName 41,114 Reverification and Rehire. Employee Information ",
+    "p4 firstName 264,114 Reverification and Rehire. Employee Information ",
+    "p1 signature 42,358 Section 1.  Employee Information and Attestation"
+   ]
+  },
+  {
+   "name": "usps-1583",
+   "url": "https://about.usps.com/forms/ps1583.pdf",
+   "sha256": "134bdb7a3b575d76872a659cbfd43de2f55146a5259f0ebbed3509bd0c76840c",
+   "fills": [
+    "p1 name 306,75 8. Photo ID Information for Applicant 8a. Applic",
+    "p1 name 306,220 9. Address ID Information for Applicant 9a. Appl",
+    "p1 lastName 18,220 4a. Last Name",
+    "p1 firstName 115,220 4b. First Name",
+    "p1 phone 18,253 4d. Telephone Number (include area code)",
+    "p1 email 162,253 4e. Email Address",
+    "p1 address 306,253 9b. Applicant’s Street Home Address",
+    "p1 address 18,285 4f. Applicant’s Street Home Address",
+    "p1 city 306,285 9c. City",
+    "p1 zip 495,285 9e. ZIP + 4",
+    "p1 city 18,317 4g. City",
+    "p1 zip 207,317 4i. ZIP + 4",
+    "p1 date 515,698 13b. Date",
+    "p1 signature 306,698 13a. Signature of Applicant"
+   ]
+  },
+  {
+   "name": "va-21-0845",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-21-0845-ARE.pdf",
+   "sha256": "e70b890bab6a72aa6674fd63e050ff685f63793c7b296844e2192877fc331964",
+   "fills": [
+    "p2 firstName 42,186 Read Instructions above. SECTION 1 - VETERAN'S I",
+    "p2 lastName 270,186 1. Veteran's Name. Last Name. 18 characters max.",
+    "p2 middleInitial 246,186 1. Veteran's Name. Middle Initial. 1 character m",
+    "p2 birthDate 396,216 4. Veteran's Date of Birth. Enter 2 digit Month.",
+    "p3 date 396,438 16. Date Signed. Enter 2 digit Month.",
+    "p3 signature 42,432 SECTION 4 - DECLARATION OF INTENT. I CERTIFY THA"
+   ]
+  },
+  {
+   "name": "va-21-0966",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-21-0966-ARE.pdf",
+   "sha256": "48bbb03f25d4cae5f883b2958b23f3085c7aaa9037d193b5f2bc9e30d542e26a",
+   "fills": [
+    "p1 lastName 269,217 1. Enter Last Name.",
+    "p1 middleInitial 245,217 1. Enter Middle Initial.",
+    "p1 lastName 271,492 10.  Enter Claimant's Last Name.",
+    "p1 middleInitial 246,493 10. Enter Claimant's Middle Initial.",
+    "p1 birthDate 419,602 15. Claimant's Date of Birth. Enter 2 digit Mont",
+    "p2 date 379,356 21. DATE SIGNED. Enter 2 digit Month.",
+    "p2 signature 45,359 20. SIGNATURE OF VETERAN/CLAIMANT/AUTHORIZED SIG"
+   ]
+  },
+  {
+   "name": "va-21-22",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-21-22-ARE.pdf",
+   "sha256": "9547b6afa16817c2ffc3567e9371c67087ba1c09e7bcb00f9b0df33e2d120972",
+   "fills": [
+    "p1 firstName 36,228 Read Instructions above. SECTION 1: VETERAN'S IN",
+    "p1 middleInitial 246,228 1. Veteran's Name. Enter Middle Initial. 1 chara",
+    "p1 lastName 270,228 1. Veteran's Name. Enter Last Name. 18 character",
+    "p1 birthDate 396,270 4. Veteran's Date of Birth. Enter 2 digit Month.",
+    "p1 address 66,330 7. MAILING ADDRESS (Number and street or rural r",
+    "p1 city 210,348 7. MAILING ADDRESS. Enter City. 18 characters ma",
+    "p1 zip 294,366 7. MAILING ADDRESS. Enter ZIP or Postal Code. En",
+    "p1 phone 36,396 8. TELEPHONE NUMBER (Include Area Code). Please ",
+    "p1 email 258,396 9. EMAIL ADDRESS (Optional).",
+    "p2 date 444,462 22B. DATE SIGNED BY VETERAN OR CLAIMANT. Enter 2",
+    "p2 signature 36,462 Read appointment paragraph above. SECTION 5: SIG"
+   ]
+  },
+  {
+   "name": "va-21-4138",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-21-4138-ARE.pdf",
+   "sha256": "f534b7c43aa774ed8a9005d7e564cbf18d4ce54d04e0e0559282d95ba2c6c6be",
+   "fills": [
+    "p1 firstName 36,186 Read Instructions above. SECTION 1: VETERAN / BE",
+    "p1 middleInitial 240,186 1. VETERAN / BENEFICIARY'S NAME. Middle Initial.",
+    "p1 lastName 264,186 1. VETERAN / BENEFICIARY'S NAME. Last Name. 18 c",
+    "p1 birthDate 396,216 4. VETERAN'S DATE OF BIRTH. Enter 2 digit Month.",
+    "p1 address 66,330 8. MAILING ADDRESS (Number and street or rural r",
+    "p1 city 216,354 8. MAILING ADDRESS. City. 18 characters max.",
+    "p1 zip 300,378 8. MAILING ADDRESS. ZIP or Postal Code. First 5 ",
+    "p2 date 378,546 10. DATE SIGNED. Enter 2 digit Month.",
+    "p2 signature 36,540 SECTION 3: DECLARATION OF INTENT. I CERTIFY THAT"
+   ]
+  },
+  {
+   "name": "va-21-526",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-21-526EZ-ARE.pdf",
+   "sha256": "a76e1be6949069581a08180efc881b0220249df6fa4a6064300f58aba6dfe128",
+   "fills": [
+    "p2 firstName 36,168 Read Important Information above. SECTION 1: VET",
+    "p2 middleInitial 246,169 1. Veteran / Service Member Name. Enter Middle I",
+    "p2 lastName 270,168 1. Veteran / Service Member Name. Enter Last Nam",
+    "p2 ssn 36,216 2. A. Social Security Number (S S N). Enter Firs",
+    "p2 birthDate 36,282 3. DATE OF BIRTH. Enter 2 digit Month.",
+    "p2 address 36,324 5. CURRENT MAILING ADDRESS (Number and street or",
+    "p2 email 312,384 6. B. EMAIL ADDRESS.",
+    "p4 date 396,642 20. B. DATE SIGNED BY VETERAN / SERVICE MEMBER. ",
+    "p4 signature 36,642 SECTION 8. CLAIM CERTIFICATION AND SIGNATURE. VE"
+   ]
+  },
+  {
+   "name": "va-26-1880",
+   "url": "https://www.vba.va.gov/pubs/forms/VBA-26-1880-ARE.pdf",
+   "sha256": "772d3619377c908082706fdb1786269737fb2528aa904fdedaab82e0e45f882b",
+   "fills": [
+    "p1 name 30,174 Read Important information and Note above. SECTI",
+    "p1 address 30,222 3. CURRENT MAILING ADDRESS (Number and street or",
+    "p1 birthDate 30,258 4. DATE OF BIRTH. Enter 2 digit month, 2 digit d",
+    "p1 ssn 222,258 5. SOCIAL SECURITY NUMBER. Enter 9 digit social ",
+    "p1 phone 30,282 7. TELEPHONE NUMBER (Include Area Code).",
+    "p1 email 222,282 8. EMAIL ADDRESS (If applicable).",
+    "p2 date 426,582 19. B. DATE SIGNED. Enter 2 digit month, 2 digit",
+    "p2 signature 30,582 SECTION 4: CERTIFICATION AND SIGNATURE. I CERTIF"
+   ]
+  },
+  {
+   "name": "vend-smart",
+   "url": "https://smartsheet.com/sites/default/files/2020-09/IC-Vendor-Registration-Form-10891_PDF.pdf",
+   "sha256": "48222c24c0bf6430bf790c1a9854f042417610599db3f27e9b24b3a1dc8dfa83",
+   "fills": [
+    "p1 company 120,112 COMPANY NAME",
+    "p1 phone 120,141 TELEPHONE",
+    "p1 fax 120,170 FAX",
+    "p1 address 395,112 MAILING ADDRESS",
+    "p1 email 120,199 EMAIL",
+    "p1 name 120,693 PRINTED / TYPED NAME",
+    "p1 jobTitle 394,693 TITLE",
+    "p1 date 394,724 DATE",
+    "p1 signature 120,724 SIGNATURE"
+   ]
+  },
+  {
+   "name": "vol-brawley",
+   "url": "https://www.brawley-ca.gov/assets/volunteer-program-applicaton.pdf",
+   "sha256": "128cc871f1bbe6fc77d17fa80870423ad982428386ba91d0343e11b0ba1c98e8",
+   "fills": [
+    "p1 name 106,174 Name:",
+    "p1 address 116,201 Address:",
+    "p1 city 96,227 City:",
+    "p1 zip 458,227 ZIP:",
+    "p1 phone 152,254 Daytime Phone:",
+    "p1 phone 393,254 Evening Phone:",
+    "p1 jobTitle 133,281 Occupation:",
+    "p2 date 433,425 Date:",
+    "p2 signature 176,425 Applicant Signature:"
+   ]
+  },
+  {
+   "name": "vol-steuer",
+   "url": "https://blueavocado.org/wp-content/uploads/2023/09/Steuer_Volunteer_Application.pdf",
+   "sha256": "1690ca46d2c1b6aac6807155ef45ad5401d95796cf9578b3b96ce414040c5698",
+   "fills": [
+    "p1 name 92,223 Name:",
+    "p1 phone 394,304 Home Phone:",
+    "p1 email 129,331 Email Address:",
+    "p1 birthDate 323,358 Date of Birth (Volunteers must be at least 18 ye",
+    "p3 date 437,517 Date",
+    "p3 signature 59,517 Signature"
+   ]
+  },
+  {
+   "name": "waiver-nmt",
+   "url": "https://www.nmt.edu/academics/mecheng/outreach/Waiver%20Robot%20Combat.pdf",
+   "sha256": "ac5eb5a114021f63e5e32d89a47da35c41f5056784465fa09e623ef3ce3fe235",
+   "fills": [
+    "p1 date 345,624 Date",
+    "p1 signature 54,624 (Participant if over 18)"
+   ]
+  },
+  {
+   "name": "waiver-osu",
+   "url": "https://equity.osu.edu/sites/default/files/documents/General-Liability-Waiver.pdf",
+   "sha256": "68a02817f53a7c0e7ef392351a4a26773f4a1b8e15d45e9f4e460cdf0adc4f16",
+   "fills": [
+    "p1 name 180,140 Participant’s Full Name",
+    "p1 birthDate 188,158 Date Of Birth (Mo/Day/Yr",
+    "p1 address 165,176 Participant’s Address",
+    "p1 date 346,591 Date",
+    "p1 name 118,609 Print Name",
+    "p1 signature 153,591 Participant Signature"
+   ]
+  },
+  {
+   "name": "waiver-uab",
+   "url": "https://www.dpo.uab.edu/youthprotection/images/documents/pdf/YP-Liability-Waiver.pdf",
+   "sha256": "6a8c1d85dea496c0088a54fd4f05dfa46fc5747b343d426e3d22ac7ef8f62c10",
+   "fills": [
+    "p4 date 415,277 Date:",
+    "p4 name 112,306 Printed Name:",
+    "p4 signature 173,277 Parent/Guardian Signature:"
+   ]
+  },
+  {
+   "name": "waiver-ucdh",
+   "url": "https://health.ucdavis.edu/anesthesiology/observer/general-liability-waiver-ucdh.pdf",
+   "sha256": "1c5a98e758e8c1842aab3fa69991c1f217c3961a02c3a116eb64e9775d856dbd",
+   "fills": [
+    "p1 name 31,577 Participant Name (print)",
+    "p1 birthDate 234,577 Date of Birth",
+    "p1 date 234,618 Date",
+    "p1 signature 31,618 Participant Signature"
+   ]
+  },
+  {
+   "name": "waiver-ucop",
+   "url": "https://www.ucop.edu/risk-services-insurance/_files/waivers/general-waiver.pdf",
+   "sha256": "7269ae4fc5b3d4dfdf0829f9ddf6f4dfeb4b3f74e479ad757952c1543a3cb7c5",
+   "fills": [
+    "p1 name 31,660 Parent or Guardian Name (print or type)",
+    "p1 date 414,660 Date Signed by Parent or Guardian",
+    "p1 signature 233,661 I, the parent/legal guardian of the Participant,"
+   ]
+  },
+  {
+   "name": "waiver-usc",
+   "url": "https://kaufman.usc.edu/wp-content/uploads/2020/08/FORM-WAIVER-RELEASE-AGREEMENT.pdf",
+   "sha256": "70c8578ae88cf317667abc5d196586bb02128b68d1d05e8c5f2ad01a071563b3",
+   "fills": [
+    "p1 date 119,591 Date:",
+    "p1 signature 315,591 Signed:"
+   ]
+  },
+  {
+   "name": "waiver-wsu",
+   "url": "https://urec.wsu.edu/media/2pcbixfl/fy27-urec-youth-risk-and-release-paper.pdf",
+   "sha256": "a248071d4d34da5569378355175fd50eed263c3051484c86706afab36b03965e",
+   "fills": [
+    "p1 name 176,612 Name of Parent/Guardian (Printed)",
+    "p1 signature 398,612 Signature"
+   ]
+  },
+  {
+   "name": "wd-cmu",
+   "url": "https://www.cmu.edu/hub/docs/withdrawal.pdf",
+   "sha256": "82e5bbe465fe1fe0c9490cdf2c9245b5c3740d2ce83726031c6188b4b25f88a3",
+   "fills": [
+    "p1 name 80,202 Student Name",
+    "p1 address 101,226 Permanent Address",
+    "p1 phone 242,270 Mobile Phone",
+    "p1 email 440,268 Personal Email Address",
+    "p1 department 322,290 Department",
+    "p1 date 545,334 Date",
+    "p1 signature 108,332 Student’s Signature"
+   ]
+  },
+  {
+   "name": "wd-fit",
+   "url": "https://www.Fitnyc.Edu/documents/registrar/college-withdrawal.pdf",
+   "sha256": "40dacbf33c60940439b21a1ded085e3cf0dc729700edd9e21b7e9200bec1cb1c",
+   "fills": [
+    "p1 lastName 101,117 Last",
+    "p1 firstName 324,117 First",
+    "p1 middleInitial 473,117 MI",
+    "p1 address 132,167 Permanent Address:",
+    "p1 city 150,189 City",
+    "p1 zip 423,189 Zip Code",
+    "p1 phone 122,212 Telephone Number:",
+    "p1 birthDate 396,212 Date of birth:",
+    "p1 date 471,736 Date",
+    "p1 signature 113,736 Student Signature"
+   ]
+  },
+  {
+   "name": "wd-nw",
+   "url": "https://www.registrar.northwestern.edu/documents/registration/forms/term_withdrawal_request.pdf",
+   "sha256": "ac3962f842c9c82b8ac2baec52f822f4bc9df5f83abb403e2a535153b1a0e1db",
+   "fills": [
+    "p1 firstName 38,200 First Name_Row_1",
+    "p1 lastName 213,200 Last Name_Row_1",
+    "p1 date 350,525 Date",
+    "p1 signature 139,543 Student Signature"
+   ]
+  },
+  {
+   "name": "wd-pky",
+   "url": "https://pkyonge.ufl.edu/wp-content/uploads/2024/11/PKY_WithdrawalForm_23248547.pdf",
+   "sha256": "3f421568ffb80769039b0b6da3624bec7c9687a5e1dc2805445621745e34b078",
+   "fills": [
+    "p1 date 374,174 Date",
+    "p1 name 214,350 Parent/Guardian Printed Name",
+    "p1 phone 411,365 Cell#",
+    "p1 date 97,616 Date",
+    "p1 signature 194,335 Parent/Guardian Signature",
+    "p1 signature 195,589 Parent/Guardian Signature"
+   ]
+  },
+  {
+   "name": "wd-umd",
+   "url": "https://www.registrar.umd.edu/sites/default/files/2023-03/withdrawal-form.pdf",
+   "sha256": "16ccfab8cd2f1f54a72b02a2e7a3f399fae13fa839d29025414b17b3d67b288d",
+   "fills": [
+    "p2 lastName 73,89 Last Name: First Name:",
+    "p2 firstName 267,88 Last Name: First Name:",
+    "p2 date 81,113 Today’s Date:",
+    "p2 date 462,675 Date"
+   ]
+  },
+  {
+   "name": "wd-wpi",
+   "url": "https://www.wpi.edu/sites/default/files/2026-08/Undergraduate-Official-Withdrawal-Form.pdf",
+   "sha256": "65c5e663e81e4fbff7d8ec14379bca430c2d15989d05666c038710e8b3401ed2",
+   "fills": [
+    "p1 name 63,272 Name",
+    "p1 address 97,288 Home Address",
+    "p1 city 56,303 City",
+    "p1 email 96,319 Email Address",
+    "p1 date 391,539 Date",
+    "p1 signature 110,539 Student Signature"
+   ]
+  },
+  {
+   "name": "wd-yu",
+   "url": "https://yu.edu/sites/default/files/inline-files/5067%20Withdrawal%20Form_FILLABLE%20v6.pdf",
+   "sha256": "7ab1f04c95a4ef24ba3a3c06d72dacd2ab97ed212a5033f80e0eb00ea9c13cb1",
+   "fills": [
+    "p1 name 99,163 Student’s Name",
+    "p1 phone 63,182 Phone",
+    "p1 email 222,182 Personal Email",
+    "p1 date 418,533 Date",
+    "p1 signature 113,533 Student’s Signature [1]"
+   ]
+  },
+  {
+   "name": "yc-safe",
+   "url": "https://bookface-static.ycombinator.com/assets/ycdc/Website%20User%20Guide%20Feb%202023%20-%20final-28acf9a3b938e643cc270b7da514194d5c271359be25b631b025605673fa9f95.pdf",
+   "sha256": "c7d7d635384a0b743c75c2dccb2d94dfce308ce4140a5309f5313c8e52ca7c0b",
+   "fills": []
+  }
+ ]
+}

@@ -3,7 +3,7 @@ import { cleanLibrary, type LibEntry } from "@/lib/library"
 import { load, loadSets, loadTheme } from "@/lib/persist"
 import { DEFAULT_SHAPE_STYLE } from "@/lib/shapes"
 import { cleanCustomStamps, type CustomStamp } from "@/lib/stamps"
-import type { Blank } from "@/lib/autofill"
+import type { Blank, Side } from "@/lib/autofill"
 import type { Mode, ShapeKind, ShapeStyle, SigSet, SkyArt, Slot, Tab, Theme } from "@/lib/types"
 
 export type ToolId = "combine" | "convert" | "compress" | "split" | "images" | "text"
@@ -42,7 +42,6 @@ export type AppState = {
   /** Documents opened before, newest first, and which of them have a saved copy. */
   library: LibEntry[]
   pageBusy: boolean
-  aiState: string
   updateVersion: string | null
   /** This app's version, and whether it can update itself. Only in the Mac app. */
   appInfo: { version: string; updates: boolean; autoUpdate?: boolean } | null
@@ -98,6 +97,11 @@ export type AppState = {
   review: { tabId: string; ids: number[]; at: number } | null
   /** Labels the form asks for that the active set has no detail for, to ask in a dialog. */
   missing: { tabId: string; labels: string[] } | null
+  /**
+   * The sides of an agreement to choose from, while the dialog asks. `now` is the one Smart Fill took, when
+   * changing it, and `rest` whether there's more to fill than the signature blocks.
+   */
+  sides: { tabId: string; sides: Side[]; now: string | null; rest: boolean } | null
 }
 
 function loadShapeStyle(): ShapeStyle {
@@ -134,7 +138,6 @@ let state: AppState = {
   exporting: false,
   library: cleanLibrary(load("library", [])),
   pageBusy: false,
-  aiState: "none",
   updateVersion: null,
   appInfo: null,
   flash: [],
@@ -168,6 +171,7 @@ let state: AppState = {
   blank: null,
   review: null,
   missing: null,
+  sides: null,
 }
 
 const listeners = new Set<() => void>()

@@ -2,8 +2,10 @@
 // missing and reviewing its work, and items that snap into a blank when placed near one.
 // Every placement here goes through `placeInBlank` (lib/autofill), the one placement Smart Fill uses.
 import { toast } from "sonner"
-import { blankAt, emptyBlanks, layoutNow, listedBlanks, placeInBlank, type Blank, type FillWhat, type Layout } from "@/lib/autofill"
-import type { Field } from "@/lib/fields"
+import { blankAt, emptyBlanks, fillPlaces, layoutNow, layoutOf, listedBlanks, othersRooms, placeInBlank, planFill, type Blank, type FillPlan, type FillWhat, type Layout } from "@/lib/autofill"
+import { fieldsNow, fieldsOf, type Field } from "@/lib/fields"
+import { canFill, conceptOf } from "@/lib/labels"
+import { cleanLabel, isOthers, missingDetails, sameLabel } from "@/lib/missing"
 import { annoHeight, type PagePlanItem } from "@/lib/pdf"
 import type { Anno, Mode, NewAnno, SigSet, Tab } from "@/lib/types"
 import { blanksNow, readBlanks } from "./blanks"
@@ -18,6 +20,7 @@ import {
   pickChoice,
   removeAnno,
   revealItem,
+  smartFill,
   switchTab,
 } from "./docs"
 import { isFilesView } from "./files-view"
@@ -228,27 +231,6 @@ export function dismissBlank(tabId: string, b: Blank) {
 
 // ---------- Smart Fill asks for what's missing ----------
 
-const cleanLabel = (s: string) => s.trim().replace(/[\s:*.]+$/, "")
-const sameLabel = (a: string, b: string) => cleanLabel(a).toLowerCase() === cleanLabel(b).toLowerCase()
-
-/**
- * Labels this form asks for that the set has no detail for: one per label, in reading order. Leaves
- * out blanks with no label, labels longer than four words, and signature, initials and date blanks.
- */
-export function missingLabels(blanks: Blank[], set: SigSet): string[] {
-  const have = set.details.filter((d) => d.key.trim() && d.value.trim()).map((d) => d.key)
-  const out: string[] = []
-  for (const b of blanks) {
-    if (b.kind !== "text") continue
-    const label = cleanLabel(b.label)
-    if (!/[a-z]{2}/i.test(label) || label.split(/\s+/).length > 4) continue
-    if (/\b(sign|signed|signature|initials?|date|dated)\b/i.test(label)) continue
-    if (have.some((k) => sameLabel(k, label)) || out.some((k) => sameLabel(k, label))) continue
-    out.push(label)
-  }
-  return out
-}
-
 /** "Address", "Address and Tax ID", "A, B and C"; a long list ends "and 3 more". */
 function joinLabels(list: string[]) {
   const shown = list.length > 4 ? [...list.slice(0, 3), `${list.length - 3} more`] : list
@@ -261,6 +243,8 @@ const REVIEW_CLASS = { toast: "!flex-wrap", content: "!basis-full", actionButton
 // The last Smart Fill run in each document, so Review can also start from Search and the Edit menu:
 // the result notice goes away, and a keyboard can't reach its buttons.
 const lastRun = new Map<string, number[]>()
+export const hasRun = (tabId: string) => lastRun.has(tabId)
+
 /** What the last Smart Fill run placed in a document and is still on its pages. */
 export function lastFilled(tabId: string): number[] {
   const t = tabOf(tabId)
@@ -268,12 +252,59 @@ export function lastFilled(tabId: string): number[] {
   return t && ids ? ids.filter((id) => t.annos.some((a) => a.id === id)) : []
 }
 
-/** The details this form asks for that the active set doesn't have. */
+/** Items marked as Smart Fill's work, for the side its plan took. */
+export const asSmart = (items: NewAnno[], plan: FillPlan) => items.map((a) => ({ ...a, smart: { side: plan.parties.side?.id ?? null, ...(a.type === "text" ? { text: a.text } : {}) } }))
+const smartItems = (tabId: string) => (tabOf(tabId)?.annos || []).filter((a) => a.smart && (a.type !== "text" || a.text === a.smart.text))
+
+/** Everything Smart Fill placed in a document that nobody has typed over since: another side takes these back. */
+export const smartFilled = (tabId: string) => smartItems(tabId).map((a) => a.id)
+
+/** The side Smart Fill took in a document, while what it placed is there: running it again keeps to it. */
+export const sideOf = (tabId: string) => smartItems(tabId).find((a) => a.smart!.side)?.smart!.side ?? null
+/** Whether Smart Fill took one of several sides here. */
+export const canChangeSide = (tabId: string) => sideOf(tabId) != null
+
+/** Opens the dialog that asks which side this person signs for, after Smart Fill has taken one. */
+export function changeSide(tabId: string) {
+  onTab(tabId, async () => {
+    const t = tabOf(tabId)
+    if (!t) return
+    // The pages may have changed since, and with them where each side signs.
+    await Promise.all([layoutOf(t.pages), fieldsOf(t.pages, t.doc).catch(() => null)])
+    const sides = planNow(t)?.plan.parties.sides || []
+    if (sides.length) setState({ sides: { tabId, sides, now: sideOf(tabId), rest: true } })
+  })
+}
+
+/** Fills a document as one of its sides, or with null leaves both signature blocks empty and fills the rest. */
+export function fillAsSide(id: string | null) {
+  const ask = getState().sides
+  // The dialog's buttons can still be pressed while it fades out over another document.
+  if (!ask || ask.tabId !== getState().activeTabId) return
+  setState({ sides: null })
+  if (ask.now != null && id === ask.now) return
+  // A side that goes by its role is taken in the next agreement too. A name or a position says nothing about that one.
+  if (id && !/^(?:name|spot):/.test(id)) patchActiveSet({ sides: [id, ...(activeSet().sides || []).filter((x) => x !== id)].slice(0, 8) })
+  void smartFill({ side: id ?? "", redo: ask.now != null })
+}
+
+/** A document's plan as it stands, for its side and the active set, when its pages have been read. */
+function planNow(t: Tab, set = activeSet()) {
+  const layout = layoutNow(t.pages)
+  const fields = fieldsNow(t.pages)?.fields || []
+  return layout ? { layout, fields, plan: planFill(layout, fields, set, sideOf(t.id)) } : null
+}
+
+/** The details this form asks for that the active set doesn't have. The menus ask often, so the last answer is kept. */
 export function missingNow(tabId: string): string[] {
   const t = tabOf(tabId)
-  const blanks = t && t.pages.length <= 60 ? blanksNow(t) : null
-  return blanks ? missingLabels(blanks, activeSet()) : []
+  const now = t && planNow(t)
+  if (!now) return []
+  const key = [t.annos, t.cleared, t.notBlanks, now.plan]
+  if (!asked || asked.key.some((v, i) => v !== key[i])) asked = { key, labels: missingDetails(now.plan, now.layout, activeSet(), t, now.fields) }
+  return asked.labels
 }
+let asked: { key: unknown[]; labels: string[] } | null = null
 
 /** Opens the dialog that takes those details, as Add them on the Smart Fill result does. */
 export function askMissing(tabId: string) {
@@ -281,31 +312,43 @@ export function askMissing(tabId: string) {
   if (labels.length) setState({ missing: { tabId, labels } })
 }
 
+let result: string | number | null = null
 /**
- * Smart Fill's result. It reads as it always has, with Review to step through what was placed; when
- * the form asks for details the set doesn't have, it names them and offers to add them.
+ * Smart Fill's result: how many places it filled, and for whom in an agreement with sides, with Review to
+ * step through them. When the form asks for details the set doesn't have, it names them and offers to add
+ * them. When only an earlier pick says which side is this person's, it offers to change that instead.
  */
-export function smartFillResult(opts: { tabId: string; ids: number[]; filled: string; layout: Layout; fields: Field[]; set: SigSet; none?: string }) {
+export function smartFillResult(opts: { tabId: string; ids: number[]; count: number; where: string; plan: FillPlan; layout: Layout; fields: Field[]; set: SigSet }) {
   const t = tabOf(opts.tabId)
   if (!t) return
-  if (opts.ids.length) lastRun.set(opts.tabId, opts.ids)
-  // Long documents are rarely forms, as in useBlanks; reading their blanks would slow the result down.
-  const blanks = t.pages.length > 60 ? [] : emptyBlanks(opts.layout, t.annos, opts.fields, t.cleared).filter((b) => !t.notBlanks?.includes(b.id))
-  const missing = missingLabels(blanks, opts.set)
-  const ask = missing.length ? { label: "Add them", onClick: () => setState({ missing: { tabId: opts.tabId, labels: missing } }) } : null
-  const review = opts.ids.length ? { label: "Review", onClick: () => startReview(opts.tabId, opts.ids) } : null
-  const n = opts.ids.length
-  if (!n) {
-    if (!ask) return void toast(opts.none)
-    return void toast(`${opts.none} This form asks for ${joinLabels(missing)}.`, { action: ask, duration: 10000 })
+  const { side } = opts.plan.parties
+  // One result at a time: the last one's Review would be about places that have since changed.
+  const say = (...args: Parameters<typeof toast>) => {
+    if (result != null) toast.dismiss(result)
+    result = toast(...args)
   }
-  if (!ask) return void toast(`${opts.filled} ${n === 1 ? "Check it" : "Check them"}, then export.`, { action: review!, duration: 8000 })
-  toast(`${opts.filled} This form also asks for ${joinLabels(missing)}.`, { action: ask, cancel: review!, duration: 12000, classNames: REVIEW_CLASS })
+  if (opts.ids.length) lastRun.set(opts.tabId, opts.ids)
+  const missing = missingDetails(opts.plan, opts.layout, opts.set, t, opts.fields)
+  const ask = missing.length ? { label: "Add them", onClick: () => setState({ missing: { tabId: opts.tabId, labels: missing } }) } : null
+  const change = side?.guess ? { label: "Change side", onClick: () => changeSide(opts.tabId) } : null
+  const n = opts.count
+  if (!n) {
+    const hasAny = opts.set.signature || opts.set.details.some((d) => d.key.trim() && d.value.trim())
+    const scan = !opts.layout.lines.length && !opts.fields.length
+    const none = scan ? "Smart Fill can't read this PDF. Its pages look like scans, so place your details by hand." : hasAny ? "Found no empty fields for your details." : "Add your details first."
+    if (!ask) return void say(none)
+    return void say(`${none} This form asks for ${joinLabels(missing)}.`, { action: ask, duration: 10000 })
+  }
+  const review = { label: "Review", onClick: () => startReview(opts.tabId, opts.ids) }
+  const filled = `Filled ${n} ${n === 1 ? "place" : "places"}${side ? ` as ${side.name}` : ""}${opts.where}.`
+  if (change) return void say(filled, { action: change, cancel: review, duration: 12000, classNames: REVIEW_CLASS })
+  if (!ask) return void say(`${filled} ${n === 1 ? "Check it" : "Check them"}, then export.`, { action: review, duration: 8000 })
+  say(`${filled} This form also asks for ${joinLabels(missing)}.`, { action: ask, cancel: review, duration: 12000, classNames: REVIEW_CLASS })
 }
 
 /**
- * Fills the blanks for each label given a value, as one undo step, and keeps each value in the
- * active set's details under its label. An empty value is skipped.
+ * Fills the places for each detail given a value, as one undo step, and keeps each value in the active
+ * set's details. An empty value is skipped.
  */
 export function fillMissing(tabId: string, values: { label: string; value: string }[]) {
   const t = tabOf(tabId)
@@ -313,14 +356,6 @@ export function fillMissing(tabId: string, values: { label: string; value: strin
   setState({ missing: null })
   if (!t || !given.length) return
   const set = activeSet()
-  const list = blanksNow(t) || []
-  const items: NewAnno[] = []
-  for (const v of given)
-    for (const b of list) {
-      if (b.kind !== "text" || !sameLabel(b.label, v.label)) continue
-      const item = placeInBlank(b, { text: v.value }, { layout: layoutNow(t.pages), pages: t.pages, set, existing: t.annos })
-      if (item) items.push(item)
-    }
   // A detail with this label but no value takes it; others are added.
   const details = set.details.map((d) => {
     const v = given.find((x) => sameLabel(x.label, d.key) && !d.value.trim())
@@ -328,10 +363,30 @@ export function fillMissing(tabId: string, values: { label: string; value: strin
   })
   for (const v of given) if (!details.some((d) => sameLabel(d.key, v.label))) details.push({ key: v.label, value: v.value })
   patchActiveSet({ details })
-  const ids = addAnnos(items, { select: false, tabId })
+  const items: NewAnno[] = []
+  // Only what the set couldn't fill before: places somebody emptied on purpose stay empty.
+  const now = planNow(t)
+  let count = 0
+  if (now) {
+    const more = fillPlaces(now.plan, now.layout, activeSet(), t.annos, now.fields, t.cleared, (p) => !canFill(set, p.ask.kinds[0]))
+    items.push(...more.items)
+    count = more.places.length
+  }
+  const others = now ? othersRooms(now.plan) : []
+  const left = (now ? emptyBlanks(now.layout, [...t.annos, ...items.map((x, i) => ({ ...x, id: -1 - i }) as Anno)], now.fields, t.cleared) : []).filter((b) => b.kind === "text" && !isOthers(b, others))
+  // The plan has the places of the details it knows. Any other goes by its label.
+  for (const v of given)
+    for (const b of left) {
+      if (conceptOf(v.label) || !sameLabel(b.label, v.label)) continue
+      const item = placeInBlank(b, { text: v.value }, { layout: layoutNow(t.pages), pages: t.pages, set, existing: t.annos })
+      if (!item) continue
+      items.push(item)
+      count++
+    }
+  const ids = addAnnos(now ? asSmart(items, now.plan) : items, { select: false, tabId })
   if (getState().activeTabId === tabId) setState({ flash: ids })
   const names = joinLabels(given.map((v) => v.label))
-  toast(`Filled ${ids.length} more ${ids.length === 1 ? "place" : "places"}. ${names} ${given.length === 1 ? "is" : "are"} now in your details.`)
+  toast(`${count ? `Filled ${count} more ${count === 1 ? "place" : "places"}. ` : ""}${names} ${given.length === 1 ? "is" : "are"} now in your details.`)
 }
 
 /**

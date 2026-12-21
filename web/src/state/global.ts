@@ -1,8 +1,9 @@
 import { toast } from "sonner"
 import { organizerKey } from "@/components/organizer"
 import { copyPdfPicture } from "@/components/viewer"
-import { collectLayout, aiMatches, fillKinds, ruleMatches, type Match } from "@/lib/autofill"
+import { layoutOf, planFill } from "@/lib/autofill"
 import { clamp } from "@/lib/constants"
+import { fieldsOf } from "@/lib/fields"
 import { b64ToBytes, bytesToB64, callNative, isNative, tellNative } from "@/lib/native"
 import { baselineRatio, textWidth } from "@/lib/pdf"
 import { pictureFromBlob } from "@/lib/picture"
@@ -397,15 +398,6 @@ async function checkPdfDefault() {
   }
 }
 
-async function checkAi() {
-  if (!isNative) return
-  try {
-    setState({ aiState: (await callNative<string>("aiStatus")) || "none" })
-  } catch {
-    setState({ aiState: "none" })
-  }
-}
-
 export function installGlobal() {
   document.addEventListener("keydown", onKeyDown)
   document.addEventListener("mousedown", onMouseDown)
@@ -416,7 +408,6 @@ export function installGlobal() {
   syncNative()
   syncMenuBar()
   if (isNative) callNative<{ version: string; updates: boolean; autoUpdate?: boolean }>("appInfo").then((appInfo) => setState({ appInfo }), () => {})
-  checkAi()
   checkPdfDefault()
 
   if (isNative) {
@@ -500,22 +491,18 @@ export function installGlobal() {
     sheet: sheetSections,
     bar: () => barMenus(contextNow("bar")),
     menu: (kind: MenuKind) => menuEntries(kind, contextNow("menu")).map((x) => x?.id ?? "-"),
+    /** What Smart Fill would fill in the active document, whose each place is, and the sides it found. */
     async debugMatches() {
       const t = activeTab()
       if (!t) return null
-      const set = activeSet()
-      const layout = await collectLayout(t.pages)
-      const lines = layout.lines
-      const kinds = fillKinds(set)
-      const show = (ms: Match[]) => ms.map((m) => [m.line.id, m.line.text.slice(m.start, m.cellEnd), m.kind, m.colon])
-      let ai: unknown
-      try {
-        ai = show(await aiMatches(lines, kinds, set))
-      } catch (err) {
-        ai = "error: " + (err as Error).message
+      const [layout, form] = await Promise.all([layoutOf(t.pages), fieldsOf(t.pages, t.doc).catch(() => null)])
+      const { places, parties } = planFill(layout, form?.fields || [], activeSet())
+      return {
+        places: places.map((p) => [p.page, Math.round(p.x0), Math.round(p.y1), p.label, p.ask.kinds.join("+"), parties.mine.has(p) ? "signer" : "other"]),
+        side: parties.side?.name || null,
+        ask: parties.ask?.map((x) => x.name) || null,
+        rules: [layout.h.length, layout.v.length],
       }
-      const blanks = layout.h.map((r) => [r.page, Math.round(r.x0), Math.round(r.x1), Math.round(r.y * 10) / 10, r.src])
-      return { kinds, ai, rules: show(ruleMatches(layout, kinds)), blanks, v: layout.v.length }
     },
     /** Where each item on the active tab sits, in PDF points from the page's top left. */
     annoBoxes() {

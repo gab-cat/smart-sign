@@ -2,6 +2,7 @@ import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Tip } from "@/components/tip"
 import { MissingDialog } from "@/components/missing-dialog"
+import { SideDialog } from "@/components/side-dialog"
 import { listedBlanks } from "@/lib/autofill"
 import type { Tab } from "@/lib/types"
 import { blanksNow, useBlanks } from "@/state/blanks"
@@ -43,6 +44,7 @@ export function BlankCount({ tab }: { tab: Tab }) {
         </Button>
       </Tip>
       <MissingDialog />
+      <SideDialog />
     </div>
   )
 }

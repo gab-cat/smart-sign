@@ -36,7 +36,7 @@ export type Field = {
   options: { value: string; label: string }[]
   /** A radio option's own value, which tells the options of one group apart. */
   option: string
-  /** A signature field in a PDF that carries a certificate signature. It is never filled or changed. */
+  /** A signature field that holds a certificate signature. It is never filled or changed. */
   signed: boolean
 }
 
@@ -50,13 +50,45 @@ export type FieldInfo = {
 
 const WIDGET = 20
 
+/** Whether bytes hold a certificate signature: each one says which bytes it covers, in plain text. */
+function hasCertificate(data: Uint8Array) {
+  const mark = [...'/ByteRange'].map((c) => c.charCodeAt(0))
+  for (let i = data.indexOf(47); i >= 0; i = data.indexOf(47, i + 1)) if (mark.every((c, k) => data[i + k] === c)) return true
+  return false
+}
+
+/** The signature fields, by widget id, that hold a certificate signature. Null when they can't be told apart. */
+async function certified(data: Uint8Array, ids: string[]): Promise<Set<string> | null> {
+  try {
+    const pdf = await readPdf(data)
+    const { PDFName, PDFDict } = PDFLib
+    return new Set(
+      ids.filter((id) => {
+        let d = pdf.context.lookup(refOf(id))
+        for (let depth = 0; d instanceof PDFDict && depth < 32; depth++) {
+          if (d.lookup(PDFName.of("V"))) return true
+          d = d.lookup(PDFName.of("Parent"))
+        }
+        return false
+      })
+    )
+  } catch {
+    return null
+  }
+}
+
 async function readFields(pages: PageInfo[], doc: Any): Promise<FieldInfo> {
   let xfaOnly = false
   let signed = false
+  let data: Uint8Array | null = null
   try {
     const info = (await doc.getMetadata())?.info || {}
     xfaOnly = !!info.IsXFAPresent && !info.IsAcroFormPresent
-    signed = !!info.IsSignaturesPresent
+    // pdf.js says this for any PDF with a signature field, signed or still empty.
+    if (info.IsSignaturesPresent) {
+      data = (await doc.getData()) as Uint8Array
+      signed = hasCertificate(data)
+    }
   } catch {
     /* no metadata: treat it as an ordinary PDF */
   }
@@ -115,6 +147,11 @@ async function readFields(pages: PageInfo[], doc: Any): Promise<FieldInfo> {
         signed: kind === "signature" && signed,
       })
     }
+  }
+  const signatures = signed ? fields.filter((f) => f.kind === "signature") : []
+  if (signatures.length && data) {
+    const taken = await certified(data, signatures.map((f) => f.id))
+    if (taken) for (const f of signatures) f.signed = taken.has(f.id)
   }
   return { fields, xfaOnly, signed }
 }

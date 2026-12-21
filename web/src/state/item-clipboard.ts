@@ -34,8 +34,8 @@ let copied: Copied | null = null
 const sum = (b64: string) => `${b64.length}:${b64.slice(0, 48)}:${b64.slice(-48)}`
 
 const strip = (a: Anno): NewAnno => {
-  const { id: _id, ...rest } = a
-  void _id
+  const { id: _id, smart: _smart, ...rest } = a
+  void [_id, _smart]
   return { ...rest, ...(a.type === "text" ? { fresh: false } : {}) } as NewAnno
 }
 

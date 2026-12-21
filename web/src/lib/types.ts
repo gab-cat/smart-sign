@@ -28,6 +28,8 @@ export type SigSet = {
   style: TextStyle
   /** The ink of its signature and initials. Unset in sets saved before inks: navy, imports as they came. */
   ink?: Ink
+  /** The sides this signer picked in agreements, such as "contractor", the latest first. See lib/parties. */
+  sides?: string[]
 }
 
 export type Theme = "system" | "light" | "dark"
@@ -35,7 +37,14 @@ export type Theme = "system" | "light" | "dark"
 /** The picture behind the top of the sidebar (components/night-sky.tsx). */
 export type SkyArt = "stars" | "stream" | "planets" | "aurora" | "constellations" | "moon" | "off"
 
-type AnnoBase = { id: number; page: number; x: number; y: number }
+type AnnoBase = {
+  id: number
+  page: number
+  x: number
+  y: number
+  /** Smart Fill placed it, for this side of an agreement, with these words. It goes with the item through undo and page changes. */
+  smart?: { side: string | null; text?: string }
+}
 export type SigAnno = AnnoBase & { type: "sig"; slot: Slot; src: string; w: number; h: number }
 export type MarkAnno = AnnoBase & { type: "mark"; kind: "check" | "cross"; w: number; h: number; color: string }
 export type TextAnno = AnnoBase &
