@@ -1118,7 +1118,11 @@ html.grabbing * {
   font-family: Helvetica, Arial, sans-serif;
 }
 
-/* The drag box that selects several items, drawn from the margin around the pages. */
+/* The drag box that selects several items. */
+[data-boxing] .textLayer {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .drag-box {
   position: absolute;
   z-index: 15;

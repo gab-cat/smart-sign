@@ -1084,7 +1084,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             let x = body["x"] as? Double ?? 0, y = body["y"] as? Double ?? 0
             let x2 = body["x2"] as? Double ?? 0, y2 = body["y2"] as? Double ?? 0
             func event(_ type: NSEvent.EventType, _ at: NSPoint) -> NSEvent? {
-                NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: body["shift"] as? Bool == true ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime,
                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
             }
             if let down = event(.leftMouseDown, spot(x, y)) { webView.mouseDown(with: down) }

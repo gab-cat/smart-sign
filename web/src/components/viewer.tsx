@@ -15,6 +15,7 @@ import { bytesToB64, callNative, isNative, saveFile } from "@/lib/native"
 import { cropPage, imageBoxes, type Pic } from "@/lib/page-objects"
 import { pictureSize } from "@/lib/picture"
 import { KeptDrawings } from "@/lib/kept-drawings"
+import { onWords } from "@/lib/page-text"
 import { PageRenderer } from "@/lib/renderer"
 import { SHAPES } from "@/lib/shapes"
 import { defaultImageSize, docName } from "@/lib/signature"
@@ -225,7 +226,8 @@ const PageView = memo(function PageView({ i, p, scale, renderer, annos, selected
       return
     }
     commitEditing()
-    select(null)
+    // With Shift, a drag box adds to the selection.
+    if (!e.shiftKey) select(null)
     const pic = target.closest<HTMLElement>("[data-pdf-image]")
     if (pic) {
       e.preventDefault()
@@ -798,14 +800,30 @@ export function Viewer({ tab }: { tab: Tab }) {
   }, [dragging])
 
   /**
-   * A drag box, started in the margin around the pages: it selects every item it touches. Inside a
-   * page a drag still selects the PDF's own text, so the box only starts outside them.
+   * Whether a press starts a drag box: in the margin, or on a page anywhere but an item, a picture or
+   * words of the PDF's own text, which a drag selects. With Shift, words start one too, unless some
+   * text is selected already: then Shift extends it.
    */
+  const startsBox = (e: React.PointerEvent) => {
+    const target = e.target as HTMLElement
+    if (e.button !== 0 || getState().mode) return false
+    if (!target.closest(".pdf-page")) return true
+    if (target.closest("[data-anno], [data-item-bar], [data-pdf-image]")) return false
+    return (e.shiftKey && !!window.getSelection()?.isCollapsed) || !onWords(e.clientX, e.clientY)
+  }
+
+  /** A drag box: it selects every item it touches. */
   const dragBox = (e: React.PointerEvent, keep: number[]) => {
     const el = scroller.current!
-    const sx = e.clientX
-    const sy = e.clientY
+    // The corner it started from stays on its spot in the document while that scrolls.
+    const x = e.clientX + el.scrollLeft
+    const y = e.clientY + el.scrollTop
+    let sx = e.clientX
+    let sy = e.clientY
+    let last: PointerEvent | null = null
     let on = false
+    // Keeps the browser from selecting the page's text along the way.
+    el.toggleAttribute("data-boxing", true)
     const pick = (ev: PointerEvent) => {
       const x0 = Math.min(sx, ev.clientX)
       const x1 = Math.max(sx, ev.clientX)
@@ -818,6 +836,9 @@ export function Viewer({ tab }: { tab: Tab }) {
       selectIds([...keep, ...hits.map((n) => Number(n.dataset.anno))])
     }
     const move = (ev: PointerEvent) => {
+      last = ev
+      sx = x - el.scrollLeft
+      sy = y - el.scrollTop
       if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return
       if (!on) capturePointer(el, e.pointerId)
       on = true
@@ -825,12 +846,21 @@ export function Viewer({ tab }: { tab: Tab }) {
       setMarquee({ x0: sx - r.left, y0: sy - r.top, x1: ev.clientX - r.left, y1: ev.clientY - r.top })
       pick(ev)
     }
+    const scrolled = () => last && move(last)
     const up = () => {
+      el.removeAttribute("data-boxing")
+      el.removeEventListener("scroll", scrolled)
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
       window.removeEventListener("pointercancel", up)
       setMarquee(null)
+      if (!on) return
+      // A box that starts and ends on one form field isn't a click on it.
+      const drop = (ev: Event) => ev.stopPropagation()
+      window.addEventListener("click", drop, true)
+      setTimeout(() => window.removeEventListener("click", drop, true))
     }
+    el.addEventListener("scroll", scrolled)
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
     window.addEventListener("pointercancel", up)
@@ -854,13 +884,15 @@ export function Viewer({ tab }: { tab: Tab }) {
         data-scroller
         onPointerLeave={() => ghost.current && !getState().dragging && (ghost.current.hidden = true)}
         onPointerDown={(e) => {
-          if (e.target === e.currentTarget || (e.target as HTMLElement).hasAttribute("data-pages")) {
+          const target = e.target as HTMLElement
+          const margin = target === e.currentTarget || target.hasAttribute("data-pages")
+          if (margin) {
             commitEditing()
-            const keep = e.shiftKey ? selectedIds() : []
             if (!e.shiftKey) select(null)
             if (getState().pdfImage) setState({ pdfImage: null })
-            if (e.button === 0 && !getState().mode) dragBox(e, keep)
           }
+          // A menu opened from a page sends its clicks here too, from outside it.
+          if ((margin || (e.currentTarget.contains(target) && target.closest(".pdf-page"))) && startsBox(e)) dragBox(e, e.shiftKey ? selectedIds() : [])
         }}
         onContextMenu={(e) => openPageMenu(e, blanks)}
       >

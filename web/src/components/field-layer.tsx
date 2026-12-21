@@ -125,12 +125,9 @@ export function FieldSpots({ i, p }: { i: number; p: PageInfo }) {
             role="button"
             aria-label={describe(f)}
             style={spotStyle(f, p)}
-            onPointerDown={(e) => {
-              if (e.button !== 0 || getState().mode) return
-              // The field takes the click: no text selection, no new text from a double click.
-              e.stopPropagation()
-              e.preventDefault()
-              if (getState().pdfImage) setState({ pdfImage: null })
+            // On a click, not the press: a drag from here is a drag box (viewer.tsx).
+            onClick={() => {
+              if (getState().mode) return
               const t = activeTab()
               if (t) clickField(t.id, f)
             }}
