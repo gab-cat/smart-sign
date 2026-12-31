@@ -1,5 +1,5 @@
 import { RENDER_MODE } from "./fields"
-import { drawNative, nativePages } from "./native-pages"
+import { drawNative, nativePages, showPages } from "./native-pages"
 import { holdPage, imageBoxes, releasePage, releaseUnseen } from "./page-objects"
 import type { Any, PageInfo } from "./types"
 
@@ -43,7 +43,7 @@ export class PageRenderer {
     this.pages = pages
     this.box = box
     this.bytes = bytes
-    if (bytes) void nativePages(bytes)
+    if (bytes) showPages(pages, bytes)
   }
 
   /** Watches pages inside `root`. Pages within `margin` are drawn; pages past `keep` are let go. */
