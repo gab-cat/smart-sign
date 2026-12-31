@@ -1,6 +1,6 @@
 import { RENDER_MODE } from "./fields"
 import { drawNative, nativePages } from "./native-pages"
-import { imageBoxes } from "./page-objects"
+import { holdPage, imageBoxes, releasePage, releaseUnseen } from "./page-objects"
 import type { Any, PageInfo } from "./types"
 
 /** Extra layers a page can have: selectable text, and boxes over the pictures in it. */
@@ -201,15 +201,16 @@ export class PageRenderer {
     const canvas = document.createElement("canvas")
     canvas.width = Math.max(1, Math.floor(vp.width * dpr))
     canvas.height = Math.max(1, Math.floor(vp.height * dpr))
-    const job = this.draw(i, canvas, scale * dpr, () =>
-      p.page.render({
+    const job = this.draw(i, canvas, scale * dpr, () => {
+      holdPage(p)
+      return p.page.render({
         canvasContext: canvas.getContext("2d"),
         viewport: vp,
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
         // Form fields draw with the values set in the document's annotation storage (see lib/fields).
         annotationMode: RENDER_MODE,
       })
-    )
+    })
     this.task = { i, scale, job }
     let ok = true
     try {
@@ -302,7 +303,15 @@ export class PageRenderer {
       text.append(end)
     }
     if (images) {
+      // pdf.js hasn't read a page macOS drew, and finding the pictures on a scan means unpacking all of it.
+      // They only matter to the pointer, so that waits until the pointer is on the page.
+      const native = !!this.bytes && (await nativePages(this.bytes)).has(i)
+      if (native && !e.el.matches(":hover")) {
+        await new Promise((go) => e.el.addEventListener("pointerover", go, { once: true }))
+        if (this.entries.get(i) !== e || !e.layered) return
+      }
       const boxes = await imageBoxes(p)
+      if (native) releaseUnseen(p)
       if (this.entries.get(i) !== e || !e.layered) return
       images.replaceChildren(
         ...boxes.map((b, k) => {
@@ -340,5 +349,6 @@ export class PageRenderer {
     e.scale = 0
     e.layered = false
     e.el.dataset.loading = ""
+    if (this.pages[i]) releasePage(this.pages[i])
   }
 }

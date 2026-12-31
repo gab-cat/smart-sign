@@ -1,0 +1,44 @@
+{
+ "ordinary": {
+  "letGo": true,
+  "moved": {
+   "at": [
+    200,
+    259,
+    200,
+    133
+   ],
+   "inTime": true,
+   "page": 0,
+   "redThenBlue": true,
+   "sharp": true
+  }
+ },
+ "scan": {
+  "beforePointer": 0,
+  "first": {
+   "at": [
+    200,
+    259,
+    200,
+    133
+   ],
+   "inTime": true,
+   "page": 0,
+   "redThenBlue": true,
+   "sharp": true
+  },
+  "last": {
+   "at": [
+    200,
+    259,
+    200,
+    133
+   ],
+   "inTime": true,
+   "page": 9,
+   "redThenBlue": true,
+   "sharp": true
+  }
+ }
+}
