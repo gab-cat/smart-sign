@@ -546,12 +546,14 @@ function DocumentSection() {
             <div
               key={b.id}
               style={{ "--i": i } as React.CSSProperties}
-              className="enter group/item flex h-7 items-center rounded-md transition-colors hover:bg-accent"
+              // A form can have hundreds: rows out of sight aren't laid out or painted, and only the first ones,
+              // the ones in view as the list arrives, animate in.
+              className={cn(i < 40 && "enter", "group/item flex h-7 shrink-0 items-center rounded-md transition-colors [contain-intrinsic-size:auto_28px] [content-visibility:auto] hover:bg-accent")}
             >
               <button
                 type="button"
                 onClick={() => revealBlank(b)}
-                className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-press"
+                className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-press"
               >
                 <span aria-hidden className="size-3.5 shrink-0 rounded-[3px] border border-dashed border-current opacity-60" />
                 <span className="min-w-0 flex-1 truncate">{b.label || blankName(b)}</span>
