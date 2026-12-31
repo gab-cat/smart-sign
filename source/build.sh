@@ -6,8 +6,9 @@
 #   UPDATE_REPO=owner/name turns on updates from that repo's GitHub releases,
 #                          checked with the key in update-public-key.txt
 #   RELEASE=1              leaves out the self-test hooks
-#   SWIFT_CACHE=dir        reuses compiled binaries from dir when their sources, flags and
-#                          compiler are unchanged (CI keeps this folder between runs)
+#   SWIFT_CACHE=dir        where compiled binaries are kept and reused while their sources, flags,
+#                          targets and compiler are unchanged. Default ~/Library/Caches/smart-sign-build,
+#                          shared by every checkout; set it to nothing to always compile
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$here/../Smart Sign.app"
@@ -37,46 +38,60 @@ fi
 
 flags=(-O -swift-version 5)
 [ "${RELEASE:-}" = 1 ] || flags+=(-D SIGN_DEV)
+archs=(arm64 x86_64)
+minos=12.3
 
 # A fingerprint of everything that goes into a compiled file, to reuse it from SWIFT_CACHE.
-cache="${SWIFT_CACHE:-}"
+cache="${SWIFT_CACHE-$HOME/Library/Caches/smart-sign-build}"
 swift_version="$(xcrun swiftc --version 2>&1)"
-fingerprint() { { cat "$@"; echo "${flags[*]}"; echo "$swift_version"; } | shasum -a 256 | cut -c1-16; }
-cached() { [ -n "$cache" ] && [ -f "$cache/$1" ]; }
-keep() { # keep <file> <name>: stores a fresh build, replacing older ones of the same kind
+# fingerprint <settings> <file>...
+fingerprint() { local settings="$1"; shift; { cat "$@"; echo "$settings"; echo "$swift_version"; } | shasum -a 256 | cut -c1-16; }
+# take <name> <file>: copies a cached build out at once, so another build can't remove it meanwhile
+take() {
+  [ -n "$cache" ] && cp "$cache/$1" "$2" 2>/dev/null || return 1
+  touch "$cache/$1" 2>/dev/null || true
+}
+# keep <file> <name>: stores a fresh build. It appears all at once (a rename), and the eight most
+# recently used of each kind stay, so dev, release and other checkouts don't push each other out.
+keep() {
   [ -n "$cache" ] || return 0
   mkdir -p "$cache"
-  rm -f "$cache/${2%%-*}-"*
-  cp "$1" "$cache/$2"
+  cp "$1" "$cache/.$2.$$"
+  mv -f "$cache/.$2.$$" "$cache/$2"
+  { ls -t "$cache/${2%%-*}-"* | tail -n +9 | while IFS= read -r old; do rm -f "$old"; done; } 2>/dev/null || true
 }
 
-app_key="app-$(fingerprint "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift")"
-icon_key="icon-$(fingerprint "$here/icon.swift")"
+app_key="app-$(fingerprint "${flags[*]} ${archs[*]} macos$minos" "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift")"
+icon_key="icon-$(fingerprint icon "$here/icon.swift")"
+have_app=
+have_icon=
+take "$app_key" "$tmp/SmartSign" && have_app=1
+take "$icon_key" "$tmp/AppIcon.icns" && have_icon=1
 pids=()
-# The two halves of the universal app and the icon tool compile at the same time.
-if ! cached "$app_key"; then
-  for arch in arm64 x86_64; do
-    xcrun swiftc "${flags[@]}" -target "$arch-apple-macos12.3" -o "$tmp/SmartSign-$arch" "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift" &
+# The halves of the universal app and the icon tool compile at the same time.
+if [ -z "$have_app" ]; then
+  for arch in "${archs[@]}"; do
+    xcrun swiftc "${flags[@]}" -target "$arch-apple-macos$minos" -o "$tmp/SmartSign-$arch" "$here/main.swift" "$here/pdftools.swift" "$here/pages.swift" &
     pids+=($!)
   done
 fi
-if ! cached "$icon_key"; then
+if [ -z "$have_icon" ]; then
   xcrun swiftc -O -o "$tmp/icon" "$here/icon.swift" &
   pids+=($!)
 fi
 for p in "${pids[@]+"${pids[@]}"}"; do wait "$p"; done
 
-if cached "$app_key"; then
-  cp "$cache/$app_key" "$app/Contents/MacOS/SmartSign"
+if [ -n "$have_app" ]; then
   echo "Reused the compiled app ($app_key)"
 else
-  lipo -create -output "$app/Contents/MacOS/SmartSign" "$tmp/SmartSign-arm64" "$tmp/SmartSign-x86_64"
-  keep "$app/Contents/MacOS/SmartSign" "$app_key"
+  lipo -create -output "$tmp/SmartSign" "${archs[@]/#/$tmp/SmartSign-}"
+  keep "$tmp/SmartSign" "$app_key"
 fi
+cp "$tmp/SmartSign" "$app/Contents/MacOS/SmartSign"
 
 # App icon
-if cached "$icon_key"; then
-  cp "$cache/$icon_key" "$app/Contents/Resources/AppIcon.icns"
+if [ -n "$have_icon" ]; then
+  cp "$tmp/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 else
   "$tmp/icon" "$tmp/icon.png"
   mkdir "$tmp/AppIcon.iconset"
