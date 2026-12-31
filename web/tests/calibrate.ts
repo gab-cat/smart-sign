@@ -6,15 +6,10 @@
 //   bun run calibrate --accept     saves the new results, after you've looked at each change
 //
 // The forms belong to their publishers, so only their addresses are kept here.
-import "./setup"
+import { loadavg } from "node:os"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { testSet } from "./forms"
-import type { Rect } from "../src/lib/autofill"
-
-const { openPdf } = await import("../src/lib/pdf")
-const { emptyBlanks, fillPlaces, layoutOf, planFill } = await import("../src/lib/autofill")
-const { fieldsOf } = await import("../src/lib/fields")
+import type { Read } from "./calibrate-form"
 
 /** A fill: the page, what, and where from the page's top left, then the words that asked for it. */
 type Form = { name: string; url: string; sha256: string; sides?: string[]; fills: string[] }
@@ -41,23 +36,6 @@ async function bytesOf(f: Form): Promise<Uint8Array | string> {
   return hash(bytes) === f.sha256 ? bytes : "has changed since it was checked"
 }
 
-// Every detail these forms ask for, and the sides picked before, so leases are filled rather than asked about.
-const set = testSet({ sides: ["tenant", "employee"] })
-for (const [key, value] of [
-  ["Middle name", "Reyes"],
-  ["Date of birth", "March 14, 1992"],
-  ["Place of birth", "Manila"],
-  ["Nationality", "Filipino"],
-  ["Social Security number", "123-45-6789"],
-  ["Tax ID number", "234-567-891-000"],
-  ["Fax number", "(02) 8555 0199"],
-  ["Sex", "Female"],
-  ["Civil status", "Single"],
-])
-  set.details.push({ key, value })
-
-const shared = (a: Rect, b: Rect) => (a.page !== b.page ? 0 : Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)))
-const area = (a: Rect) => (a.x1 - a.x0) * (a.y1 - a.y0)
 const parse = (s: string) => /^(p\d+ \S+) (-?\d+),(-?\d+) (.*)$/.exec(s)!
 /** The same fill, a few points apart at most. */
 const same = (a: string, b: string) => {
@@ -72,25 +50,40 @@ const blanks = { found: 0, of: 0, right: 0, listed: 0 }
 let changed = 0
 let skipped = 0
 let slowest = { name: "", ms: 0 }
+
+// Several forms at once, each in a worker (calibrate-form.ts): fewer when this Mac is already busy.
+const reads: (Read | { error: string })[] = []
+const waiting = [...forms.keys()].filter((i) => typeof all[i] !== "string")
+// The biggest files first, so none of them is left to finish alone.
+waiting.sort((a, b) => all[a].length - all[b].length)
+await Promise.all(
+  Array.from({ length: Math.min(loadavg()[0] > 10 ? 3 : 6, waiting.length) }, async () => {
+    const worker = new Worker(new URL("./calibrate-form.ts", import.meta.url).href)
+    await new Promise<void>((done, failed) => {
+      worker.onerror = (e) => failed(new Error(e.message))
+      worker.onmessage = ({ data }) => {
+        if (!data.ready) reads[data.index] = data.read ?? { error: data.error }
+        const index = waiting.pop()
+        if (index === undefined) return done()
+        worker.postMessage({ index, bytes: all[index] })
+      }
+    })
+    worker.terminate()
+  })
+)
+
 for (const [i, f] of forms.entries()) {
-  const bytes = all[i]
-  if (typeof bytes === "string") {
-    console.log(`${f.name} ${bytes}. Skipped.`)
+  const why = all[i]
+  if (typeof why === "string") {
+    console.log(`${f.name} ${why}. Skipped.`)
     skipped++
     continue
   }
-  const { doc, pages } = await openPdf(bytes)
-  const [layout, { fields }] = [await layoutOf(pages), await fieldsOf(pages, doc)]
-  const t = performance.now()
-  const plan = planFill(layout, fields, set)
-  const { places } = fillPlaces(plan, layout, set, [], fields)
-  const ms = performance.now() - t
+  const read = reads[i]
+  // A form that can't be read is a bug, not a form to skip.
+  if ("error" in read) throw new Error(`${f.name}: ${read.error}`)
+  const { fills, sides, ms } = read
   if (ms > slowest.ms) slowest = { name: f.name, ms }
-  const fills = places.map((p) => {
-    const at = plan.at.get(p)!
-    return `p${p.page + 1} ${p.ask.kinds.join("+")} ${Math.round(at.x0)},${Math.round("y" in at ? at.y : at.y0)} ${p.label.slice(0, 48)}`
-  })
-  const sides = plan.parties.ask?.map((s) => s.name)
   const gone = f.fills.filter((a) => !fills.some((b) => same(a, b)))
   const more = fills.filter((a) => !f.fills.some((b) => same(a, b)))
   const asks = String(sides || "") !== String(f.sides || "")
@@ -102,17 +95,7 @@ for (const [i, f] of forms.entries()) {
     if (asks) console.log(`  asks: ${sides?.join(", ") || "nothing"} (was ${f.sides?.join(", ") || "nothing"})`)
   }
   if (accept) Object.assign(f, { sides, fills })
-
-  // The form's own fields say where its blanks are. With the fields hidden, the page's lines and boxes have to.
-  const typed = fields.filter((x) => (x.kind === "text" || x.kind === "choice" || x.kind === "signature") && !x.readOnly && x.x1 - x.x0 >= 30)
-  if (typed.length < 4) continue
-  const has = new Set(fields.map((x) => x.page))
-  const list = emptyBlanks(layout, []).filter((b) => has.has(b.page))
-  const hit = (b: Rect, x: Rect) => shared(b, x) > 0.45 * Math.min(area(b), area(x)) && Math.min(b.x1, x.x1) - Math.max(b.x0, x.x0) > 0.5 * Math.max(b.x1 - b.x0, x.x1 - x.x0)
-  blanks.of += typed.length
-  blanks.found += typed.filter((x) => list.some((b) => hit(b, x))).length
-  blanks.listed += list.length
-  blanks.right += list.filter((b) => fields.some((x) => shared(b, x) > 0.3 * Math.min(area(b), area(x)))).length
+  for (const k of ["found", "of", "right", "listed"] as const) blanks[k] += read.blanks?.[k] ?? 0
 }
 
 const share = (a: number, b: number) => `${a} of ${b} (${((100 * a) / b || 0).toFixed(1)}%)`
