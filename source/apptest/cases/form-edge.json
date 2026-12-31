@@ -1,0 +1,24 @@
+{
+ "signed": {
+  "blanks": [
+   "Text field",
+   "",
+   "Signature",
+   ""
+  ],
+  "exported": {
+   "live": [
+    "Signed by"
+   ],
+   "text": [
+    "Hello"
+   ]
+  },
+  "spots": [
+   "Sign Signed by",
+   "Fill note"
+  ],
+  "toast": ""
+ },
+ "xfa": "Acrobat form only works in Adobe Acrobat, so its fields can’t be filled here. You can still sign it and add text."
+}

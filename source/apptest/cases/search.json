@@ -1,0 +1,87 @@
+{
+ "close": [
+  {
+   "group": "Tabs",
+   "items": [
+    "Close tab⌘W"
+   ]
+  }
+ ],
+ "dark": [
+  {
+   "group": "Smart Sign",
+   "items": [
+    "DarkAppearance",
+    "Settings⌘,"
+   ]
+  }
+ ],
+ "empty": [
+  {
+   "group": "Documents",
+   "items": [
+    "search oneOpen tab",
+    "Open file…⌘O",
+    "Files⇧⌘O"
+   ]
+  },
+  {
+   "group": "Place on the page",
+   "items": [
+    "SignatureS",
+    "InitialsI",
+    "<today>DateD",
+    "TextT",
+    "N/AStamp",
+    "ApprovedStamp",
+    "ReceivedStamp",
+    "PaidStamp"
+   ]
+  },
+  {
+   "group": "This document",
+   "items": [
+    "Smart Fill⇧⌘F",
+    "Save nowEditable copy in Files⌘S",
+    "Export PDF…Signed PDF⌘E"
+   ]
+  },
+  {
+   "group": "Tools",
+   "items": [
+    "Combine PDFs…",
+    "Convert to PDF…",
+    "Organize pages",
+    "Compress…",
+    "Split…",
+    "PDF to images…",
+    "PDF to text…"
+   ]
+  },
+  {
+   "group": "Signature sets",
+   "items": [
+    "New signature set…"
+   ]
+  },
+  {
+   "group": "Smart Sign",
+   "items": [
+    "Settings⌘,",
+    "Keyboard shortcuts?",
+    "About Smart Sign"
+   ]
+  }
+ ],
+ "undo": [],
+ "zoom": [
+  {
+   "group": "This document",
+   "items": [
+    "Zoom in⌘+",
+    "Zoom out⌘−",
+    "Fit width⌘0"
+   ]
+  }
+ ]
+}

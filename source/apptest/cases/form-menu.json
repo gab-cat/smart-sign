@@ -1,0 +1,60 @@
+{
+ "afterDate": [
+  [
+   "text",
+   "<today>",
+   202,
+   50
+  ]
+ ],
+ "afterDelete": {
+  "blanks": [
+   "First field",
+   "",
+   "Second field",
+   ""
+  ],
+  "cleared": [
+   "two"
+  ],
+  "items": 0,
+  "undo": 4
+ },
+ "afterUndo": {
+  "blanks": [],
+  "cleared": [
+   "two"
+  ],
+  "items": 2
+ },
+ "blanksAfterDate": [],
+ "cleared": [
+  "two"
+ ],
+ "exported": {
+  "live": [],
+  "text": [
+   "First field  Second field  <today>  New value"
+  ]
+ },
+ "menu": {
+  "items": [
+   "paste",
+   "signature",
+   "initials",
+   "text",
+   "date",
+   "check",
+   "notBlank"
+  ],
+  "kind": "blank"
+ },
+ "selected": 2,
+ "sidebarTitle": "2 items selected",
+ "spots": [
+  "Fill one",
+  "Fill two"
+ ],
+ "toast": "Exported Cross-signed.pdf.ShareShow in Finder",
+ "typed": true
+}

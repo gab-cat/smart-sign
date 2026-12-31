@@ -1,0 +1,65 @@
+{
+ "arrowMoved": 3,
+ "arrowSteps": 1,
+ "arrowUndone": true,
+ "bold": [
+  true,
+  true
+ ],
+ "copyToAll": {
+  "added": 2,
+  "steps": 1
+ },
+ "deleteUndone": true,
+ "deleted": {
+  "gone": 2,
+  "steps": 1
+ },
+ "dragBox": true,
+ "dragMoved": [
+  [
+   73,
+   36
+  ],
+  [
+   73,
+   36
+  ]
+ ],
+ "dragSteps": 1,
+ "dragThirdStill": true,
+ "dragUndone": true,
+ "duplicate": {
+  "added": 2,
+  "selected": 2,
+  "steps": 1
+ },
+ "duplicateUndone": true,
+ "escClears": 0,
+ "handlesOnGroup": 0,
+ "restyleUndone": [
+  [
+   12,
+   false
+  ],
+  [
+   12,
+   false
+  ]
+ ],
+ "selectAll": 3,
+ "shiftAdd": 2,
+ "shiftRemove": 1,
+ "sidebarRange": 3,
+ "sidebarTitle": "2 items selected",
+ "sizeSteps": 1,
+ "sizes": [
+  13,
+  13
+ ],
+ "stillSelected": 2,
+ "textDrag": {
+  "items": 0,
+  "text": "Page 1 of a made-up form for t"
+ }
+}

@@ -1,0 +1,133 @@
+{
+ "afterDialog": {
+  "duplicate": true,
+  "save": true
+ },
+ "bareHints": "Delete \"\\b\", Next Blank \"\\t\", Previous Blank \"\\t\", Signature \"s\", Initials \"i\", Date \"d\", Text \"t\", Checkmark \"c\", Cross \"x\", Picture… \"p\", Rectangle \"r\", Ellipse \"o\", Line \"l\", Arrow \"a\", Keyboard Shortcuts \"?\"",
+ "copyToAllTwoPages": true,
+ "count": 116,
+ "insertWhileOpen": {
+  "closed": [
+   {
+    "key": "",
+    "title": "Signature"
+   },
+   {
+    "key": "",
+    "title": "Initials"
+   },
+   {
+    "key": "",
+    "title": "Someone Else Signs…"
+   },
+   {
+    "key": "",
+    "title": "Date"
+   },
+   {
+    "key": "",
+    "title": "Text"
+   },
+   {
+    "key": "",
+    "title": "Checkmark"
+   },
+   {
+    "key": "",
+    "title": "Cross"
+   },
+   {
+    "key": "",
+    "title": "Picture…"
+   },
+   {
+    "key": "",
+    "title": "Rectangle"
+   },
+   {
+    "key": "",
+    "title": "Ellipse"
+   },
+   {
+    "key": "",
+    "title": "Line"
+   },
+   {
+    "key": "",
+    "title": "Arrow"
+   },
+   {
+    "key": "",
+    "title": "Stamps"
+   }
+  ],
+  "open": [
+   {
+    "key": "s",
+    "title": "Signature"
+   },
+   {
+    "key": "i",
+    "title": "Initials"
+   },
+   {
+    "key": "",
+    "title": "Someone Else Signs…"
+   },
+   {
+    "key": "d",
+    "title": "Date"
+   },
+   {
+    "key": "t",
+    "title": "Text"
+   },
+   {
+    "key": "c",
+    "title": "Checkmark"
+   },
+   {
+    "key": "x",
+    "title": "Cross"
+   },
+   {
+    "key": "p",
+    "title": "Picture…"
+   },
+   {
+    "key": "r",
+    "title": "Rectangle"
+   },
+   {
+    "key": "o",
+    "title": "Ellipse"
+   },
+   {
+    "key": "l",
+    "title": "Line"
+   },
+   {
+    "key": "a",
+    "title": "Arrow"
+   },
+   {
+    "key": "",
+    "title": "Stamps"
+   }
+  ]
+ },
+ "menuItems": 74,
+ "menuProblems": [
+  "missing recentMenu",
+  "missing importDevice"
+ ],
+ "notInSearch": [],
+ "notInSheet": [],
+ "sheetOnScreen": true,
+ "sheetRows": 72,
+ "withDialog": {
+  "duplicate": false,
+  "save": false,
+  "search": true
+ }
+}

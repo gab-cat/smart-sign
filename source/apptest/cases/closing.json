@@ -1,0 +1,80 @@
+{
+ "export": {
+  "exported": "<dir>/out/export-signed.pdf",
+  "open": false
+ },
+ "library": [
+  [
+   "export.pdf",
+   0,
+   null
+  ],
+  [
+   "keeper.pdf",
+   0,
+   null
+  ],
+  [
+   "others a.pdf",
+   1,
+   null
+  ],
+  [
+   "others b.pdf",
+   1,
+   null
+  ],
+  [
+   "others c.pdf",
+   1,
+   null
+  ],
+  [
+   "others keep.pdf",
+   0,
+   null
+  ],
+  [
+   "quit.pdf",
+   0,
+   null
+  ],
+  [
+   "rename.pdf",
+   1,
+   "Renamed while closing"
+  ],
+  [
+   "time 0.pdf",
+   1,
+   null
+  ],
+  [
+   "time 1.pdf",
+   1,
+   null
+  ],
+  [
+   "twice.pdf",
+   1,
+   null
+  ]
+ ],
+ "others": {
+  "keeperOpen": true,
+  "left": 0
+ },
+ "quit": {
+  "dirty": false,
+  "items": 0,
+  "ok": true
+ },
+ "rename": {
+  "open": false
+ },
+ "twice": {
+  "closedIt": true,
+  "keeperOpen": true
+ },
+ "undoKept": true
+}

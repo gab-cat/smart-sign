@@ -321,6 +321,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     let promptsOff = false
     #endif
 
+    /** The Mac's clipboard. Test runs have one of their own, so they never replace what someone copied. */
+    lazy var clipboard: NSPasteboard = {
+        #if SIGN_DEV
+        if debugMode { return NSPasteboard(name: NSPasteboard.Name("SmartSignDebug-\(ProcessInfo.processInfo.processIdentifier)")) }
+        #endif
+        return .general
+    }()
+
     lazy var storeURL: URL = {
         #if SIGN_DEV
         if let dir = env["SIGN_DEBUG_STORE"] { return URL(fileURLWithPath: dir).appendingPathComponent("store.json") }
@@ -387,8 +395,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.contentView = webView
         window.delegate = self
         window.tabbingMode = .disallowed
-        if !window.setFrameUsingName("SignMain") { window.center() }
-        window.setFrameAutosaveName("SignMain")
+        if debugMode {
+            // Test runs all start alike: with room for a whole page, wherever the window was last.
+            window.setContentSize(NSSize(width: 1400, height: 1000))
+            window.center()
+        } else {
+            if !window.setFrameUsingName("SignMain") { window.center() }
+            window.setFrameAutosaveName("SignMain")
+        }
         #if SIGN_DEV
         // Test runs stay behind the windows in use; window captures work there too.
         let background = env["SIGN_DEBUG_BACKGROUND"] != nil
@@ -659,7 +673,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     /// What is on the clipboard, for pasting onto a page: a picture (as PNG or JPEG bytes) or plain text.
     func readPasteboard() -> [String: Any] {
-        let board = NSPasteboard.general
+        let board = clipboard
         let pictureExts: Set<String> = ["png", "jpg", "jpeg", "heic", "heif", "gif", "tif", "tiff", "webp", "bmp"]
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            let file = urls.first(where: { pictureExts.contains($0.pathExtension.lowercased()) }),
@@ -896,7 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard let b64 = body["data"] as? String, let data = Data(base64Encoded: b64) else {
                 replyHandler(false, nil); return
             }
-            let board = NSPasteboard.general
+            let board = clipboard
             board.clearContents()
             if let image = NSImage(data: data) {
                 board.writeObjects([image])
@@ -915,7 +929,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
         // Plain text for the clipboard, from copying text items on the page.
         case "copyText":
-            let board = NSPasteboard.general
+            let board = clipboard
             board.clearContents()
             board.setString(body["text"] as? String ?? "", forType: .string)
             replyHandler(true, nil)
@@ -1109,6 +1123,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     replyHandler("error \(error.localizedDescription)", nil)
                 }
             }
+
+        // Saves what the page shows, once it has settled, as <name>.png in the SIGN_DEBUG_SHOTS folder. One launch can
+        // take any number of these.
+        case "debugSnapshot":
+            guard let dir = env["SIGN_DEBUG_SHOTS"], let name = body["name"] as? String else { replyHandler(false, nil); return }
+            whenSettled(limit: 1500) { [self] in
+                snapshot(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png").path) { replyHandler($0, nil) }
+            }
+
+        // Resizes the window, no smaller than a person could make it.
+        case "debugSize":
+            let w = max(body["w"] as? Double ?? 1240, window.minSize.width), h = max(body["h"] as? Double ?? 840, window.minSize.height)
+            window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - h, width: w, height: h), display: true)
+            whenSettled(limit: 500) { replyHandler([w, h], nil) }
 
         // Stops the page's own process, as WebKit does when it runs out of memory.
         case "debugKillPage":
@@ -2032,9 +2060,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     #endif
 
+    #if SIGN_DEV
+    /// Waits in the page until it has settled: the commands are installed, the fonts are in and entrances and fades
+    /// are over (the stars twinkle for longer, and aren't waited for). With `still` false, things may still move.
+    /// Gives up waiting after `limit` ms. A frame that never comes (the screen is asleep) counts as one after 50 ms.
+    static let settle = """
+    const end = performance.now() + limit
+    const frame = () => Promise.race([new Promise(r => requestAnimationFrame(r)), new Promise(r => setTimeout(r, 50))])
+    const moving = a => a.playState === "running" && a.effect && a.effect.getComputedTiming().endTime <= 1500
+    while (!(window.__sign && window.signApp) && performance.now() < end) await frame()
+    await document.fonts.ready
+    await frame()
+    await frame()
+    while (still && document.getAnimations().some(moving) && performance.now() < end) await frame()
+    """
+
+    func whenSettled(limit: Double, still: Bool = true, _ then: @escaping () -> Void) {
+        webView.callAsyncJavaScript(Self.settle, arguments: ["limit": limit, "still": still], in: nil, in: .page) { _ in then() }
+    }
+
+    /// Writes what the page shows now as a PNG.
+    func snapshot(to path: String, _ done: @escaping (Bool) -> Void) {
+        webView.takeSnapshot(with: nil) { image, _ in
+            guard let tiff = image?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { done(false); return }
+            done((try? png.write(to: URL(fileURLWithPath: path))) != nil)
+        }
+    }
+    #endif
+
     func runDebug() {
         #if SIGN_DEV
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [self] in
+        whenSettled(limit: 2500, still: false) { [self] in
             // The script may await promises; its return value is written to SIGN_DEBUG_RESULT.
             let js = env["SIGN_DEBUG_JS"] ?? "return 0"
             webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { [self] result in
@@ -2046,18 +2103,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     }
                     try? text.write(toFile: out, atomically: true, encoding: .utf8)
                 }
-                // SIGN_DEBUG_HOLD keeps the window up a little longer, so a test can capture it whole.
-                let hold = Double(env["SIGN_DEBUG_HOLD"] ?? "") ?? 0
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + hold) { [self] in
-                    webView.takeSnapshot(with: nil) { [self] image, _ in
-                        if let image, let tiff = image.tiffRepresentation,
-                           let rep = NSBitmapImageRep(data: tiff),
-                           let png = rep.representation(using: .png, properties: [:]),
-                           let out = env["SIGN_DEBUG_SNAPSHOT"] {
-                            try? png.write(to: URL(fileURLWithPath: out))
+                whenSettled(limit: 1500) { [self] in
+                    // SIGN_DEBUG_HOLD keeps the window up a little longer, so a test can capture it whole.
+                    let hold = Double(env["SIGN_DEBUG_HOLD"] ?? "") ?? 0
+                    DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [self] in
+                        snapshot(to: env["SIGN_DEBUG_SNAPSHOT"] ?? "/dev/null") { [self] _ in
+                            dirty = false
+                            NSApp.terminate(nil)
                         }
-                        dirty = false
-                        NSApp.terminate(nil)
                     }
                 }
             }
