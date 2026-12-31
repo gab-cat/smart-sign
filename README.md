@@ -100,6 +100,8 @@ The public half of the signing key is in `source/update-public-key.txt`. If the 
 
 This needs the Xcode command line tools and [Bun](https://bun.sh) (Node.js works too), and builds `Smart Sign.app` in the repo folder. Local builds don't check for updates unless you set `UPDATE_REPO`.
 
+For testing, `./source/dev.sh` builds a dev copy in `.cache/dev` and prints its path. It's for this Mac's processor only, has the test hooks on, and shares nothing with the installed app. It builds again only the half that changed: about 1 second for the interface, 2 to 4 for the Swift code, and nothing when both are the same. It doesn't check types.
+
 The interface is a React app in `web/`. To work on it in a browser, run `bun install` and `bun run dev` there; in the browser, saving downloads files and settings stay in the browser's storage. `source/build.py` turns the built app into one self-contained `Sign.html` that the Mac app loads. `source/pdftools.swift` holds the parts that need macOS: compressing, and converting images and documents. `source/pages.swift` draws scanned pages with Quartz for the page view, which is about twice as fast as pdf.js for a page that is one big picture; every other page is drawn by pdf.js.
 
 Smart Fill is rules, in `web/src/lib`: `labels.ts` says what a label asks for and whose it is, `parties.ts` which signature block is the signer's, and `autofill.ts` reads the page and places the answers. After changing any of them, run both of these in `web/`:
