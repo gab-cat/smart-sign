@@ -10,7 +10,10 @@ export type Box = { x: number; y: number; w: number; h: number }
  */
 export type Pic = Box & { full: Box; id: string | null; inline: unknown; ctm: number[]; liftable: boolean }
 
+/** Where a page's pictures are. Good for as long as the document is open, even after pdf.js lets the page go. */
 const cache = new WeakMap<object, Promise<Pic[]>>()
+/** Pages on screen that pdf.js drew. It draws them again on every zoom, so what it read stays. */
+const drawn = new WeakSet<object>()
 
 /**
  * Pictures painted on a page, from its drawing instructions. Tiny ones (bullets, rules) and
@@ -19,10 +22,42 @@ const cache = new WeakMap<object, Promise<Pic[]>>()
 export function imageBoxes(p: PageInfo): Promise<Pic[]> {
   let hit = cache.get(p.page)
   if (!hit) {
-    hit = findImages(p).catch(() => [])
+    // Without an inline picture's own pixels, which would stay in memory with it: `readPic` gets them.
+    hit = findImages(p).then(
+      (list) => list.map((b) => ({ ...b, inline: !!b.inline })),
+      () => []
+    )
     cache.set(p.page, hit)
   }
   return hit
+}
+
+/**
+ * The same picture with what it takes to read its pixels. pdf.js forgets those when it lets a page go, and gives
+ * the picture another id when it reads the page again.
+ */
+export async function readPic(p: PageInfo, pic: Pic): Promise<Pic> {
+  const list = await findImages(p).catch(() => [])
+  return list.find((b) => sameBox(b, pic)) || pic
+}
+
+/** Marks a page as drawn by pdf.js and on screen, until `releasePage`. */
+export function holdPage(p: PageInfo) {
+  drawn.add(p.page)
+}
+
+/**
+ * Lets pdf.js drop what it read of a page: its drawing instructions and unpacked pictures (about 25 MB for a scan),
+ * which it otherwise keeps until the document closes. It reads them again when they're needed.
+ */
+export function releasePage(p: PageInfo) {
+  drawn.delete(p.page)
+  p.page.cleanup?.()
+}
+
+/** The same, after reading a page that may not be on screen. */
+export function releaseUnseen(p: PageInfo) {
+  if (!drawn.has(p.page)) releasePage(p)
 }
 
 /** Where a picture drawn with this transform lands on the page as shown, clipped to the page. */

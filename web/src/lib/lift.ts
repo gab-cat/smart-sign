@@ -1,19 +1,20 @@
 // Taking a picture off a PDF page so it can be moved and resized like a placed item: its pixels
 // as the page shows them, and the page without the instruction that draws it.
-import { boxOf, cropPage, sameBox, type Pic } from "./page-objects"
+import { boxOf, cropPage, readPic, sameBox, type Pic } from "./page-objects"
 import { readPdf, writePdf } from "./pdf-lib"
 import type { Any, PageInfo } from "./types"
 
 export class LiftError extends Error {}
 
 // ---------- The picture's pixels ----------
-function imageObject(p: PageInfo, pic: Pic): Promise<Any | null> {
-  if (pic.inline) return Promise.resolve(pic.inline)
-  if (!pic.id) return Promise.resolve(null)
-  const objs = pic.id.startsWith("g_") ? p.page.commonObjs : p.page.objs
+async function imageObject(p: PageInfo, found: Pic): Promise<Any | null> {
+  const { inline, id } = await readPic(p, found)
+  if (inline && typeof inline === "object") return inline
+  if (!id) return null
+  const objs = id.startsWith("g_") ? p.page.commonObjs : p.page.objs
   return new Promise((resolve) => {
     try {
-      objs.get(pic.id, resolve)
+      objs.get(id, resolve)
     } catch {
       resolve(null)
     }
