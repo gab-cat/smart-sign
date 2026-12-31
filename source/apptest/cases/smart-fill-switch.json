@@ -1,0 +1,98 @@
+{
+ "closeSource": {
+  "form": "closed",
+  "one": 0
+ },
+ "control": {
+  "afterRedo": 1,
+  "afterUndo": 0,
+  "form": 1,
+  "one": 0
+ },
+ "files": {
+  "form": 1,
+  "one": 0
+ },
+ "pagesChanged": {
+  "form": 0,
+  "one": 0
+ },
+ "rotate": {
+  "form": 1,
+  "formItems": [
+   [
+    0,
+    107,
+    128
+   ]
+  ],
+  "one": 0,
+  "rotatedPage0": 0
+ },
+ "saved": [
+  [
+   "closeSource form.pdf",
+   0
+  ],
+  [
+   "closeSource one.pdf",
+   0
+  ],
+  [
+   "control form.pdf",
+   1
+  ],
+  [
+   "control one.pdf",
+   0
+  ],
+  [
+   "files form.pdf",
+   1
+  ],
+  [
+   "files one.pdf",
+   0
+  ],
+  [
+   "pagesChanged form.pdf",
+   0
+  ],
+  [
+   "pagesChanged one.pdf",
+   0
+  ],
+  [
+   "rotate form.pdf",
+   1
+  ],
+  [
+   "rotate one.pdf",
+   0
+  ],
+  [
+   "signer form.pdf",
+   0
+  ],
+  [
+   "signer one.pdf",
+   0
+  ],
+  [
+   "switchTab form.pdf",
+   1
+  ],
+  [
+   "switchTab one.pdf",
+   0
+  ]
+ ],
+ "signer": {
+  "form": 0,
+  "one": 0
+ },
+ "switchTab": {
+  "form": 1,
+  "one": 0
+ }
+}

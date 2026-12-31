@@ -1,0 +1,30 @@
+{
+ "blanks": [
+  "Postcode",
+  "",
+  "Reference",
+  ""
+ ],
+ "blanksAfter": [],
+ "exported": [
+  "Postcode  Reference  A   B   1   2   3   4  X   Y   9   8   7   6   5   4   3"
+ ],
+ "items": [
+  {
+   "cell": 18,
+   "size": 12,
+   "text": "AB1234",
+   "x": 200,
+   "y": 83
+  },
+  {
+   "cell": 18,
+   "size": 12,
+   "text": "XY9876543",
+   "x": 200,
+   "y": 143
+  }
+ ],
+ "toast": "Exported Boxes-signed.pdf.ShareShow in Finder | Filled 1 place. Check it, then export.Review",
+ "typed": true
+}

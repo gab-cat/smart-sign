@@ -1,0 +1,8 @@
+{
+ "busyAfter": false,
+ "busyWhilePanel": true,
+ "mode": "save",
+ "pdfLoads": 1,
+ "toast": "Exported Sample-signed.pdf.ShareShow in Finder",
+ "wrote": true
+}

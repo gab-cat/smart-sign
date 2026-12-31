@@ -109,6 +109,18 @@ Smart Fill is rules, in `web/src/lib`: `labels.ts` says what a label asks for an
 - `bun run test` fills small forms drawn in the tests, one for each layout that has caught it out.
 - `bun run calibrate` fills 170 public tax, immigration, job, medical, school and contract forms and lists every fill that differs from `web/tests/calibration.json`. It downloads the forms the first time, into `.cache/forms`. Look at each change, then save them with `bun run calibrate --accept`. To see how it does on forms it hasn't been tuned on, check new ones by eye before adding them.
 
+## Test the Mac app
+
+```sh
+bun source/apptest/run.ts
+```
+
+This builds the dev copy and runs every case in `source/apptest/cases` in the real app: filling form fields, exporting, passwords, keys, menus, Smart Fill, and closing while something saves. Eight run at once, or four when the Mac is busy, so it takes 20 to 35 seconds. Each case has its own window behind yours, its own empty store and its own clipboard. What a case returns is compared with the `.json` beside it. A case that differs is run a second time by itself, and the list says so, because a busy Mac can make one slip. Look at each change, then save them with `--accept`.
+
+- `bun source/apptest/run.ts form keys` runs the cases with those words in their names.
+- `bun source/apptest/run.ts my-case.js` runs a script of your own and prints what it returns. `source/apptest/lib.js` has the helpers: opening a made-up form, clicking, typing, exporting and reading the file back.
+- For screenshots, call `await shot("name")` in the script, or `await shots("name")` for light and dark at two window sizes. Take them all from one launch: 12 take about 9 seconds.
+
 ## Website
 
 The site lives in `site/` (plain HTML, CSS and JS) and deploys to GitHub Pages from `.github/workflows/pages.yml` on every push to `main` that touches it or the app's interface. Its live demo is the app's own page: `./source/build-site.sh` builds it into `site/app/Sign.html` (ignored by git), and the workflow does the same before publishing. Preview the site with `python3 -m http.server 5176 -d site`. `./source/build-og.sh` re-renders the social card from the hero.

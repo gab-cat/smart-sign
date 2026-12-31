@@ -1,0 +1,117 @@
+{
+ "blank": {
+  "items": [
+   "paste",
+   "signature",
+   "initials",
+   "text",
+   "date",
+   "check",
+   "notBlank"
+  ],
+  "kind": "blank"
+ },
+ "copyToAll": 1,
+ "copyToast": true,
+ "duplicate": 1,
+ "editing": false,
+ "groupDelete": 2,
+ "groupDuplicate": 2,
+ "item": {
+  "items": [
+   "editText",
+   "duplicate",
+   "copyToAll",
+   "copy",
+   "saveDetail",
+   "delete"
+  ],
+  "kind": "item"
+ },
+ "items": {
+  "items": [
+   "duplicate",
+   "copy",
+   "delete"
+  ],
+  "kind": "items"
+ },
+ "items2": {
+  "items": [
+   "duplicate",
+   "copy",
+   "delete"
+  ],
+  "kind": "items"
+ },
+ "page": {
+  "items": [
+   "paste",
+   "signature",
+   "initials",
+   "text",
+   "date",
+   "check"
+  ],
+  "kind": "page"
+ },
+ "pasteFromMenu": 2,
+ "placed": {
+  "check": {
+   "added": 1,
+   "dx": 0,
+   "dy": -1,
+   "mode": null,
+   "page": 1,
+   "type": "mark"
+  },
+  "date": {
+   "added": 1,
+   "dx": 0,
+   "dy": -1,
+   "mode": null,
+   "page": 1,
+   "type": "text"
+  },
+  "initials": {
+   "added": 1,
+   "dx": -1,
+   "dy": -1,
+   "mode": null,
+   "page": 1,
+   "type": "sig"
+  },
+  "signature": {
+   "added": 1,
+   "dx": 0,
+   "dy": 0,
+   "mode": null,
+   "page": 1,
+   "type": "sig"
+  },
+  "text": {
+   "added": 1,
+   "dx": 0,
+   "dy": 0,
+   "mode": null,
+   "page": 1,
+   "type": "text"
+  }
+ },
+ "savedDetail": "Example Person",
+ "selectedAfterDuplicate": 2,
+ "textSelection": {
+  "menu": {
+   "items": [
+    "paste",
+    "signature",
+    "initials",
+    "text",
+    "date",
+    "check"
+   ],
+   "kind": "page"
+  },
+  "pageTookIt": true
+ }
+}

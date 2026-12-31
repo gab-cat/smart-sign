@@ -1,0 +1,20 @@
+{
+ "clearedAfterRedo": [],
+ "clearedAfterUndo": [],
+ "exported": {
+  "live": [],
+  "text": [
+   "Example Person"
+  ]
+ },
+ "reopened": {
+  "blanks": [],
+  "items": [
+   "text:Example Person",
+   "mark:"
+  ],
+  "name": "Reopen.pdf",
+  "tabs": 1
+ },
+ "toast": "Exported Reopen-signed.pdf.ShareShow in Finder"
+}

@@ -1,0 +1,127 @@
+{
+ "agreeOff": 0,
+ "agreeOn": 1,
+ "blanks": [
+  "Text fieldp. 1",
+  "",
+  "Notesp. 1",
+  "",
+  "SSNp. 1",
+  "",
+  "Colourp. 1",
+  "",
+  "Statep. 1",
+  "",
+  "Untouchedp. 1",
+  "",
+  "Postcodep. 1",
+  "",
+  "Text fieldp. 2",
+  ""
+ ],
+ "blanksAfter": [
+  "Text fieldp. 1",
+  "",
+  "Untouchedp. 1",
+  "",
+  "Postcodep. 1",
+  "",
+  "Text fieldp. 2",
+  ""
+ ],
+ "exported": {
+  "live": [
+   "who",
+   "untouched",
+   "turned"
+  ],
+  "text": [
+   "Notes  Previous  SSN  Agree  Colour  State  Untouched  Postcode  This is a long note that must wrap  inside the box of the multi-line field.  New value  1   2   3   4   5   6   7   8   9  NY",
+   "Sideways"
+  ]
+ },
+ "items": [
+  {
+   "p": 0,
+   "size": 12,
+   "t": "text",
+   "text": "This is a long note that must wrap inside the box of the multi-line field.",
+   "wrap": 197,
+   "x": 202,
+   "y": 134
+  },
+  {
+   "p": 0,
+   "size": 12,
+   "t": "text",
+   "text": "New value",
+   "x": 202,
+   "y": 215
+  },
+  {
+   "cell": 20.1,
+   "p": 0,
+   "size": 12,
+   "t": "text",
+   "text": "123456789",
+   "x": 200,
+   "y": 255
+  },
+  {
+   "p": 0,
+   "t": "mark",
+   "x": 201,
+   "y": 299
+  },
+  {
+   "p": 0,
+   "t": "mark",
+   "x": 231,
+   "y": 339
+  },
+  {
+   "p": 0,
+   "size": 12,
+   "t": "text",
+   "text": "NY",
+   "x": 202,
+   "y": 375
+  },
+  {
+   "p": 1,
+   "size": 12,
+   "t": "text",
+   "text": "Sideways",
+   "x": 102,
+   "y": 193
+  }
+ ],
+ "menu": [
+  "CA",
+  "NY",
+  "TX"
+ ],
+ "notesTyped": true,
+ "preText": "Old value",
+ "preTyped": true,
+ "radioMarks": [
+  201,
+  231
+ ],
+ "smartFill": [],
+ "spots": [
+  "Fill who",
+  "Fill notes",
+  "Fill pre",
+  "Fill ssn",
+  "Tick agree",
+  "Tick colour",
+  "Tick colour",
+  "Choose state",
+  "Fill untouched",
+  "Fill turned"
+ ],
+ "ssnTyped": true,
+ "toast": "Exported Every field-signed.pdf.ShareShow in Finder | Found no empty fields for your details. This form asks for Social Security number.Add them",
+ "turnedTyped": true
+}

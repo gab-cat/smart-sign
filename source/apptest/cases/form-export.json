@@ -1,0 +1,39 @@
+{
+ "blanksAfter": [
+  "Field with no fill",
+  "",
+  "Plain underline (not a field)",
+  ""
+ ],
+ "blanksBefore": [
+  "Field with a white fill",
+  "",
+  "Field with no fill",
+  "",
+  "Plain underline (not a field)",
+  ""
+ ],
+ "exported": {
+  "live": [
+   "clear"
+  ],
+  "text": [
+   "Field with a white fill  Field with no fill  Plain underline (not a field)  Example Person"
+  ]
+ },
+ "items": [
+  {
+   "size": 12,
+   "text": "Example Person",
+   "type": "text",
+   "x": 202,
+   "y": 50
+  }
+ ],
+ "spots": [
+  "Fill filled",
+  "Fill clear"
+ ],
+ "toast": "Exported Form two-signed.pdf.ShareShow in Finder",
+ "typed": true
+}
