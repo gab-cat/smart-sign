@@ -5,6 +5,7 @@
 import { clamp, formatDate, LINE_HEIGHT } from "./constants"
 import { fillable, hiddenFields, onField, type Field } from "./fields"
 import { askOf, askOfTip, bare, canFill, conceptOf, dateHint, dateOrder, datePieces, detailFor, forCells, forSome, headingOf, isSignKind, joinAnswers, namedRole, OTHER_NAME, plain, readDate, ROLE_ONLY, roleOf, splitAddress, type Ask } from "./labels"
+import { barePages } from "./native-pages"
 import { releaseUnseen } from "./page-objects"
 import { partiesOf, type Head, type Parties, type Print, type Spot } from "./parties"
 import { annoHeight, annoWidth, baselineRatio, textWidth } from "./pdf"
@@ -442,7 +443,10 @@ export async function collectLayout(pages: PageInfo[]): Promise<Layout> {
   // A page with no words is a scan or a picture: nothing on it can be read as a label, and going through its
   // drawing would only unpack its pictures.
   const worded = new Set(lines.map((L) => L.page))
+  // Nor can it add a line to a scan with recognised text that draws none.
+  const bare = await barePages(pages)
   for (const i of worded) {
+    if (bare.has(i)) continue
     const g = await drawnRules(pages[i], i)
     releaseUnseen(pages[i])
     h.push(...g.h)

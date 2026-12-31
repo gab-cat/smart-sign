@@ -3,7 +3,8 @@
 // background thread. Only pages that hold one big picture and no annotations are drawn here (scans, photos),
 // so form fields, links and comments keep pdf.js's drawing, and text pages, which pdf.js draws quickly, too.
 //
-//   POST sign-page://open/<id>                 the PDF's bytes; answers {"pages": [indexes drawn here]}
+//   POST sign-page://open/<id>                 the PDF's bytes; answers {"pages": [indexes drawn here], "bare": [those
+//                                              of them with no line or shape drawn on top of the picture]}
 //   GET  sign-page://draw/<id>/<index>?w=&h=&s=   that page as a JPEG, w × h pixels at s pixels per point
 //   GET  sign-page://close/<id>                forgets the document
 //
@@ -36,8 +37,8 @@ final class PageDrawer: NSObject, WKURLSchemeHandler {
         case ("open", 1):
             guard let body = task.request.httpBody ?? Self.read(task.request.httpBodyStream) else { return answer(task, status: 400) }
             queue.async { [self] in
-                let pages = open(parts[0], body)
-                let json = (try? JSONSerialization.data(withJSONObject: ["pages": pages])) ?? Data("{}".utf8)
+                let (pages, bare) = open(parts[0], body)
+                let json = (try? JSONSerialization.data(withJSONObject: ["pages": pages, "bare": bare])) ?? Data("{}".utf8)
                 DispatchQueue.main.async { self.answer(task, data: json, type: "application/json") }
             }
         case ("draw", 2):
@@ -67,15 +68,16 @@ final class PageDrawer: NSObject, WKURLSchemeHandler {
 
     // MARK: Documents
 
-    /// Keeps the document and returns the pages worth drawing here, or none when Quartz can't read it.
-    private func open(_ id: String, _ data: Data) -> [Int] {
+    /// Keeps the document and returns the pages worth drawing here, or none when Quartz can't read it, and which of
+    /// them are bare.
+    private func open(_ id: String, _ data: Data) -> (pages: [Int], bare: [Int]) {
         docs.removeAll { $0.id == id }
-        guard let provider = CGDataProvider(data: data as CFData), let doc = CGPDFDocument(provider), doc.isUnlocked else { return [] }
+        guard let provider = CGDataProvider(data: data as CFData), let doc = CGPDFDocument(provider), doc.isUnlocked else { return ([], []) }
         let pages = (0..<doc.numberOfPages).filter { i in doc.page(at: i + 1).map(Self.isScan) ?? false }
-        guard !pages.isEmpty else { return [] }
+        guard !pages.isEmpty else { return ([], []) }
         docs.append((id, doc))
         if docs.count > Self.keep { docs.removeFirst(docs.count - Self.keep) }
-        return pages
+        return (pages, pages.filter { i in doc.page(at: i + 1).map(Self.isBare) ?? false })
     }
 
     /// A page with a big picture on it and no annotations (no form fields, links or comments).
@@ -100,6 +102,34 @@ final class PageDrawer: NSObject, WKURLSchemeHandler {
             return true
         }, nil)
         return big
+    }
+
+    /// A page that paints no line or shape: only pictures and text. The page looks for lines to write on in a page's
+    /// drawing, and reading that drawing unpacks the whole scan, so it skips pages known to have none. A drawing
+    /// inside the page could hold a line, and so could one that can't be read to the end: those don't count as bare.
+    private static func isBare(_ page: CGPDFPage) -> Bool {
+        guard let table = CGPDFOperatorTableCreate() else { return false }
+        defer { CGPDFOperatorTableRelease(table) }
+        for paint in ["S", "s", "f", "F", "f*", "B", "B*", "b", "b*"] {
+            CGPDFOperatorTableSetCallback(table, paint) { _, found in found?.assumingMemoryBound(to: Bool.self).pointee = true }
+        }
+        CGPDFOperatorTableSetCallback(table, "Do") { scanner, found in
+            var name: UnsafePointer<CChar>?, stream: CGPDFStreamRef?, subtype: UnsafePointer<CChar>?
+            if CGPDFScannerPopName(scanner, &name), let name,
+               let object = CGPDFContentStreamGetResource(CGPDFScannerGetContentStream(scanner), "XObject", name),
+               CGPDFObjectGetValue(object, .stream, &stream), let stream, let info = CGPDFStreamGetDictionary(stream),
+               CGPDFDictionaryGetName(info, "Subtype", &subtype), let subtype, String(cString: subtype) == "Image" { return }
+            found?.assumingMemoryBound(to: Bool.self).pointee = true
+        }
+        let content = CGPDFContentStreamCreateWithPage(page)
+        defer { CGPDFContentStreamRelease(content) }
+        var found = false
+        let read = withUnsafeMutablePointer(to: &found) { found in
+            let scanner = CGPDFScannerCreate(content, table, found)
+            defer { CGPDFScannerRelease(scanner) }
+            return CGPDFScannerScan(scanner)
+        }
+        return read && !found
     }
 
     // MARK: Drawing

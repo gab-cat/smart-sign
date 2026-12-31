@@ -1,0 +1,13 @@
+{
+ "listed": [
+  "Namep. 1",
+  "Namep. 2",
+  "Namep. 3"
+ ],
+ "read": {
+  "clip only": false,
+  "drawn line": true,
+  "line inside a drawing": true,
+  "underscores": false
+ }
+}

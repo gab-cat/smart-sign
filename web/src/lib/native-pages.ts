@@ -1,4 +1,5 @@
 import { isNative } from "./native"
+import type { PageInfo } from "./types"
 
 /**
  * In the Mac app, scanned pages (one big picture and no annotations) are drawn by macOS (source/pages.swift).
@@ -10,7 +11,9 @@ import { isNative } from "./native"
 const ROOT = "sign-page://"
 const NONE: ReadonlySet<number> = new Set()
 
-type Doc = { id: string; pages: Promise<ReadonlySet<number>> }
+type Scans = { pages: ReadonlySet<number>; bare: ReadonlySet<number> }
+const NO_SCANS: Scans = { pages: NONE, bare: NONE }
+type Doc = { id: string; scans: Promise<Scans>; pages: Promise<ReadonlySet<number>> }
 /** One entry per version of a document's bytes: each edit that changes the pages makes new bytes. */
 const docs = new WeakMap<Uint8Array, Doc>()
 let count = 0
@@ -28,17 +31,33 @@ export function nativePages(bytes: Uint8Array): Promise<ReadonlySet<number>> {
   const known = docs.get(bytes)
   if (known) return known.pages
   const id = `d${++count}`
-  const pages = fetch(`${ROOT}open/${id}`, { method: "POST", body: bytes as BufferSource })
+  const scans = fetch(`${ROOT}open/${id}`, { method: "POST", body: bytes as BufferSource })
     .then((r) => (r.ok ? r.json() : null))
-    .then((r: { pages?: number[] } | null) => (r?.pages?.length ? new Set(r.pages) : NONE))
+    .then((r: { pages?: number[]; bare?: number[] } | null): Scans => (r?.pages?.length ? { pages: new Set(r.pages), bare: new Set(r.bare) } : NO_SCANS))
     .catch(() => {
       available = false
-      return NONE
+      return NO_SCANS
     })
-  docs.set(bytes, { id, pages })
+  const pages = scans.then((s) => s.pages)
+  docs.set(bytes, { id, scans, pages })
   forget.register(bytes, id)
   return pages
 }
+
+const shown = new WeakMap<PageInfo[], Promise<Scans>>()
+
+/** Hands over the bytes behind the pages on screen, so `barePages` can answer for them. */
+export function showPages(pages: PageInfo[], bytes: Uint8Array) {
+  void nativePages(bytes)
+  const doc = docs.get(bytes)
+  if (doc) shown.set(pages, doc.scans)
+}
+
+/**
+ * The scanned pages with no line or shape on top of the picture. Going through such a page's drawing would only
+ * unpack the scan. None for pages that were never shown, or in a browser.
+ */
+export const barePages = async (pages: PageInfo[]) => (await shown.get(pages))?.bare ?? NONE
 
 /**
  * Page `index` drawn by macOS on a w × h canvas at `scale` pixels per point, as pdf.js would lay it out, or null to
