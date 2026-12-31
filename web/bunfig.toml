@@ -1,0 +1,21 @@
+# For `bun run lint`, which needs Bun 1.5 or later.
+[lint.rules]
+# Bun's own defaults are ESLint's and typescript-eslint's recommended rules, as warnings. These add React's, as
+# eslint-plugin-react-hooks recommends them. `bun run lint` fails on warnings too.
+"@typescript-eslint/no-require-imports" = "error"
+"react-hooks/config" = "error"
+"react-hooks/error-boundaries" = "error"
+"react-hooks/exhaustive-deps" = "warn"
+"react-hooks/gating" = "error"
+"react-hooks/globals" = "error"
+"react-hooks/immutability" = "error"
+"react-hooks/incompatible-library" = "warn"
+"react-hooks/preserve-manual-memoization" = "error"
+"react-hooks/purity" = "error"
+"react-hooks/refs" = "error"
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/set-state-in-effect" = "error"
+"react-hooks/set-state-in-render" = "error"
+"react-hooks/static-components" = "error"
+"react-hooks/unsupported-syntax" = "warn"
+"react-hooks/use-memo" = "error"
